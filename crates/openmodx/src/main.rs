@@ -120,7 +120,7 @@ fn run(cli: Cli) -> ports::Result<()> {
         }
         Command::Identify { wait_ms } => exchange(
             &cli.port,
-            &Message::identity_request().encode(),
+            &Message::identity_request(cli.device).encode(),
             wait_ms,
             None,
         ),

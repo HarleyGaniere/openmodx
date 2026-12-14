@@ -300,9 +300,12 @@ impl Message {
         }
     }
 
-    /// Ask every device on the port who it is.
-    pub fn identity_request() -> Self {
-        Message::IdentityRequest { device: 0x7F }
+    /// Ask device `device` (0..F) who it is. The MODX doesn't answer the
+    /// "all devices" form (7F), only its own device number.
+    pub fn identity_request(device: u8) -> Self {
+        Message::IdentityRequest {
+            device: device & 0x0F,
+        }
     }
 }
 

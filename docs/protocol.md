@@ -9,6 +9,9 @@ as a guess.
 
 - Identity reply: `F0 7E 7F 06 02 43 00 41 58 06 0F 00 00 7F F7`:
   Yamaha (`43`), family `00 41`, member `58 06`, version `0F 00 00 7F`.
+- It answers an identity request sent to its device number
+  (`F0 7E 00 06 01 F7` for device 0), and not one sent to all devices
+  (`7F`). It replies as device `7F` all the same.
 - SysEx model ID `07`, group `7F 1C`, device number 0 in every message.
 - The MODX answers parameter requests in 2–3 ms.
 
