@@ -245,6 +245,41 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x4A, 0x00],
         SW,
     ),
+    // "Super Knob Motion SEQ" window, Common panel; its sequences are in
+    // `sequence`. Velocity Limit High (09) is inferred.
+    p("Super Knob MS FX", "Super Knob", [0x30, 0x4A, 0x01], SW),
+    p(
+        "Super Knob MS Trigger",
+        "Super Knob",
+        [0x30, 0x4A, 0x02],
+        SW,
+    ),
+    p("Super Knob MS Sync", "Super Knob", [0x30, 0x4A, 0x03], L),
+    p(
+        "Super Knob MS Speed",
+        "Super Knob",
+        [0x30, 0x4A, 0x04],
+        PLAIN,
+    ),
+    p(
+        "Super Knob MS Key On Reset",
+        "Super Knob",
+        [0x30, 0x4A, 0x06],
+        L,
+    ),
+    p("Super Knob MS Loop", "Super Knob", [0x30, 0x4A, 0x07], SW),
+    p(
+        "Super Knob MS Velocity Limit Low",
+        "Super Knob",
+        [0x30, 0x4A, 0x08],
+        PLAIN,
+    ),
+    p(
+        "Super Knob MS Velocity Limit High",
+        "Super Knob",
+        [0x30, 0x4A, 0x09],
+        PLAIN,
+    ),
     p(
         "Super Knob Motion Seq Random",
         "Super Knob",
@@ -431,6 +466,20 @@ pub const PERFORMANCE: &[Param] = &[
         PLAIN,
     ),
     p("A/D Input Dry Level", "Inputs", [0x30, 0x4E, 0x07], PLAIN),
+    // "A/D Input Insert Effects" dialog: blocks 30 43 (A) and 30 44 (B) hold
+    // the effects, laid out like a Part's (see EFFECTS). Side Chain: 7F is off.
+    p("A/D Insertion Connect", "Inputs", [0x30, 0x4E, 0x05], L),
+    p(
+        "A/D Insertion A/B",
+        "Inputs",
+        [0x30, 0x4E, 0x06],
+        Kind::Bits2 {
+            low: "A",
+            high: "B",
+        },
+    ),
+    p("A/D Ins A Side Chain", "Inputs", [0x30, 0x43, 0x43], L),
+    p("A/D Ins B Side Chain", "Inputs", [0x30, 0x44, 0x43], L),
     // "Scenes" dialog, Common and Parts tabs: block 30 4C, 16 bytes a Scene from
     // 0x10 * (n - 1). Scenes 1, 2 and 8 moved; 3..7 inferred.
     p("Scene 1 Arp", "Scenes", [0x30, 0x4C, 0x05], SW),
@@ -10129,10 +10178,12 @@ pub const AWM2: &[Param] = &[
     ),
 ];
 
-/// The Reverb, Variation and Master Effect's parameters: 32 slots of 2 bytes
-/// from `03`, whose meaning depends on the effect type. Mapped on the Reverb
-/// (Space Simulator), the Variation (VCM EQ 501) and the Master Effect (Delay
-/// LR). Type (2 bytes at `00`) is inferred.
+/// The Reverb, Variation, Master Effect and A/D Input Insertion A/B parameters:
+/// 32 slots of 2 bytes from `03`, whose meaning depends on the effect type.
+/// Mapped on the Reverb (Space Simulator), the Variation (VCM EQ 501) and the
+/// Master Effect (Delay LR); the A/D Insertion blocks (`30 43`, `30 44`) had
+/// no effect set, so their slots follow from the Side Chain at `43`. Type (2
+/// bytes at `00`) is inferred.
 pub const EFFECTS: &[Param] = &[
     p("Reverb Type", "Effects", [0x30, 0x41, 0x00], W),
     p("Reverb Param 1", "Effects", [0x30, 0x41, 0x03], W),
@@ -10233,6 +10284,72 @@ pub const EFFECTS: &[Param] = &[
     p("Master Effect Param 30", "Effects", [0x30, 0x46, 0x3D], W),
     p("Master Effect Param 31", "Effects", [0x30, 0x46, 0x3F], W),
     p("Master Effect Param 32", "Effects", [0x30, 0x46, 0x41], W),
+    p("A/D Ins A Type", "Inputs", [0x30, 0x43, 0x00], W),
+    p("A/D Ins A Param 1", "Inputs", [0x30, 0x43, 0x03], W),
+    p("A/D Ins A Param 2", "Inputs", [0x30, 0x43, 0x05], W),
+    p("A/D Ins A Param 3", "Inputs", [0x30, 0x43, 0x07], W),
+    p("A/D Ins A Param 4", "Inputs", [0x30, 0x43, 0x09], W),
+    p("A/D Ins A Param 5", "Inputs", [0x30, 0x43, 0x0B], W),
+    p("A/D Ins A Param 6", "Inputs", [0x30, 0x43, 0x0D], W),
+    p("A/D Ins A Param 7", "Inputs", [0x30, 0x43, 0x0F], W),
+    p("A/D Ins A Param 8", "Inputs", [0x30, 0x43, 0x11], W),
+    p("A/D Ins A Param 9", "Inputs", [0x30, 0x43, 0x13], W),
+    p("A/D Ins A Param 10", "Inputs", [0x30, 0x43, 0x15], W),
+    p("A/D Ins A Param 11", "Inputs", [0x30, 0x43, 0x17], W),
+    p("A/D Ins A Param 12", "Inputs", [0x30, 0x43, 0x19], W),
+    p("A/D Ins A Param 13", "Inputs", [0x30, 0x43, 0x1B], W),
+    p("A/D Ins A Param 14", "Inputs", [0x30, 0x43, 0x1D], W),
+    p("A/D Ins A Param 15", "Inputs", [0x30, 0x43, 0x1F], W),
+    p("A/D Ins A Param 16", "Inputs", [0x30, 0x43, 0x21], W),
+    p("A/D Ins A Param 17", "Inputs", [0x30, 0x43, 0x23], W),
+    p("A/D Ins A Param 18", "Inputs", [0x30, 0x43, 0x25], W),
+    p("A/D Ins A Param 19", "Inputs", [0x30, 0x43, 0x27], W),
+    p("A/D Ins A Param 20", "Inputs", [0x30, 0x43, 0x29], W),
+    p("A/D Ins A Param 21", "Inputs", [0x30, 0x43, 0x2B], W),
+    p("A/D Ins A Param 22", "Inputs", [0x30, 0x43, 0x2D], W),
+    p("A/D Ins A Param 23", "Inputs", [0x30, 0x43, 0x2F], W),
+    p("A/D Ins A Param 24", "Inputs", [0x30, 0x43, 0x31], W),
+    p("A/D Ins A Param 25", "Inputs", [0x30, 0x43, 0x33], W),
+    p("A/D Ins A Param 26", "Inputs", [0x30, 0x43, 0x35], W),
+    p("A/D Ins A Param 27", "Inputs", [0x30, 0x43, 0x37], W),
+    p("A/D Ins A Param 28", "Inputs", [0x30, 0x43, 0x39], W),
+    p("A/D Ins A Param 29", "Inputs", [0x30, 0x43, 0x3B], W),
+    p("A/D Ins A Param 30", "Inputs", [0x30, 0x43, 0x3D], W),
+    p("A/D Ins A Param 31", "Inputs", [0x30, 0x43, 0x3F], W),
+    p("A/D Ins A Param 32", "Inputs", [0x30, 0x43, 0x41], W),
+    p("A/D Ins B Type", "Inputs", [0x30, 0x44, 0x00], W),
+    p("A/D Ins B Param 1", "Inputs", [0x30, 0x44, 0x03], W),
+    p("A/D Ins B Param 2", "Inputs", [0x30, 0x44, 0x05], W),
+    p("A/D Ins B Param 3", "Inputs", [0x30, 0x44, 0x07], W),
+    p("A/D Ins B Param 4", "Inputs", [0x30, 0x44, 0x09], W),
+    p("A/D Ins B Param 5", "Inputs", [0x30, 0x44, 0x0B], W),
+    p("A/D Ins B Param 6", "Inputs", [0x30, 0x44, 0x0D], W),
+    p("A/D Ins B Param 7", "Inputs", [0x30, 0x44, 0x0F], W),
+    p("A/D Ins B Param 8", "Inputs", [0x30, 0x44, 0x11], W),
+    p("A/D Ins B Param 9", "Inputs", [0x30, 0x44, 0x13], W),
+    p("A/D Ins B Param 10", "Inputs", [0x30, 0x44, 0x15], W),
+    p("A/D Ins B Param 11", "Inputs", [0x30, 0x44, 0x17], W),
+    p("A/D Ins B Param 12", "Inputs", [0x30, 0x44, 0x19], W),
+    p("A/D Ins B Param 13", "Inputs", [0x30, 0x44, 0x1B], W),
+    p("A/D Ins B Param 14", "Inputs", [0x30, 0x44, 0x1D], W),
+    p("A/D Ins B Param 15", "Inputs", [0x30, 0x44, 0x1F], W),
+    p("A/D Ins B Param 16", "Inputs", [0x30, 0x44, 0x21], W),
+    p("A/D Ins B Param 17", "Inputs", [0x30, 0x44, 0x23], W),
+    p("A/D Ins B Param 18", "Inputs", [0x30, 0x44, 0x25], W),
+    p("A/D Ins B Param 19", "Inputs", [0x30, 0x44, 0x27], W),
+    p("A/D Ins B Param 20", "Inputs", [0x30, 0x44, 0x29], W),
+    p("A/D Ins B Param 21", "Inputs", [0x30, 0x44, 0x2B], W),
+    p("A/D Ins B Param 22", "Inputs", [0x30, 0x44, 0x2D], W),
+    p("A/D Ins B Param 23", "Inputs", [0x30, 0x44, 0x2F], W),
+    p("A/D Ins B Param 24", "Inputs", [0x30, 0x44, 0x31], W),
+    p("A/D Ins B Param 25", "Inputs", [0x30, 0x44, 0x33], W),
+    p("A/D Ins B Param 26", "Inputs", [0x30, 0x44, 0x35], W),
+    p("A/D Ins B Param 27", "Inputs", [0x30, 0x44, 0x37], W),
+    p("A/D Ins B Param 28", "Inputs", [0x30, 0x44, 0x39], W),
+    p("A/D Ins B Param 29", "Inputs", [0x30, 0x44, 0x3B], W),
+    p("A/D Ins B Param 30", "Inputs", [0x30, 0x44, 0x3D], W),
+    p("A/D Ins B Param 31", "Inputs", [0x30, 0x44, 0x3F], W),
+    p("A/D Ins B Param 32", "Inputs", [0x30, 0x44, 0x41], W),
 ];
 
 /// A Part's Insertion Effect A (block `31 2P`) and B (`31 3P`) parameters: 32

@@ -21,6 +21,7 @@
 
 pub mod params;
 pub mod performance;
+pub mod sequence;
 pub mod stream;
 
 pub use stream::SysexAssembler;

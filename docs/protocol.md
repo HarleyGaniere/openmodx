@@ -35,12 +35,16 @@ Performance, 387 for five.
 |--------------|-------|------------|
 | `00 7F 00`   | 4     | unknown (`01 00 00 00` every time) |
 | `30 mm 00`   | 4–128 | Performance common, 58 blocks |
+| `30 ls 00`, l = 0..3, s = 0..7 | 50 | A/D Input Motion SEQ lane l + 1, sequence s + 1 (inferred) |
+| `30 43 00`, `30 44 00` | 68 | A/D Input Insertion Effect A and B |
+| `30 50 00`   | 128   | the 8 Assignable Knob names, 16 characters each |
+| `30 6s 00`   | 50    | Super Knob Motion SEQ sequence s + 1 |
 | `30 40 00`   | 94    | starts with the Performance's name, 20 characters |
 | `31 tP 00`   | 17–121| Part P common, t = 0..6 |
 | `31 0P 00`   | 121   | starts with Part P's name, 20 characters |
-| `32 eP 00` .. `35 eP 00` | 50 each | Part P, element e = 0..7 (guess: AWM2 elements) |
-| `36 eP 00`   | 26    | Part P, element e |
-| `37 0P 00`   | 128   | Part P |
+| `32 sP 00` .. `35 sP 00` | 50 each | Part P's Motion SEQ lanes 1..4, sequence s + 1 (inferred: see [Motion sequences](#motion-sequences)) |
+| `36 eP 00`   | 26    | Part P, e = 0..7 (guess: the Part's settings for Scene e + 1) |
+| `37 0P 00`   | 128   | Part P's 8 Assignable Knob names, 16 characters each ("Assigned" is the default) |
 | `38 0P 00`, `38 1P 00` | 117, 27 | Part P |
 | `41 oP 00`, `42 oP 00` | 103, 70 | AWM2 element o + 1 of Part P (absent on an FM-X Part); see [AWM2 elements](#awm2-elements) |
 | `48 0P 00`   | 86    | FM-X Part P common (confirmed: see FM-X below) |
@@ -550,6 +554,8 @@ Every effect block has the same shape:
 | Master Effect | `30 46` |
 | Part Insertion A | `31 2P` |
 | Part Insertion B | `31 3P` |
+| A/D Input Insertion A | `30 43` |
+| A/D Input Insertion B | `30 44` |
 
 What each slot means depends on the effect type. Mapped on Insertion A and
 the Variation (both VCM EQ 501), Insertion B (Damper Resonance) and the
@@ -566,6 +572,44 @@ Delay LR: 1 Time L, 2 Time R, 3 Feedback Time 1, 5 Feedback Level,
 
 Space Simulator: 1 Reverb Time, 3 Initial Delay, 4 HPF Cutoff,
 8 Depth, 9 Wall Vary, 11 Reverb Delay, 12 Density.
+
+### Motion sequences
+
+Every Motion SEQ lane has 8 sequences, each a 50-byte block. Mapped in the
+editor's "Super Knob Motion SEQ" window (Super Knob dialog, Lane...) on
+sequences 1 and 2; the A/D Input's and the Parts' lanes are blocks of the
+same size and default contents, and their addresses are inferred
+(`modx_sysex::sequence`).
+
+| Lane | Sequence s + 1 (s = 0..7) |
+|------|---------------------------|
+| Super Knob | `30 6s` |
+| A/D Input lane l + 1 (l = 0..3) | `30 ls` |
+| Part P lane 1..4 | `32 sP` .. `35 sP` |
+
+| Byte | What |
+|------|------|
+| `00` | Amp |
+| `01` | Smooth |
+| `02` | Total Steps, less one (`0F` = 16) |
+| `03` | Polarity: 0 Uni, 1 Bi |
+| `04`..`13` | Step 1..16 Level (64 by default) |
+| `14`..`23` | Step 1..16 Curve: 0 A, 1 B |
+| `24`..`2A` | Pulse A: Bank (inferred), Curve, Param 1, Param 2 (inferred), Param 1 Ctrl, Param 2 Ctrl (inferred), Direction (0 Forward, 1 Reverse) |
+| `2B`..`31` | Pulse B, the same (Direction inferred) |
+
+The Super Knob lane's own settings are in `30 4A`: Motion SEQ `00`, MS FX
+`01`, Trigger `02`, Sync `03` (list), Speed `04`, Key On Reset `06` (list),
+Loop `07`, Velocity Limit Low `08` (High `09`, inferred).
+
+The A/D Input's Insertion Effects are blocks `30 43` (A) and `30 44` (B),
+laid out like every other effect block (see [Effect parameters](#effect-parameters));
+their switches are bits 0 and 1 of `30 4E 06`, Connect is `30 4E 05`, Side
+Chain `43` in each block.
+
+The Assignable Knob names are 8 × 16 characters in `30 50` (Performance)
+and `37 0P` (Part P); the editor shows a knob's name as its title unless it
+is "Assigned".
 
 ### FM-X Part
 
