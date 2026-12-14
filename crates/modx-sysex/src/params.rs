@@ -61,7 +61,7 @@ impl Param {
     /// of the middle byte. Performance parameters ignore it.
     pub fn address(&self, part: u8) -> Address {
         let a = self.address;
-        if a.high() == 0x31 {
+        if a.high() == 0x31 || a.high() == 0x48 {
             Address::new(a.high(), a.mid() | (part & 0x0F), a.low())
         } else {
             a
@@ -425,6 +425,40 @@ pub const PART: &[Param] = &[
     ),
 ];
 
+/// FM-X Part parameters, in block `48 0P`, by the editor's FM-X tab. Only an
+/// FM-X Part has this block. Mapped on Part 5 of a five-Part Performance.
+pub const FMX: &[Param] = &[
+    // General
+    p("FM-X Algorithm", "FM-X General", [0x48, 0x00, 0x4F], L),
+    p("FM-X Feedback", "FM-X General", [0x48, 0x00, 0x50], PLAIN),
+    p("FM-X Random Pan", "FM-X General", [0x48, 0x00, 0x00], PLAIN),
+    p("FM-X Alternate Pan", "FM-X General", [0x48, 0x00, 0x01], S),
+    p("FM-X Scaling Pan", "FM-X General", [0x48, 0x00, 0x02], S),
+    p("FM-X Delay Time", "FM-X General", [0x48, 0x00, 0x03], PLAIN),
+    p("FM-X Tempo Sync", "FM-X General", [0x48, 0x00, 0x04], SW),
+    // Pitch
+    p("FM-X PEG Depth", "FM-X Pitch", [0x48, 0x00, 0x45], L),
+    p("FM-X Pitch Random", "FM-X Pitch", [0x48, 0x00, 0x07], PLAIN),
+    // Filter
+    p("FM-X Filter Type", "FM-X Filter", [0x48, 0x00, 0x0B], L),
+    p("FM-X Cutoff", "FM-X Filter", [0x48, 0x00, 0x0C], W),
+    p("FM-X Resonance", "FM-X Filter", [0x48, 0x00, 0x0F], PLAIN),
+    p("FM-X HPF Cutoff", "FM-X Filter", [0x48, 0x00, 0x11], W),
+    p("FM-X Filter Gain", "FM-X Filter", [0x48, 0x00, 0x15], W),
+    p("FM-X FEG Depth", "FM-X Filter", [0x48, 0x00, 0x26], S),
+    // 2nd LFO
+    p("FM-X LFO Wave", "FM-X 2nd LFO", [0x48, 0x00, 0x47], L),
+    p("FM-X LFO Speed", "FM-X 2nd LFO", [0x48, 0x00, 0x48], PLAIN),
+    p("FM-X LFO Phase", "FM-X 2nd LFO", [0x48, 0x00, 0x49], L),
+    p("FM-X LFO Delay", "FM-X 2nd LFO", [0x48, 0x00, 0x4A], PLAIN),
+    p("FM-X LFO Key On Reset", "FM-X 2nd LFO", [0x48, 0x00, 0x4B], SW),
+    p("FM-X LFO Pitch Mod", "FM-X 2nd LFO", [0x48, 0x00, 0x4C], PLAIN),
+    p("FM-X LFO Amp Mod", "FM-X 2nd LFO", [0x48, 0x00, 0x4D], PLAIN),
+    p("FM-X LFO Filter Mod", "FM-X 2nd LFO", [0x48, 0x00, 0x4E], PLAIN),
+    p("FM-X LFO Ext Sync", "FM-X 2nd LFO", [0x48, 0x00, 0x52], SW),
+    p("FM-X LFO Ext Speed", "FM-X 2nd LFO", [0x48, 0x00, 0x53], W),
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -463,12 +497,14 @@ mod tests {
         assert_eq!(part("Arpeggio").address(4), Address::new(0x31, 0x64, 0x00));
         let volume = PERFORMANCE.iter().find(|p| p.name == "Volume").unwrap();
         assert_eq!(volume.address(5), Address::new(0x30, 0x40, 0x38));
+        let algorithm = FMX.iter().find(|p| p.name == "FM-X Algorithm").unwrap();
+        assert_eq!(algorithm.address(4), Address::new(0x48, 0x04, 0x4F));
     }
 
     #[test]
     fn no_two_parameters_share_a_byte_unless_they_are_bits() {
         let mut seen = std::collections::HashSet::new();
-        for p in PERFORMANCE.iter().chain(PART) {
+        for p in PERFORMANCE.iter().chain(PART).chain(FMX) {
             let key = (p.address, if let Kind::Bit(b) = p.kind { b } else { 99 });
             assert!(seen.insert(key), "{} repeats {}", p.name, p.address);
         }

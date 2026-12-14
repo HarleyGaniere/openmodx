@@ -346,7 +346,7 @@ fn performance(
             p.part_name(part).unwrap_or_default()
         );
         if all {
-            for param in params::PART {
+            for param in params::PART.iter().chain(params::FMX) {
                 if let Some(v) = p.param(param, part) {
                     println!("      {:28} {}", param.name, param.show(v));
                 }

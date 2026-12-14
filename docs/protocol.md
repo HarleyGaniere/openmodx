@@ -42,9 +42,9 @@ Performance, 387 for five.
 | `36 eP 00`   | 26    | Part P, element e |
 | `37 0P 00`   | 128   | Part P |
 | `38 0P 00`, `38 1P 00` | 117, 27 | Part P |
-| `41 oP 00`, `42 oP 00` | 103, 70 | Part P, o = 0..7 (guess: FM-X operators) |
-| `48 0P 00`   | 86    | Part P (guess: a drum Part; seen only on Part 5 of a five-Part Performance, which had no `41`/`42` blocks) |
-| `49 tP 00`   | 47    | Part P, t = 0..7, with `48` |
+| `41 oP 00`, `42 oP 00` | 103, 70 | Part P, o = 0..7 (guess: AWM2 elements; absent on the FM-X Part) |
+| `48 0P 00`   | 86    | FM-X Part P common (confirmed: see FM-X below) |
+| `49 tP 00`   | 47    | FM-X Part P, t = 0..7 (guess: the eight operators) |
 
 The MODX also sent, without being asked, a run headed `0E 52 00` and
 ended by `0F 52 00`: the same Part blocks for Part 1 alone. That was
@@ -211,6 +211,38 @@ Limit High (next to Low, 127 in every dump).
 | Receive | Receive Assign Switch 2 | `31 0P 44` | bit 4 |
 | Receive | Receive Motion Seq Hold | `31 0P 44` | bit 5 |
 | Receive | Receive Motion Seq Trigger | `31 0P 44` | bit 6 |
+
+### FM-X Part
+
+Block `48 0P`, sent only for an FM-X Part. Mapped on Part 5.
+
+| Page | Parameter | Address | Values |
+|------|-----------|---------|--------|
+| General | Algorithm | `48 0P 4F` | list, from 0 (shown from 1) |
+| General | Feedback | `48 0P 50` | 0..7 |
+| General | Random Pan | `48 0P 00` | 0..127 |
+| General | Alternate Pan | `48 0P 01` | 64 = 0 |
+| General | Scaling Pan | `48 0P 02` | 64 = 0 |
+| General | Delay Time | `48 0P 03` | 0..127 |
+| General | Tempo Sync | `48 0P 04` | 0/1 |
+| Pitch | PEG Depth | `48 0P 45` | list, from 0 |
+| Pitch | Pitch Random | `48 0P 07` | 0..127 |
+| Filter | Filter Type | `48 0P 0B` | list, from 0 |
+| Filter | Cutoff | `48 0P 0C` | two bytes, 0..255 |
+| Filter | Resonance | `48 0P 0F` | 0..127 |
+| Filter | HPF Cutoff | `48 0P 11` | two bytes |
+| Filter | Filter Gain | `48 0P 15` | two bytes, 0..255 |
+| Filter | FEG Depth | `48 0P 26` | 64 = 0 (guess) |
+| 2nd LFO | Wave | `48 0P 47` | list, from 0 |
+| 2nd LFO | Speed | `48 0P 48` | 0..63 |
+| 2nd LFO | Phase | `48 0P 49` | list, from 0 |
+| 2nd LFO | Delay | `48 0P 4A` | 0..127 |
+| 2nd LFO | Key On Reset | `48 0P 4B` | 0/1 |
+| 2nd LFO | Pitch Mod | `48 0P 4C` | 0..127 |
+| 2nd LFO | Amp Mod | `48 0P 4D` | 0..127 |
+| 2nd LFO | Filter Mod | `48 0P 4E` | 0..127 |
+| 2nd LFO | Ext Sync | `48 0P 52` | 0/1 |
+| 2nd LFO | Ext Speed | `48 0P 53` | two bytes; switching Ext Sync on copies Speed here |
 
 ## Choosing a Performance (confirmed)
 
