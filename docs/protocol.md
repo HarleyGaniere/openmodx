@@ -416,7 +416,8 @@ Settings, Scenes and Performance Control dialogs.
 
 Block `31 5P`: Zone n is stored with Part n. The editor greys these out
 while Zones are off, but they still change. Zones 1 and 2 were moved; Key
-High is inferred. The Transmit tab is not mapped yet.
+High is inferred. The Transmit switches are bits of `0C`..`10`, laid out
+like the Part's Receive switches; Knobs 3..7 are inferred.
 
 | Parameter | Address | Values |
 |-----------|---------|--------|
@@ -432,6 +433,30 @@ High is inferred. The Transmit tab is not mapped yet.
 | Zone Bank MSB | `31 5P 09` | 0..127 |
 | Zone Bank LSB | `31 5P 0A` | 0..127 |
 | Zone Program | `31 5P 0B` | 0..127, shown from 1 |
+| Zone Transmit Control Change | `31 5P 0C` | bit 2 |
+| Zone Transmit Bank Select | `31 5P 0C` | bit 3 |
+| Zone Transmit Program Change | `31 5P 0C` | bit 4 |
+| Zone Transmit Aftertouch | `31 5P 0C` | bit 5 |
+| Zone Transmit Pitch Bend | `31 5P 0C` | bit 6 |
+| Zone Transmit Knob 2 | `31 5P 0D` | bit 0 |
+| Zone Transmit Knob 3 | `31 5P 0D` | bit 1 |
+| Zone Transmit Knob 4 | `31 5P 0D` | bit 2 |
+| Zone Transmit Knob 5 | `31 5P 0D` | bit 3 |
+| Zone Transmit Knob 6 | `31 5P 0D` | bit 4 |
+| Zone Transmit Knob 7 | `31 5P 0D` | bit 5 |
+| Zone Transmit Knob 8 | `31 5P 0D` | bit 6 |
+| Zone Transmit Volume | `31 5P 0E` | bit 0 |
+| Zone Transmit Pan | `31 5P 0E` | bit 1 |
+| Zone Transmit Sustain | `31 5P 0E` | bit 2 |
+| Zone Transmit Mod Wheel | `31 5P 0E` | bit 3 |
+| Zone Transmit Foot Controller 1 | `31 5P 0E` | bit 4 |
+| Zone Transmit Foot Controller 2 | `31 5P 0E` | bit 5 |
+| Zone Transmit Knob 1 | `31 5P 0E` | bit 6 |
+| Zone Transmit Foot Switch | `31 5P 0F` | bit 4 |
+| Zone Transmit Assign Switch 1 | `31 5P 10` | bit 3 |
+| Zone Transmit Assign Switch 2 | `31 5P 10` | bit 4 |
+| Zone Transmit Motion Seq Hold | `31 5P 10` | bit 5 |
+| Zone Transmit Motion Seq Trigger | `31 5P 10` | bit 6 |
 
 ### Arpeggio
 
