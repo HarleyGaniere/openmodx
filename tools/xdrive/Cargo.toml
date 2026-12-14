@@ -1,0 +1,12 @@
+[package]
+name = "xdrive"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Screenshots, clicks and keys on an X11 display, for driving other editors in Xephyr"
+publish = false
+
+[dependencies]
+x11rb = { version = "0.13", features = ["xtest"] }
+png = "0.17"
+clap = { version = "4", features = ["derive"] }

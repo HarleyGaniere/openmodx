@@ -134,6 +134,43 @@ To read a log again later:
 openmodx decode --hex session.log
 ```
 
+### Working another editor from a script
+
+`tools/xdrive` takes screenshots and sends clicks, drags and keys to an X11
+display, in pure Rust with no X tools installed. With the other editor
+running in its own Xephyr display and talking to the MODX through
+`openmodx relay`, a script can move one control at a time and read from
+the relay log which address it changed. On Wayland, made-up input doesn't
+reach XWayland windows, so the editor runs in Xephyr. In the Fedora
+toolbox:
+
+```bash
+sudo dnf install -y xorg-x11-server-Xephyr
+```
+
+```bash
+Xephyr :5 -screen 1600x1200 &
+```
+
+Start `openmodx relay`, then the editor with `DISPLAY=:5`, and choose
+**OpenMODX Relay** in its MIDI settings. Then, for example:
+
+```bash
+DISPLAY=:5 target/release/xdrive windows
+```
+
+```bash
+DISPLAY=:5 target/release/xdrive --window "MODX" shot before.png
+```
+
+```bash
+DISPLAY=:5 target/release/xdrive --window "MODX" drag 400 300 400 250
+```
+
+```bash
+target/release/xdrive diff before.png after.png
+```
+
 ## Plan
 
 1. ~~Confirm the message formats against the MODX.~~ Done.

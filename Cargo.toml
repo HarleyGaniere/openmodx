@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/modx-sysex", "crates/openmodx"]
+members = ["crates/modx-sysex", "crates/openmodx", "tools/xdrive"]
 
 [workspace.package]
 edition = "2021"
