@@ -121,8 +121,8 @@ Settings, Scenes and Performance Control dialogs.
   MODX move the Super Knob value (and the knobs linked to it) by itself.
 - Inputs: Digital in `30 4F`, A/D in `30 4E`. The sends only act while
   Output is Main L&R (00).
-- Scenes (Common tab): block `30 4C`, 16 bytes a Scene. Scenes 1, 2 and 8
-  were moved; 3..7 follow the spacing. The Parts tab is not mapped yet.
+- Scenes (Common and Parts tabs): block `30 4C`, 16 bytes a Scene. Scenes 1,
+  2 and 8 were moved; 3..7 follow the spacing.
 - Control Sets 1..16 take nine bytes each, Sets 1..13 from `30 51 00` and
   14..16 from `30 52 00`; only Source and Destination have been moved. The
   eight knob names are in `30 50 00`, 16 characters each.
@@ -262,6 +262,38 @@ Settings, Scenes and Performance Control dialogs.
 | Scenes | Scene 8 Super Knob | `30 4C 77` | 0/1 |
 | Scenes | Scene 8 Super Knob Value | `30 4C 7B` | 0..127 |
 | Scenes | Scene 8 Knob Link | `30 4C 7C` | 0/1 |
+| Scenes | Scene 1 Mixing Memory | `30 4C 08` | 0/1 |
+| Scenes | Scene 1 AEG Memory | `30 4C 09` | 0/1 |
+| Scenes | Scene 1 Arp/MS FX Memory | `30 4C 0A` | 0/1 |
+| Scenes | Scene 1 Keyboard Control Memory | `30 4C 0F` | 0/1 |
+| Scenes | Scene 2 Mixing Memory | `30 4C 18` | 0/1 |
+| Scenes | Scene 2 AEG Memory | `30 4C 19` | 0/1 |
+| Scenes | Scene 2 Arp/MS FX Memory | `30 4C 1A` | 0/1 |
+| Scenes | Scene 2 Keyboard Control Memory | `30 4C 1F` | 0/1 |
+| Scenes | Scene 3 Mixing Memory | `30 4C 28` | 0/1 |
+| Scenes | Scene 3 AEG Memory | `30 4C 29` | 0/1 |
+| Scenes | Scene 3 Arp/MS FX Memory | `30 4C 2A` | 0/1 |
+| Scenes | Scene 3 Keyboard Control Memory | `30 4C 2F` | 0/1 |
+| Scenes | Scene 4 Mixing Memory | `30 4C 38` | 0/1 |
+| Scenes | Scene 4 AEG Memory | `30 4C 39` | 0/1 |
+| Scenes | Scene 4 Arp/MS FX Memory | `30 4C 3A` | 0/1 |
+| Scenes | Scene 4 Keyboard Control Memory | `30 4C 3F` | 0/1 |
+| Scenes | Scene 5 Mixing Memory | `30 4C 48` | 0/1 |
+| Scenes | Scene 5 AEG Memory | `30 4C 49` | 0/1 |
+| Scenes | Scene 5 Arp/MS FX Memory | `30 4C 4A` | 0/1 |
+| Scenes | Scene 5 Keyboard Control Memory | `30 4C 4F` | 0/1 |
+| Scenes | Scene 6 Mixing Memory | `30 4C 58` | 0/1 |
+| Scenes | Scene 6 AEG Memory | `30 4C 59` | 0/1 |
+| Scenes | Scene 6 Arp/MS FX Memory | `30 4C 5A` | 0/1 |
+| Scenes | Scene 6 Keyboard Control Memory | `30 4C 5F` | 0/1 |
+| Scenes | Scene 7 Mixing Memory | `30 4C 68` | 0/1 |
+| Scenes | Scene 7 AEG Memory | `30 4C 69` | 0/1 |
+| Scenes | Scene 7 Arp/MS FX Memory | `30 4C 6A` | 0/1 |
+| Scenes | Scene 7 Keyboard Control Memory | `30 4C 6F` | 0/1 |
+| Scenes | Scene 8 Mixing Memory | `30 4C 78` | 0/1 |
+| Scenes | Scene 8 AEG Memory | `30 4C 79` | 0/1 |
+| Scenes | Scene 8 Arp/MS FX Memory | `30 4C 7A` | 0/1 |
+| Scenes | Scene 8 Keyboard Control Memory | `30 4C 7F` | 0/1 |
 | Inputs | A/D Input Gain | `30 4E 15` | 64 = 0 |
 | Inputs | A/D Input Motion Seq | `30 4E 17` | 0/1 |
 | Inputs | A/D Input Motion Seq Random | `30 4E 1B` | 0..127 |
@@ -379,6 +411,27 @@ Settings, Scenes and Performance Control dialogs.
 | Receive | Receive Assign Switch 2 | `31 0P 44` | bit 4 |
 | Receive | Receive Motion Seq Hold | `31 0P 44` | bit 5 |
 | Receive | Receive Motion Seq Trigger | `31 0P 44` | bit 6 |
+
+### Zones
+
+Block `31 5P`: Zone n is stored with Part n. The editor greys these out
+while Zones are off, but they still change. Zones 1 and 2 were moved; Key
+High is inferred. The Transmit tab is not mapped yet.
+
+| Parameter | Address | Values |
+|-----------|---------|--------|
+| Zone Use | `31 5P 00` | 0/1 |
+| Zone Channel | `31 5P 01` | 0..15, 7F off |
+| Zone Octave | `31 5P 02` | 64 = 0 |
+| Zone Semitone | `31 5P 03` | 64 = 0 |
+| Zone Key Low | `31 5P 04` | note |
+| Zone Key High | `31 5P 05` | note |
+| Zone Internal | `31 5P 06` | 0/1 |
+| Zone Volume | `31 5P 07` | 0..127 |
+| Zone Pan | `31 5P 08` | 64 = centre |
+| Zone Bank MSB | `31 5P 09` | 0..127 |
+| Zone Bank LSB | `31 5P 0A` | 0..127 |
+| Zone Program | `31 5P 0B` | 0..127, shown from 1 |
 
 ### Arpeggio
 
