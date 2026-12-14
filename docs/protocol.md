@@ -669,9 +669,9 @@ envelopes and the cutoff scaling offsets read 128 as 0. Key Follow values step
   is its Q.
 - Turning LFO Ext Sync on makes the MODX copy LFO Speed into Ext Speed;
   turning it off, the editor sends Ext Speed as Speed.
-- Not mapped yet: the Pitch Sensitivity, AEG and Amp Scaling panels, whose
-  windows the editor shares with FM-X and filter panels already open, and
-  Random Pan (probably `41 eP 09`), which the editor's wheel didn't move.
+- The Pitch Sensitivity, AEG and Amp Scaling panels share their windows
+  with the FM-X and filter panels: each opens only in an editor that hasn't
+  opened the other yet.
 
 | Parameter | Address | Values |
 |-----------|---------|--------|
@@ -679,6 +679,7 @@ envelopes and the cutoff scaling offsets read 128 as 0. Key Follow values step
 | Element Group | `41 eP 02` | number |
 | Waveform | `41 eP 03` | 2 bytes |
 | Pan | `41 eP 08` | 64 = centre |
+| Random Pan | `41 eP 09` | number |
 | Alternate Pan | `41 eP 0A` | 64 = 0 |
 | Scaling Pan | `41 eP 0B` | 64 = 0 |
 | XA Control | `41 eP 0C` | list, from 0 |
@@ -693,18 +694,39 @@ envelopes and the cutoff scaling offsets read 128 as 0. Key Follow values step
 | LFO Ext Sync | `41 eP 1F` | 0/1 |
 | LFO Ext Speed | `41 eP 20` | 2 bytes |
 | Delay Tempo | `41 eP 25` | list, from 0 |
+| Half Damper | `41 eP 26` | 0/1 |
 | Level | `41 eP 28` | number |
 | Level Velocity Sensitivity | `41 eP 29` | 64 = 0 |
 | Amp Velocity Curve | `41 eP 2B` | list, from 0 |
+| AEG Attack Time | `41 eP 2D` | number |
+| AEG Decay 1 Time | `41 eP 2E` | number |
+| AEG Decay 2 Time | `41 eP 2F` | number |
+| Half Damper Time | `41 eP 30` | number |
+| AEG Release Time | `41 eP 31` | number |
+| AEG Initial Level | `41 eP 32` | number |
+| AEG Attack Level | `41 eP 33` | number |
+| AEG Decay 1 Level | `41 eP 34` | number |
+| AEG Decay 2 Level | `41 eP 35` | number |
 | AEG Time Velocity Destination | `41 eP 37` | list, from 0 |
 | AEG Time Velocity Sensitivity | `41 eP 38` | 64 = 0 |
 | AEG Time Key Follow | `41 eP 39` | 64 = 0 |
 | AEG Time Center Key | `41 eP 3A` | note, 0 = C-2 |
+| Amp Scaling Point 1 | `41 eP 3B` | note, 0 = C-2 |
+| Amp Scaling Point 2 | `41 eP 3C` | note, 0 = C-2 |
+| Amp Scaling Point 3 | `41 eP 3D` | note, 0 = C-2 |
+| Amp Scaling Point 4 | `41 eP 3E` | note, 0 = C-2 |
+| Amp Scaling Offset 1 | `41 eP 3F` | 2 bytes, 128 = 0 |
+| Amp Scaling Offset 2 | `41 eP 41` | 2 bytes, 128 = 0 |
+| Amp Scaling Offset 3 | `41 eP 43` | 2 bytes, 128 = 0 |
+| Amp Scaling Offset 4 | `41 eP 45` | 2 bytes, 128 = 0 |
 | Level Key Follow | `41 eP 47` | 64 = 0 |
 | AEG Release Key Follow | `41 eP 48` | 64 = 0 |
 | Coarse | `41 eP 49` | 64 = 0 |
 | Fine | `41 eP 4A` | 64 = 0 |
+| Pitch Velocity Sensitivity | `41 eP 4B` | 64 = 0 |
 | Pitch Random | `41 eP 4D` | number |
+| Pitch Key Follow | `41 eP 4E` | 64 = 0 |
+| Pitch Center Key | `41 eP 4F` | note, 0 = C-2 |
 | Fine Scaling | `41 eP 50` | 64 = 0 |
 | PEG Hold Time | `41 eP 51` | number |
 | PEG Attack Time | `41 eP 52` | number |
@@ -717,6 +739,12 @@ envelopes and the cutoff scaling offsets read 128 as 0. Key Follow values step
 | PEG Decay 2 Level | `41 eP 5C` | 2 bytes, 128 = 0 |
 | PEG Release Level | `41 eP 5E` | 2 bytes, 128 = 0 |
 | PEG Depth | `41 eP 60` | 64 = 0 |
+| PEG Time Velocity Destination | `41 eP 61` | list, from 0 |
+| PEG Time Velocity Sensitivity | `41 eP 62` | 64 = 0 |
+| PEG Level Velocity Sensitivity | `41 eP 63` | 64 = 0 |
+| Pitch Velocity Curve | `41 eP 64` | list, from 0 |
+| PEG Time Key Follow | `41 eP 65` | 64 = 0 |
+| PEG Time Center Key | `41 eP 66` | note, 0 = C-2 |
 | Filter Type | `42 eP 00` | list, from 0 |
 | Cutoff | `42 eP 01` | 2 bytes |
 | Cutoff Velocity Sensitivity | `42 eP 03` | 64 = 0 |
