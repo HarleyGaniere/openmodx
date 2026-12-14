@@ -1,0 +1,118 @@
+# OpenMODX
+
+Edit the Yamaha MODX from Linux, natively and in Rust. The goal is a
+CLAP/VST3 plugin, in the manner of
+[openaxe-plugin](https://github.com/HarleyGaniere/openaxe-plugin), for
+editing Performances, Parts and Elements from inside the DAW.
+
+The first step is to learn exactly what the MODX says over MIDI, so this
+starts out as a command-line tool for talking to it and for listening in
+on another editor.
+
+## Status
+
+- **`modx-sysex`** (crate): encodes and decodes the MODX's SysEx messages
+  (parameter change and request, bulk dump and request, identity). It
+  also joins SysEx that arrives in pieces and splits `.syx` files. It has
+  no dependencies, so the plugin can use it as is.
+- **`openmodx`** (command): lists ports, asks the MODX who it is, monitors
+  it, requests and sets parameters, sends raw bytes, decodes `.syx` files
+  and relay logs, and relays (see below).
+
+The message formats come from Yamaha's *MODX Data List* ("MIDI Data
+Format"). Some details are still unconfirmed on real hardware and are
+marked **Unverified** in `crates/modx-sysex/src/lib.rs`: the model ID
+(`07`), the span the bulk dump checksum covers, and what the byte count
+counts. The decoder accepts any of the plausible checksum spans and says
+which one matched, so the first real dump settles it.
+
+## Building
+
+On Debian or Ubuntu, you need the ALSA headers:
+
+```bash
+sudo apt install libasound2-dev
+```
+
+```bash
+cargo build --release
+```
+
+The command is `target/release/openmodx`.
+
+## Using it
+
+The MODX shows up as three ports. `MODX MIDI 1` is the instrument itself
+and is the default; `--port` picks another by part of its name.
+
+```bash
+openmodx ports
+```
+
+```bash
+openmodx identify
+```
+
+```bash
+openmodx monitor
+```
+
+```bash
+openmodx request "30 00 2C"
+```
+
+```bash
+openmodx request --bulk "0E 0F 00" --save dump.syx
+```
+
+```bash
+openmodx set "30 00 2C" 40
+```
+
+```bash
+openmodx decode dump.syx
+```
+
+The addresses above are examples only. The real ones are in the Data
+List, or in a relay log (below). `--device` sets the device number
+(0..F) if the MODX isn't left on "All".
+
+### Listening in on another editor
+
+`openmodx relay` opens a virtual port called **OpenMODX Relay** and passes
+everything between it and the MODX, both ways, unchanged. Each message is
+printed with its time, its direction and what it decodes to.
+
+1. Run the relay, before the editor starts (Wine lists MIDI ports only
+   when it starts):
+
+   ```bash
+   openmodx relay --log session.log
+   ```
+
+2. Start the editor, and in its MIDI settings choose **OpenMODX Relay**
+   for both input and output instead of the MODX.
+3. Do one thing at a time in the editor (receive the current
+   Performance, move one knob, change one Part's setting) and note the
+   time. Each action's messages are together in the log.
+
+To read a log again later:
+
+```bash
+openmodx decode --hex session.log
+```
+
+## Plan
+
+1. Confirm the message formats against the MODX (identity, a parameter
+   request, a bulk dump of the current Performance).
+2. Map the Performance's address space from the Data List and from relay
+   logs, into tables in `modx-sysex`.
+3. A Performance model: read the whole edit buffer, keep it in sync with
+   what changes on the instrument, send changes back.
+4. The plugin: `nih-plug` and `egui` like openaxe-plugin, a CLAP/VST3
+   bundled with `cargo xtask`, and a standalone build.
+
+## License
+
+GPL-3.0-or-later.

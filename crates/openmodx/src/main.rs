@@ -1,0 +1,249 @@
+//! `openmodx`: talk to the Yamaha MODX over MIDI from Linux.
+
+mod ports;
+mod relay;
+
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use clap::{Parser, Subcommand};
+use modx_sysex::{hex, parse_hex, Address, Message, SysexAssembler};
+
+#[derive(Parser)]
+#[command(version, about)]
+struct Cli {
+    /// Part of the MIDI port's name, to pick the MODX's port.
+    #[arg(long, global = true, default_value = ports::DEFAULT_PORT)]
+    port: String,
+    /// The MODX's device number, 0..F (Utility > Settings > MIDI shows 1..16).
+    #[arg(long, global = true, default_value = "0", value_parser = parse_device)]
+    device: u8,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// List the system's MIDI ports.
+    Ports,
+    /// Ask the MODX who it is (universal identity request).
+    Identify {
+        #[arg(long, default_value = "1000")]
+        wait_ms: u64,
+    },
+    /// Print everything the MODX sends.
+    Monitor {
+        /// Show clock and active sensing too.
+        #[arg(long)]
+        all: bool,
+    },
+    /// Ask for a parameter's value, or with --bulk, a bulk dump.
+    Request {
+        /// The address, e.g. "0E 0F 00".
+        address: Address,
+        #[arg(long)]
+        bulk: bool,
+        #[arg(long, default_value = "2000")]
+        wait_ms: u64,
+        /// Save the replies to this .syx file.
+        #[arg(long)]
+        save: Option<String>,
+    },
+    /// Set a parameter.
+    Set {
+        address: Address,
+        /// The value bytes, e.g. "40" or "00 7F".
+        data: String,
+    },
+    /// Send raw bytes, e.g. "F0 7E 7F 06 01 F7", and print the replies.
+    Send {
+        bytes: String,
+        #[arg(long, default_value = "1000")]
+        wait_ms: u64,
+    },
+    /// Sit between another editor and the MODX and log what they say.
+    Relay {
+        /// The virtual port's name, which the editor connects to.
+        #[arg(long, default_value = "OpenMODX Relay")]
+        name: String,
+        /// Write the log here as well.
+        #[arg(long)]
+        log: Option<String>,
+        /// Show clock and active sensing too.
+        #[arg(long)]
+        all: bool,
+    },
+    /// Decode a .syx file, or with --hex a relay log or hex text.
+    Decode {
+        file: String,
+        #[arg(long)]
+        hex: bool,
+    },
+}
+
+fn parse_device(s: &str) -> Result<u8, String> {
+    u8::from_str_radix(s.trim_start_matches("0x"), 16)
+        .ok()
+        .filter(|d| *d < 16)
+        .ok_or_else(|| format!("a device number is 0..F: {s}"))
+}
+
+fn main() {
+    let cli = Cli::parse();
+    if let Err(e) = run(cli) {
+        eprintln!("openmodx: {e}");
+        std::process::exit(1);
+    }
+}
+
+fn run(cli: Cli) -> ports::Result<()> {
+    match cli.command {
+        Command::Ports => {
+            let (ins, outs) = ports::list()?;
+            println!("Inputs:");
+            ins.iter().for_each(|p| println!("  {p}"));
+            println!("Outputs:");
+            outs.iter().for_each(|p| println!("  {p}"));
+            Ok(())
+        }
+        Command::Identify { wait_ms } => exchange(
+            &cli.port,
+            &Message::identity_request().encode(),
+            wait_ms,
+            None,
+        ),
+        Command::Monitor { all } => monitor(&cli.port, all),
+        Command::Request {
+            address,
+            bulk,
+            wait_ms,
+            save,
+        } => {
+            let m = if bulk {
+                Message::bulk_request(cli.device, address)
+            } else {
+                Message::parameter_request(cli.device, address)
+            };
+            exchange(&cli.port, &m.encode(), wait_ms, save.as_deref())
+        }
+        Command::Set { address, data } => {
+            let m = Message::parameter_change(cli.device, address, parse_hex(&data)?);
+            let bytes = m.encode();
+            ports::connect_out("openmodx", &cli.port)?
+                .send(&bytes)
+                .map_err(|e| e.to_string())?;
+            println!("> {}\n# {m}", hex(&bytes));
+            Ok(())
+        }
+        Command::Send { bytes, wait_ms } => exchange(&cli.port, &parse_hex(&bytes)?, wait_ms, None),
+        Command::Relay { name, log, all } => relay::run(relay::Options {
+            name,
+            modx_port: cli.port,
+            log,
+            quiet: !all,
+        }),
+        Command::Decode { file, hex } => decode(&file, hex),
+    }
+}
+
+fn print_message(bytes: &[u8]) {
+    match Message::decode(bytes) {
+        Ok(m) => println!("# {m}"),
+        Err(e) => println!("# undecodable: {e}"),
+    }
+    println!("< {}", hex(bytes));
+}
+
+/// Listen to the MODX, in whole messages.
+fn listen(
+    port: &str,
+) -> ports::Result<(
+    midir::MidiInputConnection<SysexAssembler>,
+    mpsc::Receiver<Vec<u8>>,
+)> {
+    let (tx, rx) = mpsc::channel();
+    let conn = ports::connect_in(
+        "openmodx",
+        port,
+        move |_, bytes, asm: &mut SysexAssembler| {
+            for m in asm.push(bytes) {
+                let _ = tx.send(m);
+            }
+        },
+        SysexAssembler::new(),
+    )?;
+    Ok((conn, rx))
+}
+
+/// Send, then print what comes back for a while.
+fn exchange(port: &str, bytes: &[u8], wait_ms: u64, save: Option<&str>) -> ports::Result<()> {
+    let (_conn, rx) = listen(port)?;
+    let mut out = ports::connect_out("openmodx", port)?;
+    if let Ok(m) = Message::decode(bytes) {
+        println!("# {m}");
+    }
+    println!("> {}", hex(bytes));
+    out.send(bytes).map_err(|e| e.to_string())?;
+
+    let mut saved = Vec::new();
+    let deadline = Instant::now() + Duration::from_millis(wait_ms);
+    let mut replies = 0;
+    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+        let Ok(msg) = rx.recv_timeout(left) else {
+            break;
+        };
+        if matches!(msg[..], [0xF8] | [0xFE]) {
+            continue;
+        }
+        replies += 1;
+        print_message(&msg);
+        if msg.first() == Some(&0xF0) {
+            saved.extend_from_slice(&msg);
+        }
+    }
+    if replies == 0 {
+        eprintln!("No reply in {wait_ms} ms.");
+    }
+    if let Some(path) = save {
+        std::fs::write(path, &saved).map_err(|e| format!("{path}: {e}"))?;
+        eprintln!("Saved {} bytes to {path}.", saved.len());
+    }
+    Ok(())
+}
+
+fn monitor(port: &str, all: bool) -> ports::Result<()> {
+    let (_conn, rx) = listen(port)?;
+    eprintln!("Listening to {port}, Ctrl+C to stop.");
+    for msg in rx {
+        if !all && matches!(msg[..], [0xF8] | [0xFE]) {
+            continue;
+        }
+        print_message(&msg);
+    }
+    Ok(())
+}
+
+fn decode(path: &str, text: bool) -> ports::Result<()> {
+    let raw = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+    let mut asm = SysexAssembler::new();
+    let mut messages = Vec::new();
+    if text {
+        let text = String::from_utf8_lossy(&raw);
+        for line in text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        {
+            // A relay log line is "time direction | bytes".
+            let bytes = line.rsplit('|').next().unwrap_or(line);
+            messages.extend(asm.push(&parse_hex(bytes)?));
+        }
+    } else {
+        messages = asm.push(&raw);
+    }
+    for m in &messages {
+        print_message(m);
+    }
+    eprintln!("{} messages.", messages.len());
+    Ok(())
+}
