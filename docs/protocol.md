@@ -520,6 +520,11 @@ Block `48 0P`, sent only for an FM-X Part. Mapped on Part 5.
 | 2nd LFO | Filter Mod | `48 0P 4E` | 0..127 |
 | 2nd LFO | Ext Sync | `48 0P 52` | 0/1 |
 | 2nd LFO | Ext Speed | `48 0P 53` | two bytes; switching Ext Sync on copies Speed here |
+| Pitch | Pitch Velocity Sensitivity | `48 0P 06` | 64 = 0 |
+| Pitch | PEG Velocity Sensitivity | `48 0P 44` | 0..127 |
+| Pitch | Pitch Key Follow | `48 0P 08` | 64 = 0%, steps of 3.125% |
+| Pitch | Pitch Key Follow Center | `48 0P 09` | note |
+| Pitch | PEG Time Key Follow | `48 0P 46` | 0..127 |
 | Pitch EG | Hold Level | `48 0P 3B` | 50 = 0 |
 | Pitch EG | Attack Time | `48 0P 40` | 0..127 |
 | Pitch EG | Attack Level | `48 0P 3C` | 50 = 0 |

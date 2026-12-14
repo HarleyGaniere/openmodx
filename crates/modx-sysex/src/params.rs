@@ -1289,6 +1289,32 @@ pub const FMX: &[Param] = &[
     ),
     p("FM-X LFO Ext Sync", "FM-X 2nd LFO", [0x48, 0x00, 0x52], SW),
     p("FM-X LFO Ext Speed", "FM-X 2nd LFO", [0x48, 0x00, 0x53], W),
+    // Pitch Sensitivity panel. Key Follow: 64 = 0%, one step 3.125%.
+    p(
+        "FM-X Pitch Velocity Sensitivity",
+        "FM-X Pitch",
+        [0x48, 0x00, 0x06],
+        S,
+    ),
+    p(
+        "FM-X PEG Velocity Sensitivity",
+        "FM-X Pitch",
+        [0x48, 0x00, 0x44],
+        PLAIN,
+    ),
+    p("FM-X Pitch Key Follow", "FM-X Pitch", [0x48, 0x00, 0x08], S),
+    p(
+        "FM-X Pitch Key Follow Center",
+        "FM-X Pitch",
+        [0x48, 0x00, 0x09],
+        Kind::Note,
+    ),
+    p(
+        "FM-X PEG Time Key Follow",
+        "FM-X Pitch",
+        [0x48, 0x00, 0x46],
+        PLAIN,
+    ),
     // Part pitch envelope (FM-X General dialog); levels 50 = 0
     p(
         "FM-X PEG Hold Level",
