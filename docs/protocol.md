@@ -65,10 +65,37 @@ start of Part 1's name, which is where the `31 00 00` block keeps it.
 - The editor polls these while it's open (guess: knob and meter values
   for its display): `30 40 53`..`30 40 5A` (eight in a row) and
   `31 0P 6A` for every Part in use.
-- Addresses the editor set while being used: `00 00 14`, `00 00 15`,
-  `00 00 17`, `00 00 19`, `00 00 30`; `31 0P 18` for all 16 Parts; and,
-  for Parts 1–5, `31 0P 1E`, `1F`, `46`, `49`, `50`, `51`. Their meaning
-  is still to be matched with the Data List.
+
+## Part parameters (confirmed)
+
+From the MODX Performance Editor's "Performance Parts - General" page:
+each control moved once in the editor, running in Xephyr and driven by
+`tools/xdrive` through `openmodx relay` (`tools/mapping/general-tab.sh`),
+or its value matched against a bulk dump (`tools/mapping/match-values.py`).
+`P` is the Part, 0..F. The table is `params::PART_GENERAL` in
+`modx-sysex`.
+
+| Parameter | Address | Values |
+|---|---|---|
+| Mute | `31 0P 18` | 0/1 |
+| Volume | `31 0P 24` | 0..127 |
+| Pan | `31 0P 25` | 64 = C, below is L, above is R |
+| Reverb Send | `31 0P 29` | 0..127 |
+| Variation Send | `31 0P 2A` | 0..127 |
+| Insertion A/B | `31 0P 26` | bit 0 A, bit 1 B |
+| Note Shift | `31 0P 2D` | 64 = 0 |
+| Note Limit Low / High | `31 0P 1E` / `1F` | MIDI note, 0 = C-2 |
+| Attack | `31 0P 46` | 64 = 0 |
+| Release | `31 0P 49` | 64 = 0 |
+| Cutoff | `31 0P 50` | 64 = 0 |
+| Resonance | `31 0P 51` | 64 = 0 |
+| Motion Seq on | `31 0P 74` | 0/1 |
+| Arpeggio on | `31 6P 00` | 0/1 |
+
+- The editor's Solo has no parameter of its own: it sets Mute on all 16
+  Parts.
+- The "Ins" checkbox sent `31 0P 19 = 00` both when ticked and unticked,
+  so it isn't mapped yet.
 
 ## Choosing a Performance (confirmed)
 

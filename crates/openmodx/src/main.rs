@@ -7,6 +7,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand};
+use modx_sysex::params;
 use modx_sysex::performance::{self, Performance};
 use modx_sysex::{hex, parse_hex, Address, Message, SysexAssembler};
 
@@ -331,6 +332,11 @@ fn performance(
             part + 1,
             p.part_name(part).unwrap_or_default()
         );
+        for param in params::PART_GENERAL {
+            if let Some(v) = p.value(param.address(part)) {
+                println!("      {:16} {}", param.name, param.show(v));
+            }
+        }
     }
     println!("{} blocks.", p.blocks.len());
     Ok(())

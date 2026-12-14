@@ -104,6 +104,16 @@ impl Performance {
             .collect()
     }
 
+    /// A single parameter's byte: the block its address is in, at the
+    /// address's last byte.
+    pub fn value(&self, address: Address) -> Option<u8> {
+        let block = Address::new(address.high(), address.mid(), 0);
+        self.blocks
+            .get(&block)
+            .and_then(|d| d.get(address.low() as usize))
+            .copied()
+    }
+
     pub fn part_name(&self, part: u8) -> Option<String> {
         self.blocks.get(&part_common(part)).map(|d| text(d))
     }
