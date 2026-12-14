@@ -937,6 +937,69 @@ pub const PART: &[Param] = &[
     p("Zone Bank MSB", "Zones", [0x31, 0x50, 0x09], PLAIN),
     p("Zone Bank LSB", "Zones", [0x31, 0x50, 0x0A], PLAIN),
     p("Zone Program", "Zones", [0x31, 0x50, 0x0B], PLAIN),
+    // Part LFO, block 31 4P (the FM-X Editor's "Part LFO" dialog)
+    p("Part LFO Wave", "Part LFO", [0x31, 0x40, 0x01], L),
+    p("Part LFO Phase", "Part LFO", [0x31, 0x40, 0x00], L),
+    p("Part LFO Tempo Sync", "Part LFO", [0x31, 0x40, 0x04], SW),
+    p("Part LFO Speed", "Part LFO", [0x31, 0x40, 0x02], PLAIN),
+    p("Part LFO Delay Time", "Part LFO", [0x31, 0x40, 0x05], PLAIN),
+    p(
+        "Part LFO Fade In Time",
+        "Part LFO",
+        [0x31, 0x40, 0x06],
+        PLAIN,
+    ),
+    p("Part LFO Hold Time", "Part LFO", [0x31, 0x40, 0x07], PLAIN),
+    p(
+        "Part LFO Fade Out Time",
+        "Part LFO",
+        [0x31, 0x40, 0x08],
+        PLAIN,
+    ),
+    p("Part LFO Key On Reset", "Part LFO", [0x31, 0x40, 0x09], L),
+    p("Part LFO Play Mode", "Part LFO", [0x31, 0x40, 0x0A], L),
+    p(
+        "Part LFO Random Speed",
+        "Part LFO",
+        [0x31, 0x40, 0x26],
+        PLAIN,
+    ),
+    p(
+        "Part LFO Box 1 Destination",
+        "Part LFO",
+        [0x31, 0x40, 0x0B],
+        L,
+    ),
+    p(
+        "Part LFO Box 1 Depth",
+        "Part LFO",
+        [0x31, 0x40, 0x0C],
+        PLAIN,
+    ),
+    p(
+        "Part LFO Box 2 Destination",
+        "Part LFO",
+        [0x31, 0x40, 0x0E],
+        L,
+    ),
+    p(
+        "Part LFO Box 2 Depth",
+        "Part LFO",
+        [0x31, 0x40, 0x0F],
+        PLAIN,
+    ),
+    p(
+        "Part LFO Box 3 Destination",
+        "Part LFO",
+        [0x31, 0x40, 0x11],
+        L,
+    ),
+    p(
+        "Part LFO Box 3 Depth",
+        "Part LFO",
+        [0x31, 0x40, 0x12],
+        PLAIN,
+    ),
     // Zones dialog, Transmit tab: switches in bits of 31 5P 0C..10, laid out
     // like the Part's Receive switches. Knobs 3..7 inferred.
     p(

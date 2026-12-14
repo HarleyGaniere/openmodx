@@ -412,6 +412,32 @@ Settings, Scenes and Performance Control dialogs.
 | Receive | Receive Motion Seq Hold | `31 0P 44` | bit 5 |
 | Receive | Receive Motion Seq Trigger | `31 0P 44` | bit 6 |
 
+### Part LFO
+
+Block `31 4P`, found through the FM-X Editor's "Part LFO" dialog. Key On
+Reset 2 is "1st-On". Box destinations are lists whose entries depend on the
+Part.
+
+| Parameter | Address | Values |
+|-----------|---------|--------|
+| Wave | `31 4P 01` | list, from 0 |
+| Phase | `31 4P 00` | list, from 0 |
+| Tempo Sync | `31 4P 04` | 0/1 |
+| Speed | `31 4P 02` | 0..127 |
+| Delay Time | `31 4P 05` | 0..127 |
+| Fade In Time | `31 4P 06` | 0..127 |
+| Hold Time | `31 4P 07` | 0..127 |
+| Fade Out Time | `31 4P 08` | 0..127 |
+| Key On Reset | `31 4P 09` | list, from 0 |
+| Play Mode | `31 4P 0A` | list, from 0 |
+| Random Speed | `31 4P 26` | 0..127 |
+| Box 1 Destination | `31 4P 0B` | list, from 0 |
+| Box 1 Depth | `31 4P 0C` | 0..127 |
+| Box 2 Destination | `31 4P 0E` | list, from 0 |
+| Box 2 Depth | `31 4P 0F` | 0..127 |
+| Box 3 Destination | `31 4P 11` | list, from 0 |
+| Box 3 Depth | `31 4P 12` | 0..127 |
+
 ### Zones
 
 Block `31 5P`: Zone n is stored with Part n. The editor greys these out
