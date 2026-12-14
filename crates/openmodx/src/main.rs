@@ -310,14 +310,7 @@ fn show(p: &Performance, param: &params::Param, part: u8, v: u16) -> String {
         return format!("{} ({})", param.show(v), t.name);
     }
     match p.effect_slot(param, part) {
-        Some(s) if s.table.is_empty() => format!("{}  {} [{}]", param.show(v), s.name, s.range),
-        Some(s) => format!(
-            "{}  {} [{}, table {}]",
-            param.show(v),
-            s.name,
-            s.range,
-            s.table
-        ),
+        Some(s) => format!("{:8} {}  ({}: {})", s.format(v), s.name, v, s.range),
         None => param.show(v),
     }
 }

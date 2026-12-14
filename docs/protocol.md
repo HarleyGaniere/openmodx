@@ -582,7 +582,12 @@ list), and every slot's name, range, raw values and Effect Data Assign Table.
 The reverb types that the other blocks can also use (SPX Hall, Room, Stage)
 lay their slots out differently in the Reverb block. Type `00 00` is No Effect
 in the Reverb and Variation blocks and Thru in the others.
-`openmodx performance --all` names each slot by its block's Type.
+It also carries the 64 Effect Data Assign Tables, which turn raw values into
+Hz, ms, dB, note lengths and names. Where no table is named, a slot's value
+reads from its range: a list of names, an even line between the two ends, or
+a balance around 64 (`D63>W`, `D=W`, `D<W63`). Reverb Time on REV-X Hall uses
+Table 23, on REV-X Room Table 24. `openmodx performance --all` names each slot
+by its block's Type and shows its value as the instrument does.
 
 ### Motion sequences
 
