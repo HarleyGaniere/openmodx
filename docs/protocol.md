@@ -521,6 +521,52 @@ Block `48 0P`, sent only for an FM-X Part. Mapped on Part 5.
 | 2nd LFO | Ext Sync | `48 0P 52` | 0/1 |
 | 2nd LFO | Ext Speed | `48 0P 53` | two bytes; switching Ext Sync on copies Speed here |
 
+### FM-X operators
+
+Block `49 tP`, 47 bytes: operator t + 1 (t = 0..7) of Part P. Opened in the
+editor with the Part's right-click menu, Edit. Operators 1, 2 and 8 were moved;
+3..7 follow. Mute and Solo in the editor only set Level to 0; they are not
+parameters. Switching Freq Mode makes the editor resend Coarse and Fine, and
+switching back from Fixed it sends Coarse 1, Fine 0, not the earlier values.
+Not mapped yet: `00`, `02`, `07`, `08` (likely Pitch/Velo and Pitch/Key, live
+only in Fixed mode) and `25`..`2E`.
+
+| Parameter | Address | Values |
+|-----------|---------|--------|
+| Key On Reset | `49 tP 01` | 0/1 |
+| Freq Mode | `49 tP 03` | list, from 0 |
+| Coarse | `49 tP 04` | number |
+| Fine | `49 tP 05` | number |
+| Detune | `49 tP 06` | 15 = 0 |
+| Form | `49 tP 09` | list, from 0 |
+| Skirt | `49 tP 0A` | number |
+| Resonance | `49 tP 0B` | number |
+| PEG Initial Level | `49 tP 0C` | 50 = 0 |
+| PEG Attack Level | `49 tP 0D` | 50 = 0 |
+| PEG Attack Time | `49 tP 0E` | number |
+| PEG Decay Time | `49 tP 0F` | number |
+| EG Attack Level | `49 tP 10` | number |
+| EG Decay 1 Level | `49 tP 11` | number |
+| EG Decay 2 Level | `49 tP 12` | number |
+| EG Release Level | `49 tP 13` | number |
+| EG Attack Time | `49 tP 14` | number |
+| EG Decay 1 Time | `49 tP 15` | number |
+| EG Decay 2 Time | `49 tP 16` | number |
+| EG Release Time | `49 tP 17` | number |
+| EG Hold Time | `49 tP 18` | number |
+| EG Time Key Scaling | `49 tP 19` | number |
+| Level | `49 tP 1A` | number |
+| Break Point | `49 tP 1B` | number |
+| Level Scaling Low Depth | `49 tP 1C` | number |
+| Level Scaling High Depth | `49 tP 1D` | number |
+| Level Scaling Low Curve | `49 tP 1E` | list, from 0 |
+| Level Scaling High Curve | `49 tP 1F` | list, from 0 |
+| Level Velocity Sensitivity | `49 tP 20` | 7 = 0 |
+| Pitch 2nd LFO Depth | `49 tP 21` | number |
+| Amp 2nd LFO Depth | `49 tP 22` | number |
+| Pitch Controller Sensitivity | `49 tP 23` | 7 = 0 |
+| Amp Controller Sensitivity | `49 tP 24` | 7 = 0 |
+
 ## Choosing a Performance (confirmed)
 
 Plain MIDI on channel 1: Bank Select MSB (CC 0) 64, Bank Select LSB
