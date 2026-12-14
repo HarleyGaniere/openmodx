@@ -520,6 +520,25 @@ Block `48 0P`, sent only for an FM-X Part. Mapped on Part 5.
 | 2nd LFO | Filter Mod | `48 0P 4E` | 0..127 |
 | 2nd LFO | Ext Sync | `48 0P 52` | 0/1 |
 | 2nd LFO | Ext Speed | `48 0P 53` | two bytes; switching Ext Sync on copies Speed here |
+| Pitch EG | Hold Level | `48 0P 3B` | 50 = 0 |
+| Pitch EG | Attack Time | `48 0P 40` | 0..127 |
+| Pitch EG | Attack Level | `48 0P 3C` | 50 = 0 |
+| Pitch EG | Decay 1 Time | `48 0P 41` | 0..127 |
+| Pitch EG | Decay 1 Level | `48 0P 3D` | 50 = 0 |
+| Pitch EG | Decay 2 Time | `48 0P 42` | 0..127 |
+| Pitch EG | Decay 2 Level | `48 0P 3E` | 50 = 0 |
+| Pitch EG | Release Time | `48 0P 43` | 0..127 |
+| Pitch EG | Release Level | `48 0P 3F` | 50 = 0 |
+| Filter EG | Hold Time | `48 0P 17` | 0..127 |
+| Filter EG | Hold Level | `48 0P 1C` | 2 bytes, 128 = 0 |
+| Filter EG | Attack Time | `48 0P 18` | 0..127 |
+| Filter EG | Attack Level | `48 0P 1E` | 2 bytes, 128 = 0 |
+| Filter EG | Decay 1 Time | `48 0P 19` | 0..127 |
+| Filter EG | Decay 1 Level | `48 0P 20` | 2 bytes, 128 = 0 |
+| Filter EG | Decay 2 Time | `48 0P 1A` | 0..127 |
+| Filter EG | Decay 2 Level | `48 0P 22` | 2 bytes, 128 = 0 |
+| Filter EG | Release Time | `48 0P 1B` | 0..127 |
+| Filter EG | Release Level | `48 0P 24` | 2 bytes, 128 = 0 |
 
 ### FM-X operators
 

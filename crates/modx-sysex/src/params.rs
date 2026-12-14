@@ -1289,6 +1289,122 @@ pub const FMX: &[Param] = &[
     ),
     p("FM-X LFO Ext Sync", "FM-X 2nd LFO", [0x48, 0x00, 0x52], SW),
     p("FM-X LFO Ext Speed", "FM-X 2nd LFO", [0x48, 0x00, 0x53], W),
+    // Part pitch envelope (FM-X General dialog); levels 50 = 0
+    p(
+        "FM-X PEG Hold Level",
+        "FM-X Pitch EG",
+        [0x48, 0x00, 0x3B],
+        Kind::Offset { zero: 50 },
+    ),
+    p(
+        "FM-X PEG Attack Time",
+        "FM-X Pitch EG",
+        [0x48, 0x00, 0x40],
+        PLAIN,
+    ),
+    p(
+        "FM-X PEG Attack Level",
+        "FM-X Pitch EG",
+        [0x48, 0x00, 0x3C],
+        Kind::Offset { zero: 50 },
+    ),
+    p(
+        "FM-X PEG Decay 1 Time",
+        "FM-X Pitch EG",
+        [0x48, 0x00, 0x41],
+        PLAIN,
+    ),
+    p(
+        "FM-X PEG Decay 1 Level",
+        "FM-X Pitch EG",
+        [0x48, 0x00, 0x3D],
+        Kind::Offset { zero: 50 },
+    ),
+    p(
+        "FM-X PEG Decay 2 Time",
+        "FM-X Pitch EG",
+        [0x48, 0x00, 0x42],
+        PLAIN,
+    ),
+    p(
+        "FM-X PEG Decay 2 Level",
+        "FM-X Pitch EG",
+        [0x48, 0x00, 0x3E],
+        Kind::Offset { zero: 50 },
+    ),
+    p(
+        "FM-X PEG Release Time",
+        "FM-X Pitch EG",
+        [0x48, 0x00, 0x43],
+        PLAIN,
+    ),
+    p(
+        "FM-X PEG Release Level",
+        "FM-X Pitch EG",
+        [0x48, 0x00, 0x3F],
+        Kind::Offset { zero: 50 },
+    ),
+    // Part filter envelope; levels are two bytes, 128 = 0
+    p(
+        "FM-X FEG Hold Time",
+        "FM-X Filter EG",
+        [0x48, 0x00, 0x17],
+        PLAIN,
+    ),
+    p(
+        "FM-X FEG Hold Level",
+        "FM-X Filter EG",
+        [0x48, 0x00, 0x1C],
+        AW,
+    ),
+    p(
+        "FM-X FEG Attack Time",
+        "FM-X Filter EG",
+        [0x48, 0x00, 0x18],
+        PLAIN,
+    ),
+    p(
+        "FM-X FEG Attack Level",
+        "FM-X Filter EG",
+        [0x48, 0x00, 0x1E],
+        AW,
+    ),
+    p(
+        "FM-X FEG Decay 1 Time",
+        "FM-X Filter EG",
+        [0x48, 0x00, 0x19],
+        PLAIN,
+    ),
+    p(
+        "FM-X FEG Decay 1 Level",
+        "FM-X Filter EG",
+        [0x48, 0x00, 0x20],
+        AW,
+    ),
+    p(
+        "FM-X FEG Decay 2 Time",
+        "FM-X Filter EG",
+        [0x48, 0x00, 0x1A],
+        PLAIN,
+    ),
+    p(
+        "FM-X FEG Decay 2 Level",
+        "FM-X Filter EG",
+        [0x48, 0x00, 0x22],
+        AW,
+    ),
+    p(
+        "FM-X FEG Release Time",
+        "FM-X Filter EG",
+        [0x48, 0x00, 0x1B],
+        PLAIN,
+    ),
+    p(
+        "FM-X FEG Release Level",
+        "FM-X Filter EG",
+        [0x48, 0x00, 0x24],
+        AW,
+    ),
     // Operators, block 49 tP: operator t + 1 in the middle byte's high
     // nibble. Moved on operators 1, 2 and 8; 3..7 follow. Break Point counts
     // from A-1. The EG Hold Level the editor shows is the Release Level.
