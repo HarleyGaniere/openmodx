@@ -528,8 +528,8 @@ editor with the Part's right-click menu, Edit. Operators 1, 2 and 8 were moved;
 3..7 follow. Mute and Solo in the editor only set Level to 0; they are not
 parameters. Switching Freq Mode makes the editor resend Coarse and Fine, and
 switching back from Fixed it sends Coarse 1, Fine 0, not the earlier values.
-Not mapped yet: `00`, `02`, `07`, `08` (likely Pitch/Velo and Pitch/Key, live
-only in Fixed mode) and `25`..`2E`.
+Pitch Key and Pitch Velocity Sensitivity only act in Fixed mode. Not mapped
+yet: `00`, `02` and `25`..`2E`.
 
 | Parameter | Address | Values |
 |-----------|---------|--------|
@@ -538,6 +538,8 @@ only in Fixed mode) and `25`..`2E`.
 | Coarse | `49 tP 04` | number |
 | Fine | `49 tP 05` | number |
 | Detune | `49 tP 06` | 15 = 0 |
+| Pitch Key Sensitivity | `49 tP 07` | number |
+| Pitch Velocity Sensitivity | `49 tP 08` | 7 = 0 |
 | Form | `49 tP 09` | list, from 0 |
 | Skirt | `49 tP 0A` | number |
 | Resonance | `49 tP 0B` | number |

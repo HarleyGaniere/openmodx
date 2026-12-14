@@ -1317,6 +1317,18 @@ pub const FMX: &[Param] = &[
         [0x49, 0x00, 0x06],
         Kind::Offset { zero: 15 },
     ),
+    p(
+        "FM-X Op 1 Pitch Key Sensitivity",
+        "FM-X Operator",
+        [0x49, 0x00, 0x07],
+        PLAIN,
+    ),
+    p(
+        "FM-X Op 1 Pitch Velocity Sensitivity",
+        "FM-X Operator",
+        [0x49, 0x00, 0x08],
+        Kind::Offset { zero: 7 },
+    ),
     p("FM-X Op 1 Form", "FM-X Operator", [0x49, 0x00, 0x09], L),
     p(
         "FM-X Op 1 Skirt",
@@ -1504,6 +1516,18 @@ pub const FMX: &[Param] = &[
         "FM-X Operator",
         [0x49, 0x10, 0x06],
         Kind::Offset { zero: 15 },
+    ),
+    p(
+        "FM-X Op 2 Pitch Key Sensitivity",
+        "FM-X Operator",
+        [0x49, 0x10, 0x07],
+        PLAIN,
+    ),
+    p(
+        "FM-X Op 2 Pitch Velocity Sensitivity",
+        "FM-X Operator",
+        [0x49, 0x10, 0x08],
+        Kind::Offset { zero: 7 },
     ),
     p("FM-X Op 2 Form", "FM-X Operator", [0x49, 0x10, 0x09], L),
     p(
@@ -1693,6 +1717,18 @@ pub const FMX: &[Param] = &[
         [0x49, 0x20, 0x06],
         Kind::Offset { zero: 15 },
     ),
+    p(
+        "FM-X Op 3 Pitch Key Sensitivity",
+        "FM-X Operator",
+        [0x49, 0x20, 0x07],
+        PLAIN,
+    ),
+    p(
+        "FM-X Op 3 Pitch Velocity Sensitivity",
+        "FM-X Operator",
+        [0x49, 0x20, 0x08],
+        Kind::Offset { zero: 7 },
+    ),
     p("FM-X Op 3 Form", "FM-X Operator", [0x49, 0x20, 0x09], L),
     p(
         "FM-X Op 3 Skirt",
@@ -1880,6 +1916,18 @@ pub const FMX: &[Param] = &[
         "FM-X Operator",
         [0x49, 0x30, 0x06],
         Kind::Offset { zero: 15 },
+    ),
+    p(
+        "FM-X Op 4 Pitch Key Sensitivity",
+        "FM-X Operator",
+        [0x49, 0x30, 0x07],
+        PLAIN,
+    ),
+    p(
+        "FM-X Op 4 Pitch Velocity Sensitivity",
+        "FM-X Operator",
+        [0x49, 0x30, 0x08],
+        Kind::Offset { zero: 7 },
     ),
     p("FM-X Op 4 Form", "FM-X Operator", [0x49, 0x30, 0x09], L),
     p(
@@ -2069,6 +2117,18 @@ pub const FMX: &[Param] = &[
         [0x49, 0x40, 0x06],
         Kind::Offset { zero: 15 },
     ),
+    p(
+        "FM-X Op 5 Pitch Key Sensitivity",
+        "FM-X Operator",
+        [0x49, 0x40, 0x07],
+        PLAIN,
+    ),
+    p(
+        "FM-X Op 5 Pitch Velocity Sensitivity",
+        "FM-X Operator",
+        [0x49, 0x40, 0x08],
+        Kind::Offset { zero: 7 },
+    ),
     p("FM-X Op 5 Form", "FM-X Operator", [0x49, 0x40, 0x09], L),
     p(
         "FM-X Op 5 Skirt",
@@ -2256,6 +2316,18 @@ pub const FMX: &[Param] = &[
         "FM-X Operator",
         [0x49, 0x50, 0x06],
         Kind::Offset { zero: 15 },
+    ),
+    p(
+        "FM-X Op 6 Pitch Key Sensitivity",
+        "FM-X Operator",
+        [0x49, 0x50, 0x07],
+        PLAIN,
+    ),
+    p(
+        "FM-X Op 6 Pitch Velocity Sensitivity",
+        "FM-X Operator",
+        [0x49, 0x50, 0x08],
+        Kind::Offset { zero: 7 },
     ),
     p("FM-X Op 6 Form", "FM-X Operator", [0x49, 0x50, 0x09], L),
     p(
@@ -2445,6 +2517,18 @@ pub const FMX: &[Param] = &[
         [0x49, 0x60, 0x06],
         Kind::Offset { zero: 15 },
     ),
+    p(
+        "FM-X Op 7 Pitch Key Sensitivity",
+        "FM-X Operator",
+        [0x49, 0x60, 0x07],
+        PLAIN,
+    ),
+    p(
+        "FM-X Op 7 Pitch Velocity Sensitivity",
+        "FM-X Operator",
+        [0x49, 0x60, 0x08],
+        Kind::Offset { zero: 7 },
+    ),
     p("FM-X Op 7 Form", "FM-X Operator", [0x49, 0x60, 0x09], L),
     p(
         "FM-X Op 7 Skirt",
@@ -2632,6 +2716,18 @@ pub const FMX: &[Param] = &[
         "FM-X Operator",
         [0x49, 0x70, 0x06],
         Kind::Offset { zero: 15 },
+    ),
+    p(
+        "FM-X Op 8 Pitch Key Sensitivity",
+        "FM-X Operator",
+        [0x49, 0x70, 0x07],
+        PLAIN,
+    ),
+    p(
+        "FM-X Op 8 Pitch Velocity Sensitivity",
+        "FM-X Operator",
+        [0x49, 0x70, 0x08],
+        Kind::Offset { zero: 7 },
     ),
     p("FM-X Op 8 Form", "FM-X Operator", [0x49, 0x70, 0x09], L),
     p(
