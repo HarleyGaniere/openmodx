@@ -42,7 +42,7 @@ Performance, 387 for five.
 | `36 eP 00`   | 26    | Part P, element e |
 | `37 0P 00`   | 128   | Part P |
 | `38 0P 00`, `38 1P 00` | 117, 27 | Part P |
-| `41 oP 00`, `42 oP 00` | 103, 70 | Part P, o = 0..7 (guess: AWM2 elements; absent on the FM-X Part) |
+| `41 oP 00`, `42 oP 00` | 103, 70 | AWM2 element o + 1 of Part P (absent on an FM-X Part); see [AWM2 elements](#awm2-elements) |
 | `48 0P 00`   | 86    | FM-X Part P common (confirmed: see FM-X below) |
 | `49 tP 00`   | 47    | FM-X Part P, t = 0..7 (guess: the eight operators) |
 
@@ -653,6 +653,77 @@ together. Not mapped yet: `00`, `02`, `25`, `26` and `2A`..`2E`.
 | Amp 2nd LFO Depth | `49 tP 22` | number |
 | Pitch Controller Sensitivity | `49 tP 23` | 7 = 0 |
 | Amp Controller Sensitivity | `49 tP 24` | 7 = 0 |
+
+### AWM2 elements
+
+Blocks `41 eP` (103 bytes) and `42 eP` (70 bytes): element e + 1 (e = 0..7)
+of Part P, only on an AWM2 Part. Opened in the editor with the Part's
+right-click menu, Edit. Elements 1, 2 and 6 were moved on the General tab,
+element 1 (and 2 for some) on the others; the rest follow. The 2-byte levels
+of the envelopes and the cutoff scaling offsets read 128 as 0. Key Follow
+values step 3.125% from 64. The editor's Pitch Sensitivity button opened no
+window, so those bytes are not mapped yet.
+
+| Parameter | Address | Values |
+|-----------|---------|--------|
+| Element Switch | `41 eP 00` | 0/1 |
+| Waveform | `41 eP 03` | 2 bytes |
+| Pan | `41 eP 08` | 64 = centre |
+| Alternate Pan | `41 eP 0A` | 64 = 0 |
+| Scaling Pan | `41 eP 0B` | 64 = 0 |
+| Key Limit Low | `41 eP 0D` | note, 0 = C-2 |
+| Velocity Limit Low | `41 eP 0F` | number |
+| Insertion Effect | `41 eP 17` | list, from 0 |
+| Level | `41 eP 28` | number |
+| Coarse | `41 eP 49` | 64 = 0 |
+| Fine | `41 eP 4A` | 64 = 0 |
+| Pitch Random | `41 eP 4D` | number |
+| Fine Scaling | `41 eP 50` | 64 = 0 |
+| PEG Hold Time | `41 eP 51` | number |
+| PEG Attack Time | `41 eP 52` | number |
+| PEG Decay 1 Time | `41 eP 53` | number |
+| PEG Decay 2 Time | `41 eP 54` | number |
+| PEG Release Time | `41 eP 55` | number |
+| PEG Hold Level | `41 eP 56` | 2 bytes, 128 = 0 |
+| PEG Attack Level | `41 eP 58` | 2 bytes, 128 = 0 |
+| PEG Decay 1 Level | `41 eP 5A` | 2 bytes, 128 = 0 |
+| PEG Decay 2 Level | `41 eP 5C` | 2 bytes, 128 = 0 |
+| PEG Release Level | `41 eP 5E` | 2 bytes, 128 = 0 |
+| PEG Depth | `41 eP 60` | 64 = 0 |
+| Filter Type | `42 eP 00` | list, from 0 |
+| Cutoff | `42 eP 01` | 2 bytes |
+| Cutoff Velocity Sensitivity | `42 eP 03` | 64 = 0 |
+| Resonance | `42 eP 05` | number |
+| Resonance Velocity Sensitivity | `42 eP 06` | 64 = 0 |
+| HPF Cutoff | `42 eP 07` | 2 bytes |
+| Filter Gain | `42 eP 0C` | 2 bytes |
+| FEG Hold Time | `42 eP 0E` | number |
+| FEG Attack Time | `42 eP 0F` | number |
+| FEG Decay 1 Time | `42 eP 10` | number |
+| FEG Decay 2 Time | `42 eP 11` | number |
+| FEG Release Time | `42 eP 12` | number |
+| FEG Hold Level | `42 eP 13` | 2 bytes, 128 = 0 |
+| FEG Attack Level | `42 eP 15` | 2 bytes, 128 = 0 |
+| FEG Decay 1 Level | `42 eP 17` | 2 bytes, 128 = 0 |
+| FEG Decay 2 Level | `42 eP 19` | 2 bytes, 128 = 0 |
+| FEG Release Level | `42 eP 1B` | 2 bytes, 128 = 0 |
+| FEG Depth | `42 eP 1D` | 64 = 0 |
+| FEG Time Velocity Destination | `42 eP 1E` | list, from 0 |
+| FEG Time Velocity Sensitivity | `42 eP 1F` | 64 = 0 |
+| FEG Level Velocity Sensitivity | `42 eP 20` | 64 = 0 |
+| Filter Velocity Curve | `42 eP 21` | list, from 0 |
+| FEG Time Key Follow | `42 eP 22` | 64 = 0 |
+| FEG Time Center Key | `42 eP 23` | note, 0 = C-2 |
+| Cutoff Scaling Point 1 | `42 eP 24` | note, 0 = C-2 |
+| Cutoff Scaling Point 2 | `42 eP 25` | note, 0 = C-2 |
+| Cutoff Scaling Point 3 | `42 eP 26` | note, 0 = C-2 |
+| Cutoff Scaling Point 4 | `42 eP 27` | note, 0 = C-2 |
+| Cutoff Scaling Offset 1 | `42 eP 28` | 2 bytes, 128 = 0 |
+| Cutoff Scaling Offset 2 | `42 eP 2A` | 2 bytes, 128 = 0 |
+| Cutoff Scaling Offset 3 | `42 eP 2C` | 2 bytes, 128 = 0 |
+| Cutoff Scaling Offset 4 | `42 eP 2E` | 2 bytes, 128 = 0 |
+| Cutoff Key Follow | `42 eP 30` | 64 = 0 |
+| HPF Key Follow | `42 eP 31` | 64 = 0 |
 
 ## Choosing a Performance (confirmed)
 
