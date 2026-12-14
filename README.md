@@ -28,17 +28,44 @@ which one matched, so the first real dump settles it.
 
 ## Building
 
-On Debian or Ubuntu, you need the ALSA headers:
+Building needs Rust, a C linker and the ALSA headers (`alsa-lib-devel`).
+
+### Fedora Kinoite (and the other Atomic desktops)
+
+Build inside a toolbox, so nothing is layered onto the system. Create it
+once:
 
 ```bash
-sudo apt install libasound2-dev
+toolbox create openmodx
 ```
+
+```bash
+toolbox enter openmodx
+```
+
+```bash
+sudo dnf install -y cargo rust gcc alsa-lib-devel
+```
+
+Then, inside the toolbox, from the repository:
 
 ```bash
 cargo build --release
 ```
 
-The command is `target/release/openmodx`.
+The command is `target/release/openmodx`. It runs from the toolbox or
+straight from the host: it only needs `libasound.so.2`, which Kinoite
+already has, and the toolbox shares `/dev/snd` with the host.
+
+### Fedora Workstation
+
+```bash
+sudo dnf install -y cargo rust gcc alsa-lib-devel
+```
+
+```bash
+cargo build --release
+```
 
 ## Using it
 
