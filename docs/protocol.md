@@ -109,6 +109,73 @@ Limit High (next to Low, 127 in every dump).
 | Knobs | Knob 8 | `30 40 5A` | 0..127 |
 | Knobs | Super Knob | `30 4B 00` | 0..127 |
 
+### Performance dialogs
+
+The editor's General, Effects Settings, Master EQ and Performance Control
+dialogs. Side Chain is 7F for off. Master EQ frequency and Q are indexes
+into the MODX's tables. Control Sets 1..16 take nine bytes each, Sets 1..13
+from `30 51 00` and 14..16 from `30 52 00`; only Source and Destination
+have been moved. The eight knob names are in `30 50 00`, 16 characters each.
+
+| Page | Parameter | Address | Values |
+|------|-----------|---------|--------|
+| General | Pan | `30 40 1F` | 64 = centre |
+| General | Knob Function | `30 40 1C` | list, from 0 |
+| General | Slider Function | `30 40 1D` | list, from 0 |
+| General | Filter Offset Attack | `30 40 25` | 64 = 0 |
+| General | Filter Offset Decay | `30 40 26` | 64 = 0 |
+| General | Filter Offset Release | `30 40 28` | 64 = 0 |
+| General | Filter Offset FEG Depth | `30 40 29` | 64 = 0 |
+| General | Filter Offset Cutoff | `30 40 2A` | 64 = 0 |
+| General | Filter Offset Resonance | `30 40 2B` | 64 = 0 |
+| General | Amp Offset Attack | `30 40 21` | 64 = 0 |
+| General | Amp Offset Decay | `30 40 22` | 64 = 0 |
+| General | Amp Offset Sustain | `30 40 23` | 64 = 0 |
+| General | Amp Offset Release | `30 40 24` | 64 = 0 |
+| General | Portamento | `30 40 3A` | 0/1 |
+| General | Portamento Time Offset | `30 40 39` | 64 = 0 |
+| General | USB Monitor Volume | `30 40 3B` | 0..127 |
+| General | Assign Switch 1 Mode | `30 40 3D` | list, from 0 |
+| General | Assign Switch 2 Mode | `30 40 3E` | list, from 0 |
+| General | Motion Seq Hold Mode | `30 40 3F` | list, from 0 |
+| General | Motion Seq Master Flag | `30 40 18` | 0/1 |
+| General | Arp Gate Time Offset | `30 47 07` | 2 bytes, 128 = 0 |
+| General | Arp Velocity Offset | `30 47 09` | 2 bytes, 128 = 0 |
+| General | Motion Seq Sync Part | `30 4B 12` | list, from 0 |
+| General | Motion Seq Amplitude | `30 48 02` | 64 = 0 |
+| General | Motion Seq Shape | `30 48 03` | 64 = 0 |
+| General | Motion Seq Smooth | `30 48 04` | 64 = 0 |
+| General | Motion Seq Random | `30 48 05` | 0..127 |
+| Effects | Reverb Return | `30 41 44` | 0..127 |
+| Effects | Reverb Pan | `30 41 45` | 64 = centre |
+| Effects | Variation Return | `30 42 44` | 0..127 |
+| Effects | Variation Pan | `30 42 45` | 64 = centre |
+| Effects | Variation Send To Reverb | `30 42 46` | 0..127 |
+| Effects | Variation Side Chain | `30 42 43` | list, from 0 |
+| Effects | Master Effect Side Chain | `30 46 43` | list, from 0 |
+| Master EQ | Master EQ | `30 45 14` | 0/1 |
+| Master EQ | Master EQ Low Shape | `30 45 03` | list, from 0 |
+| Master EQ | Master EQ High Shape | `30 45 13` | list, from 0 |
+| Master EQ | Master EQ Low Gain | `30 45 00` | 64 = 0 |
+| Master EQ | Master EQ Low Freq | `30 45 01` | list, from 0 |
+| Master EQ | Master EQ Low Q | `30 45 02` | list, from 0 |
+| Master EQ | Master EQ Low Mid Gain | `30 45 04` | 64 = 0 |
+| Master EQ | Master EQ Low Mid Freq | `30 45 05` | list, from 0 |
+| Master EQ | Master EQ Low Mid Q | `30 45 06` | list, from 0 |
+| Master EQ | Master EQ Mid Gain | `30 45 08` | 64 = 0 |
+| Master EQ | Master EQ Mid Freq | `30 45 09` | list, from 0 |
+| Master EQ | Master EQ Mid Q | `30 45 0A` | list, from 0 |
+| Master EQ | Master EQ High Mid Gain | `30 45 0C` | 64 = 0 |
+| Master EQ | Master EQ High Mid Freq | `30 45 0D` | list, from 0 |
+| Master EQ | Master EQ High Mid Q | `30 45 0E` | list, from 0 |
+| Master EQ | Master EQ High Gain | `30 45 10` | 64 = 0 |
+| Master EQ | Master EQ High Freq | `30 45 11` | list, from 0 |
+| Master EQ | Master EQ High Q | `30 45 12` | list, from 0 |
+| Control | Control Set 1 Source | `30 51 00` | list, from 0 |
+| Control | Control Set 1 Destination | `30 51 01` | 2 bytes, 7 bits each |
+| Control | Control Set 2 Source | `30 51 09` | list, from 0 |
+| Control | Control Set 2 Destination | `30 51 0A` | 2 bytes, 7 bits each |
+
 ### Part
 
 | Page | Parameter | Address | Values |
