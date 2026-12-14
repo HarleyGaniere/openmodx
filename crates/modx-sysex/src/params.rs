@@ -10131,8 +10131,8 @@ pub const AWM2: &[Param] = &[
 
 /// The Reverb, Variation and Master Effect's parameters: 32 slots of 2 bytes
 /// from `03`, whose meaning depends on the effect type. Mapped on the Reverb
-/// (Space Simulator) and the Variation (VCM EQ 501); the Master Effect block
-/// is inferred from its Side Chain at `43`. Type (2 bytes at `00`) is inferred.
+/// (Space Simulator), the Variation (VCM EQ 501) and the Master Effect (Delay
+/// LR). Type (2 bytes at `00`) is inferred.
 pub const EFFECTS: &[Param] = &[
     p("Reverb Type", "Effects", [0x30, 0x41, 0x00], W),
     p("Reverb Param 1", "Effects", [0x30, 0x41, 0x03], W),
