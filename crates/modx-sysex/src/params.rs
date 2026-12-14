@@ -1315,6 +1315,116 @@ pub const FMX: &[Param] = &[
         [0x48, 0x00, 0x46],
         PLAIN,
     ),
+    // Filter Sensitivity panel
+    p(
+        "FM-X Cutoff Velocity Sensitivity",
+        "FM-X Filter",
+        [0x48, 0x00, 0x0E],
+        S,
+    ),
+    p(
+        "FM-X Resonance Velocity Sensitivity",
+        "FM-X Filter",
+        [0x48, 0x00, 0x10],
+        S,
+    ),
+    p(
+        "FM-X Filter Velocity Curve",
+        "FM-X Filter",
+        [0x48, 0x00, 0x2A],
+        L,
+    ),
+    p(
+        "FM-X FEG Time Velocity Destination",
+        "FM-X Filter",
+        [0x48, 0x00, 0x27],
+        L,
+    ),
+    p(
+        "FM-X FEG Time Velocity Sensitivity",
+        "FM-X Filter",
+        [0x48, 0x00, 0x28],
+        S,
+    ),
+    p(
+        "FM-X FEG Level Velocity Sensitivity",
+        "FM-X Filter",
+        [0x48, 0x00, 0x29],
+        S,
+    ),
+    p(
+        "FM-X FEG Time Key Follow",
+        "FM-X Filter",
+        [0x48, 0x00, 0x2B],
+        S,
+    ),
+    p(
+        "FM-X FEG Time Key Follow Center",
+        "FM-X Filter",
+        [0x48, 0x00, 0x2C],
+        Kind::Note,
+    ),
+    p(
+        "FM-X LPF Cutoff Key Follow",
+        "FM-X Filter",
+        [0x48, 0x00, 0x2D],
+        S,
+    ),
+    p(
+        "FM-X HPF Cutoff Key Follow",
+        "FM-X Filter",
+        [0x48, 0x00, 0x3A],
+        S,
+    ),
+    // Filter Cutoff Scaling panel: four points; offsets two bytes, 128 = 0
+    p(
+        "FM-X Cutoff Scaling Point 1 Note",
+        "FM-X Filter",
+        [0x48, 0x00, 0x2E],
+        Kind::Note,
+    ),
+    p(
+        "FM-X Cutoff Scaling Point 1 Offset",
+        "FM-X Filter",
+        [0x48, 0x00, 0x32],
+        AW,
+    ),
+    p(
+        "FM-X Cutoff Scaling Point 2 Note",
+        "FM-X Filter",
+        [0x48, 0x00, 0x2F],
+        Kind::Note,
+    ),
+    p(
+        "FM-X Cutoff Scaling Point 2 Offset",
+        "FM-X Filter",
+        [0x48, 0x00, 0x34],
+        AW,
+    ),
+    p(
+        "FM-X Cutoff Scaling Point 3 Note",
+        "FM-X Filter",
+        [0x48, 0x00, 0x30],
+        Kind::Note,
+    ),
+    p(
+        "FM-X Cutoff Scaling Point 3 Offset",
+        "FM-X Filter",
+        [0x48, 0x00, 0x36],
+        AW,
+    ),
+    p(
+        "FM-X Cutoff Scaling Point 4 Note",
+        "FM-X Filter",
+        [0x48, 0x00, 0x31],
+        Kind::Note,
+    ),
+    p(
+        "FM-X Cutoff Scaling Point 4 Offset",
+        "FM-X Filter",
+        [0x48, 0x00, 0x38],
+        AW,
+    ),
     // Part pitch envelope (FM-X General dialog); levels 50 = 0
     p(
         "FM-X PEG Hold Level",

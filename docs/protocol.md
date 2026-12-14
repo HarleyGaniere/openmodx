@@ -525,6 +525,24 @@ Block `48 0P`, sent only for an FM-X Part. Mapped on Part 5.
 | Pitch | Pitch Key Follow | `48 0P 08` | 64 = 0%, steps of 3.125% |
 | Pitch | Pitch Key Follow Center | `48 0P 09` | note |
 | Pitch | PEG Time Key Follow | `48 0P 46` | 0..127 |
+| Filter | Cutoff Velocity Sensitivity | `48 0P 0E` | 64 = 0 |
+| Filter | Resonance Velocity Sensitivity | `48 0P 10` | 64 = 0 |
+| Filter | Velocity Curve | `48 0P 2A` | list, from 0 |
+| Filter | FEG Time Velocity Destination | `48 0P 27` | list, from 0 (4 = all) |
+| Filter | FEG Time Velocity Sensitivity | `48 0P 28` | 64 = 0 |
+| Filter | FEG Level Velocity Sensitivity | `48 0P 29` | 64 = 0 |
+| Filter | FEG Time Key Follow | `48 0P 2B` | 64 = 0 |
+| Filter | FEG Time Key Follow Center | `48 0P 2C` | note |
+| Filter | LPF Cutoff Key Follow | `48 0P 2D` | 64 = 0 |
+| Filter | HPF Cutoff Key Follow | `48 0P 3A` | 64 = 0 |
+| Filter | Cutoff Scaling Point 1 Note | `48 0P 2E` | note |
+| Filter | Cutoff Scaling Point 1 Offset | `48 0P 32` | 2 bytes, 128 = 0 |
+| Filter | Cutoff Scaling Point 2 Note | `48 0P 2F` | note |
+| Filter | Cutoff Scaling Point 2 Offset | `48 0P 34` | 2 bytes, 128 = 0 |
+| Filter | Cutoff Scaling Point 3 Note | `48 0P 30` | note |
+| Filter | Cutoff Scaling Point 3 Offset | `48 0P 36` | 2 bytes, 128 = 0 |
+| Filter | Cutoff Scaling Point 4 Note | `48 0P 31` | note |
+| Filter | Cutoff Scaling Point 4 Offset | `48 0P 38` | 2 bytes, 128 = 0 |
 | Pitch EG | Hold Level | `48 0P 3B` | 50 = 0 |
 | Pitch EG | Attack Time | `48 0P 40` | 0..127 |
 | Pitch EG | Attack Level | `48 0P 3C` | 50 = 0 |
