@@ -139,6 +139,8 @@ const S: Kind = Kind::Signed;
 const SW: Kind = Kind::Switch;
 const L: Kind = Kind::List;
 const W: Kind = Kind::Wide { zero: 0 };
+/// Two bytes, 128 shown as 0.
+const AW: Kind = Kind::Wide { zero: 128 };
 
 /// Performance parameters: the "Performance Common" panel and the knobs.
 pub const PERFORMANCE: &[Param] = &[
@@ -264,13 +266,173 @@ pub const PART: &[Param] = &[
     p("Motion Seq", "Motion SEQ", [0x31, 0x00, 0x74], SW),
     p("Motion Seq Lane 1", "Motion SEQ", [0x31, 0x10, 0x00], SW),
     p("Motion Seq Lane 2", "Motion SEQ", [0x31, 0x10, 0x10], SW),
-    p("Motion Seq Swing", "Motion SEQ", [0x31, 0x00, 0x72], W),
-    p("Motion Seq Unit", "Motion SEQ", [0x31, 0x60, 0x08], L),
-    p("Motion Seq Quantize", "Motion SEQ", [0x31, 0x60, 0x10], L),
+    // Swing, Unit and Quantize are shared with the arpeggio's Groove page.
+    p("Swing", "Motion SEQ", [0x31, 0x00, 0x72], W),
+    p("Unit Multiply", "Motion SEQ", [0x31, 0x60, 0x08], L),
+    p("Quantize", "Motion SEQ", [0x31, 0x60, 0x10], L),
     p("Motion Seq Amplitude", "Motion SEQ", [0x31, 0x00, 0x75], S),
     p("Motion Seq Shape", "Motion SEQ", [0x31, 0x00, 0x76], S),
     p("Motion Seq Smooth", "Motion SEQ", [0x31, 0x00, 0x77], S),
     p("Motion Seq Random", "Motion SEQ", [0x31, 0x00, 0x78], PLAIN),
+    // Arpeggio, block 31 6P: the editor's "Arpeggiator Parts" tab.
+    p("Arp Play", "Arp Modes", [0x31, 0x60, 0x03], SW),
+    p("Arp Change Timing", "Arp Modes", [0x31, 0x60, 0x0F], L),
+    p("Arp Hold", "Arp Modes", [0x31, 0x60, 0x07], L),
+    p("Arp Loop", "Arp Modes", [0x31, 0x60, 0x06], SW),
+    p("Arp Trigger", "Arp Modes", [0x31, 0x60, 0x20], L),
+    p("Arp Key Mode", "Arp Modes", [0x31, 0x60, 0x0D], L),
+    p("Arp Velocity Mode", "Arp Modes", [0x31, 0x60, 0x0E], L),
+    p("Arp Velocity Rate", "Arp Groove", [0x31, 0x60, 0x12], W),
+    p("Arp Gate Time Rate", "Arp Groove", [0x31, 0x60, 0x14], W),
+    p("Quantize Strength", "Arp Groove", [0x31, 0x60, 0x11], PLAIN),
+    p(
+        "Arp Note Limit Low",
+        "Arp Ranges",
+        [0x31, 0x60, 0x09],
+        Kind::Note,
+    ),
+    p(
+        "Arp Note Limit High",
+        "Arp Ranges",
+        [0x31, 0x60, 0x0A],
+        Kind::Note,
+    ),
+    p(
+        "Arp Velocity Limit Low",
+        "Arp Ranges",
+        [0x31, 0x60, 0x0B],
+        PLAIN,
+    ),
+    p(
+        "Arp Velocity Limit High",
+        "Arp Ranges",
+        [0x31, 0x60, 0x0C],
+        PLAIN,
+    ),
+    p("Arp Random SFX", "Arp Effects", [0x31, 0x60, 0x21], SW),
+    p(
+        "Arp Random SFX Key On Ctrl",
+        "Arp Effects",
+        [0x31, 0x60, 0x22],
+        SW,
+    ),
+    p(
+        "Arp Random SFX Velocity Offset",
+        "Arp Effects",
+        [0x31, 0x60, 0x23],
+        S,
+    ),
+    p(
+        "Arp Accent Velocity Threshold",
+        "Arp Effects",
+        [0x31, 0x60, 0x1C],
+        PLAIN,
+    ),
+    p(
+        "Arp Accent Start Quantize",
+        "Arp Effects",
+        [0x31, 0x60, 0x1D],
+        SW,
+    ),
+    p("Arp Octave Range", "Arp Output", [0x31, 0x60, 0x1E], S),
+    p("Arp Unit Octave", "Arp Output", [0x31, 0x60, 0x1F], S),
+    // Per Arp 1..8 slot; 3..8 inferred from 1 and 2 moved.
+    p(
+        "Arp 1 Velocity Offset",
+        "Arp Select",
+        [0x31, 0x60, 0x24],
+        AW,
+    ),
+    p(
+        "Arp 1 Gate Time Offset",
+        "Arp Select",
+        [0x31, 0x60, 0x26],
+        AW,
+    ),
+    p(
+        "Arp 2 Velocity Offset",
+        "Arp Select",
+        [0x31, 0x60, 0x28],
+        AW,
+    ),
+    p(
+        "Arp 2 Gate Time Offset",
+        "Arp Select",
+        [0x31, 0x60, 0x2A],
+        AW,
+    ),
+    p(
+        "Arp 3 Velocity Offset",
+        "Arp Select",
+        [0x31, 0x60, 0x2C],
+        AW,
+    ),
+    p(
+        "Arp 3 Gate Time Offset",
+        "Arp Select",
+        [0x31, 0x60, 0x2E],
+        AW,
+    ),
+    p(
+        "Arp 4 Velocity Offset",
+        "Arp Select",
+        [0x31, 0x60, 0x30],
+        AW,
+    ),
+    p(
+        "Arp 4 Gate Time Offset",
+        "Arp Select",
+        [0x31, 0x60, 0x32],
+        AW,
+    ),
+    p(
+        "Arp 5 Velocity Offset",
+        "Arp Select",
+        [0x31, 0x60, 0x34],
+        AW,
+    ),
+    p(
+        "Arp 5 Gate Time Offset",
+        "Arp Select",
+        [0x31, 0x60, 0x36],
+        AW,
+    ),
+    p(
+        "Arp 6 Velocity Offset",
+        "Arp Select",
+        [0x31, 0x60, 0x38],
+        AW,
+    ),
+    p(
+        "Arp 6 Gate Time Offset",
+        "Arp Select",
+        [0x31, 0x60, 0x3A],
+        AW,
+    ),
+    p(
+        "Arp 7 Velocity Offset",
+        "Arp Select",
+        [0x31, 0x60, 0x3C],
+        AW,
+    ),
+    p(
+        "Arp 7 Gate Time Offset",
+        "Arp Select",
+        [0x31, 0x60, 0x3E],
+        AW,
+    ),
+    p(
+        "Arp 8 Velocity Offset",
+        "Arp Select",
+        [0x31, 0x60, 0x40],
+        AW,
+    ),
+    p(
+        "Arp 8 Gate Time Offset",
+        "Arp Select",
+        [0x31, 0x60, 0x42],
+        AW,
+    ),
     // Receive: switches packed in bits of 31 0P 40..44.
     p(
         "Receive Bank Select",
@@ -451,10 +613,30 @@ pub const FMX: &[Param] = &[
     p("FM-X LFO Speed", "FM-X 2nd LFO", [0x48, 0x00, 0x48], PLAIN),
     p("FM-X LFO Phase", "FM-X 2nd LFO", [0x48, 0x00, 0x49], L),
     p("FM-X LFO Delay", "FM-X 2nd LFO", [0x48, 0x00, 0x4A], PLAIN),
-    p("FM-X LFO Key On Reset", "FM-X 2nd LFO", [0x48, 0x00, 0x4B], SW),
-    p("FM-X LFO Pitch Mod", "FM-X 2nd LFO", [0x48, 0x00, 0x4C], PLAIN),
-    p("FM-X LFO Amp Mod", "FM-X 2nd LFO", [0x48, 0x00, 0x4D], PLAIN),
-    p("FM-X LFO Filter Mod", "FM-X 2nd LFO", [0x48, 0x00, 0x4E], PLAIN),
+    p(
+        "FM-X LFO Key On Reset",
+        "FM-X 2nd LFO",
+        [0x48, 0x00, 0x4B],
+        SW,
+    ),
+    p(
+        "FM-X LFO Pitch Mod",
+        "FM-X 2nd LFO",
+        [0x48, 0x00, 0x4C],
+        PLAIN,
+    ),
+    p(
+        "FM-X LFO Amp Mod",
+        "FM-X 2nd LFO",
+        [0x48, 0x00, 0x4D],
+        PLAIN,
+    ),
+    p(
+        "FM-X LFO Filter Mod",
+        "FM-X 2nd LFO",
+        [0x48, 0x00, 0x4E],
+        PLAIN,
+    ),
     p("FM-X LFO Ext Sync", "FM-X 2nd LFO", [0x48, 0x00, 0x52], SW),
     p("FM-X LFO Ext Speed", "FM-X 2nd LFO", [0x48, 0x00, 0x53], W),
 ];

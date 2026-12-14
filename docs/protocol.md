@@ -178,9 +178,9 @@ Limit High (next to Low, 127 in every dump).
 | Motion SEQ | Motion Seq | `31 0P 74` | 0/1 |
 | Motion SEQ | Motion Seq Lane 1 | `31 1P 00` | 0/1 |
 | Motion SEQ | Motion Seq Lane 2 | `31 1P 10` | 0/1 |
-| Motion SEQ | Motion Seq Swing | `31 0P 72` | 2 bytes, 7 bits each |
-| Motion SEQ | Motion Seq Unit | `31 6P 08` | list, from 0 |
-| Motion SEQ | Motion Seq Quantize | `31 6P 10` | list, from 0 |
+| Motion SEQ | Swing (shared with the arpeggio) | `31 0P 72` | 2 bytes, 7 bits each |
+| Motion SEQ | Unit Multiply (shared with the arpeggio) | `31 6P 08` | list, from 0 |
+| Motion SEQ | Quantize (shared with the arpeggio) | `31 6P 10` | list, from 0 |
 | Motion SEQ | Motion Seq Amplitude | `31 0P 75` | 64 = 0 |
 | Motion SEQ | Motion Seq Shape | `31 0P 76` | 64 = 0 |
 | Motion SEQ | Motion Seq Smooth | `31 0P 77` | 64 = 0 |
@@ -211,6 +211,37 @@ Limit High (next to Low, 127 in every dump).
 | Receive | Receive Assign Switch 2 | `31 0P 44` | bit 4 |
 | Receive | Receive Motion Seq Hold | `31 0P 44` | bit 5 |
 | Receive | Receive Motion Seq Trigger | `31 0P 44` | bit 6 |
+
+### Arpeggio
+
+Block `31 6P`, by the editor's "Arpeggiator Parts" tab. The Arpeggio switch
+is `31 6P 00` (Part General above).
+
+| Page | Parameter | Address | Values |
+|------|-----------|---------|--------|
+| Modes | Play | `31 6P 03` | 0/1 |
+| Modes | Change Timing | `31 6P 0F` | 0 real-time, 1 measure |
+| Modes | Hold | `31 6P 07` | list, from 0 |
+| Modes | Loop | `31 6P 06` | 0/1 |
+| Modes | Trigger | `31 6P 20` | list, from 0 |
+| Modes | Key Mode | `31 6P 0D` | list, from 0 |
+| Modes | Velocity Mode | `31 6P 0E` | list, from 0 |
+| Groove | Velocity Rate | `31 6P 12` | 2 bytes, percent |
+| Groove | Gate Time Rate | `31 6P 14` | 2 bytes, percent |
+| Groove | Quantize Strength | `31 6P 11` | 0..100 |
+| Ranges | Note Limit Low | `31 6P 09` | note |
+| Ranges | Note Limit High | `31 6P 0A` | note (inferred) |
+| Ranges | Velocity Limit Low | `31 6P 0B` | 1..127 |
+| Ranges | Velocity Limit High | `31 6P 0C` | 1..127 (inferred) |
+| Effects | Random SFX | `31 6P 21` | 0/1 |
+| Effects | Random SFX Key On Ctrl | `31 6P 22` | 0/1 |
+| Effects | Random SFX Velocity Offset | `31 6P 23` | 64 = 0 |
+| Effects | Accent Velocity Threshold | `31 6P 1C` | 0 = off |
+| Effects | Accent Start Quantize | `31 6P 1D` | 0/1 |
+| Output | Octave Range | `31 6P 1E` | 64 = 0 |
+| Output | Unit Octave | `31 6P 1F` | 64 = 0 |
+| Arp n | Velocity Offset | `31 6P 24`+4(n−1) | 2 bytes, 128 = 0 (n = 1..8; 3..8 inferred) |
+| Arp n | Gate Time Offset | `31 6P 26`+4(n−1) | 2 bytes, 128 = 0 |
 
 ### FM-X Part
 
