@@ -19,8 +19,9 @@ use std::time::Duration;
 use clap::{Parser, Subcommand};
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
-    AtomEnum, ConnectionExt as _, ImageFormat, MapState, Window, BUTTON_PRESS_EVENT,
-    BUTTON_RELEASE_EVENT, KEY_PRESS_EVENT, KEY_RELEASE_EVENT, MOTION_NOTIFY_EVENT,
+    AtomEnum, ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, EventMask, ImageFormat,
+    MapState, Window, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
+    MOTION_NOTIFY_EVENT,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
@@ -82,6 +83,12 @@ enum Command {
     Key { keys: Vec<String> },
     /// Type text.
     Type { text: String },
+    /// Close the --window window the way a title bar's close button does
+    /// (WM_DELETE_WINDOW). Only that window: refuses if the title matches
+    /// more than one.
+    Close,
+    /// Move the --window window to x y on the screen.
+    Place { x: i16, y: i16 },
     /// Compare two screenshots of the same size: where they differ.
     Diff {
         a: String,
@@ -184,6 +191,19 @@ fn run(cli: Cli) -> Result<()> {
                 x.button(button, true)?;
                 x.button(button, false)?;
             }
+        }
+        Command::Close => {
+            let name = cli.window.as_deref().ok_or("close needs --window")?;
+            let w = x.find_one(name)?;
+            x.close(w.id)?;
+            println!("closed {:#010x} {}", w.id, w.title);
+        }
+        Command::Place { x: px, y: py } => {
+            let name = cli.window.as_deref().ok_or("place needs --window")?;
+            let w = x.find_one(name)?;
+            x.conn
+                .configure_window(w.id, &ConfigureWindowAux::new().x(px as i32).y(py as i32))?;
+            x.sync()?;
         }
         Command::Move { x: px, y: py } => {
             let (rx, ry) = at(px, py);
@@ -338,6 +358,40 @@ impl X {
             }
         }
         Ok((w as u32, h as u32, rgb))
+    }
+
+    /// The one window whose title contains `name`, ignoring case.
+    fn find_one(&self, name: &str) -> Result<Win> {
+        let n = name.to_lowercase();
+        let mut hits: Vec<Win> = self
+            .windows()?
+            .into_iter()
+            .filter(|w| w.title.to_lowercase().contains(&n))
+            .collect();
+        match hits.len() {
+            0 => Err(format!("no window titled like \"{name}\"").into()),
+            1 => Ok(hits.remove(0)),
+            _ => Err(format!(
+                "\"{name}\" matches more than one window: {}",
+                hits.iter()
+                    .map(|w| w.title.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+            .into()),
+        }
+    }
+
+    fn close(&self, w: Window) -> Result<()> {
+        let protocols = self.conn.intern_atom(false, b"WM_PROTOCOLS")?.reply()?.atom;
+        let delete = self
+            .conn
+            .intern_atom(false, b"WM_DELETE_WINDOW")?
+            .reply()?
+            .atom;
+        let ev = ClientMessageEvent::new(32, w, protocols, [delete, 0, 0, 0, 0]);
+        self.conn.send_event(false, w, EventMask::NO_EVENT, ev)?;
+        self.sync()
     }
 
     fn sync(&self) -> Result<()> {
