@@ -304,6 +304,24 @@ fn read_edit_buffer(port: &str, device: u8, wait_ms: u64) -> ports::Result<Vec<V
     ))
 }
 
+/// A parameter's value, with the effect Type's name or slot meaning when it has one.
+fn show(p: &Performance, param: &params::Param, part: u8, v: u16) -> String {
+    if let Some(t) = p.effect_type(param, part) {
+        return format!("{} ({})", param.show(v), t.name);
+    }
+    match p.effect_slot(param, part) {
+        Some(s) if s.table.is_empty() => format!("{}  {} [{}]", param.show(v), s.name, s.range),
+        Some(s) => format!(
+            "{}  {} [{}, table {}]",
+            param.show(v),
+            s.name,
+            s.range,
+            s.table
+        ),
+        None => param.show(v),
+    }
+}
+
 fn performance(
     port: &str,
     device: u8,
@@ -335,7 +353,7 @@ fn performance(
     if all {
         for param in params::PERFORMANCE.iter().chain(params::EFFECTS) {
             if let Some(v) = p.param(param, 0) {
-                println!("  {:32} {}", param.name, param.show(v));
+                println!("  {:32} {}", param.name, show(&p, param, 0, v));
             }
         }
     }
@@ -354,7 +372,7 @@ fn performance(
                 .chain(params::SCENE_MIXING)
             {
                 if let Some(v) = p.param(param, part) {
-                    println!("      {:28} {}", param.name, param.show(v));
+                    println!("      {:28} {}", param.name, show(&p, param, part, v));
                 }
             }
         }

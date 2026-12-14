@@ -125,6 +125,34 @@ impl Performance {
         param.value(bytes)
     }
 
+    /// What an effect parameter means under its block's current Type.
+    pub fn effect_slot(
+        &self,
+        param: &crate::params::Param,
+        part: u8,
+    ) -> Option<&'static crate::effects::Slot> {
+        let a = param.address(part);
+        let block = Address::new(a.high(), a.mid(), 0);
+        let t = self
+            .blocks
+            .get(&block)?
+            .get(crate::effects::TYPE_OFFSET as usize..2)?;
+        crate::effects::slot_at(a, (t[0] as u16) << 7 | t[1] as u16)
+    }
+
+    /// The effect Type a Type parameter holds.
+    pub fn effect_type(
+        &self,
+        param: &crate::params::Param,
+        part: u8,
+    ) -> Option<&'static crate::effects::EffectType> {
+        let a = param.address(part);
+        if a.low() != crate::effects::TYPE_OFFSET {
+            return None;
+        }
+        crate::effects::find(crate::effects::Block::of(a)?, self.param(param, part)?)
+    }
+
     pub fn part_name(&self, part: u8) -> Option<String> {
         self.blocks.get(&part_common(part)).map(|d| text(d))
     }

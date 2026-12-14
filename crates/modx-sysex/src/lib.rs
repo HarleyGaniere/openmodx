@@ -20,6 +20,7 @@
 //! not part of the checksum.
 
 pub mod drum;
+pub mod effects;
 pub mod params;
 pub mod performance;
 pub mod sequence;

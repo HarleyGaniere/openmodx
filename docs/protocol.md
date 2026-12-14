@@ -544,7 +544,7 @@ Every effect block has the same shape:
 
 | Bytes | What |
 |-------|------|
-| `00`..`01` | Effect Type (inferred; never changed while mapping) |
+| `00`..`01` | Effect Type: category, then type (Data List Effect Type List) |
 | `02` | Preset (from the Data List) |
 | `03` + 2(n − 1) | Parameter n, n = 1..24, 2 bytes each (`33`..`42` reserved) |
 | `43` | Side Chain (7F off); the editor shows none for the Reverb |
@@ -574,6 +574,15 @@ Delay LR: 1 Time L, 2 Time R, 3 Feedback Time 1, 5 Feedback Level,
 
 Space Simulator: 1 Reverb Time, 3 Initial Delay, 4 HPF Cutoff,
 8 Depth, 9 Wall Vary, 11 Reverb Delay, 12 Density.
+
+These all match the Data List's Effect Parameter List, so
+`crates/modx-sysex/src/effects.rs` carries that list whole: all 99 types with
+their Type bytes, which blocks may use each (and its number in that block's
+list), and every slot's name, range, raw values and Effect Data Assign Table.
+The reverb types that the other blocks can also use (SPX Hall, Room, Stage)
+lay their slots out differently in the Reverb block. Type `00 00` is No Effect
+in the Reverb and Variation blocks and Thru in the others.
+`openmodx performance --all` names each slot by its block's Type.
 
 ### Motion sequences
 
