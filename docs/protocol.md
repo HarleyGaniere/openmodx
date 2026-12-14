@@ -659,22 +659,49 @@ together. Not mapped yet: `00`, `02`, `25`, `26` and `2A`..`2E`.
 Blocks `41 eP` (103 bytes) and `42 eP` (70 bytes): element e + 1 (e = 0..7)
 of Part P, only on an AWM2 Part. Opened in the editor with the Part's
 right-click menu, Edit. Elements 1, 2 and 6 were moved on the General tab,
-element 1 (and 2 for some) on the others; the rest follow. The 2-byte levels
-of the envelopes and the cutoff scaling offsets read 128 as 0. Key Follow
-values step 3.125% from 64. The editor's Pitch Sensitivity button opened no
-window, so those bytes are not mapped yet.
+element 1 or 6 on the others; the rest follow. The 2-byte levels of the
+envelopes and the cutoff scaling offsets read 128 as 0. Key Follow values step
+3.125% from 64.
+
+- Key Limit High (`0E`) and Velocity Limit High (`10`) are inferred: the
+  editor's range sliders only moved their low ends.
+- In P.EQ mode the EQ's Frequency and Gain are the Low band's bytes and `33`
+  is its Q.
+- Turning LFO Ext Sync on makes the MODX copy LFO Speed into Ext Speed;
+  turning it off, the editor sends Ext Speed as Speed.
+- Not mapped yet: the Pitch Sensitivity, AEG and Amp Scaling panels, whose
+  windows the editor shares with FM-X and filter panels already open, and
+  Random Pan (probably `41 eP 09`), which the editor's wheel didn't move.
 
 | Parameter | Address | Values |
 |-----------|---------|--------|
 | Element Switch | `41 eP 00` | 0/1 |
+| Element Group | `41 eP 02` | number |
 | Waveform | `41 eP 03` | 2 bytes |
 | Pan | `41 eP 08` | 64 = centre |
 | Alternate Pan | `41 eP 0A` | 64 = 0 |
 | Scaling Pan | `41 eP 0B` | 64 = 0 |
+| XA Control | `41 eP 0C` | list, from 0 |
 | Key Limit Low | `41 eP 0D` | note, 0 = C-2 |
+| Key Limit High | `41 eP 0E` | note, 0 = C-2 |
 | Velocity Limit Low | `41 eP 0F` | number |
+| Velocity Limit High | `41 eP 10` | number |
+| Velocity Cross Fade | `41 eP 11` | number |
+| Key On Delay | `41 eP 12` | number |
+| Delay Tempo Sync | `41 eP 13` | 0/1 |
 | Insertion Effect | `41 eP 17` | list, from 0 |
+| LFO Ext Sync | `41 eP 1F` | 0/1 |
+| LFO Ext Speed | `41 eP 20` | 2 bytes |
+| Delay Tempo | `41 eP 25` | list, from 0 |
 | Level | `41 eP 28` | number |
+| Level Velocity Sensitivity | `41 eP 29` | 64 = 0 |
+| Amp Velocity Curve | `41 eP 2B` | list, from 0 |
+| AEG Time Velocity Destination | `41 eP 37` | list, from 0 |
+| AEG Time Velocity Sensitivity | `41 eP 38` | 64 = 0 |
+| AEG Time Key Follow | `41 eP 39` | 64 = 0 |
+| AEG Time Center Key | `41 eP 3A` | note, 0 = C-2 |
+| Level Key Follow | `41 eP 47` | 64 = 0 |
+| AEG Release Key Follow | `41 eP 48` | 64 = 0 |
 | Coarse | `41 eP 49` | 64 = 0 |
 | Fine | `41 eP 4A` | 64 = 0 |
 | Pitch Random | `41 eP 4D` | number |
@@ -724,6 +751,20 @@ window, so those bytes are not mapped yet.
 | Cutoff Scaling Offset 4 | `42 eP 2E` | 2 bytes, 128 = 0 |
 | Cutoff Key Follow | `42 eP 30` | 64 = 0 |
 | HPF Key Follow | `42 eP 31` | 64 = 0 |
+| EQ Type | `42 eP 32` | list, from 0 |
+| EQ Resonance | `42 eP 33` | number |
+| EQ Low Frequency | `42 eP 34` | 2 bytes |
+| EQ Low Gain | `42 eP 36` | 64 = 0 |
+| EQ High Frequency | `42 eP 37` | 2 bytes |
+| EQ High Gain | `42 eP 39` | 64 = 0 |
+| LFO Wave | `42 eP 3A` | list, from 0 |
+| LFO Key On Reset | `42 eP 3B` | 0/1 |
+| LFO Key On Delay | `42 eP 3C` | number |
+| LFO Speed | `42 eP 3D` | number |
+| LFO Amp Mod | `42 eP 3E` | number |
+| LFO Pitch Mod | `42 eP 3F` | number |
+| LFO Filter Mod | `42 eP 40` | number |
+| LFO Fade In Time | `42 eP 41` | number |
 
 ## Choosing a Performance (confirmed)
 
