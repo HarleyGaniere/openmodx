@@ -123,9 +123,8 @@ Settings, Scenes and Performance Control dialogs.
   Output is Main L&R (00).
 - Scenes (Common and Parts tabs): block `30 4C`, 16 bytes a Scene. Scenes 1,
   2 and 8 were moved; 3..7 follow the spacing.
-- Control Sets 1..16 take nine bytes each, Sets 1..13 from `30 51 00` and
-  14..16 from `30 52 00`; only Source and Destination have been moved. The
-  eight knob names are in `30 50 00`, 16 characters each.
+- Control Sets: see "Control Sets" below. The eight knob names are in
+  `30 50 00`, 16 characters each.
 
 | Page | Parameter | Address | Values |
 |------|-----------|---------|--------|
@@ -304,10 +303,26 @@ Settings, Scenes and Performance Control dialogs.
 | Inputs | A/D Input Motion Seq Lane 2 | `30 49 10` | 0/1 |
 | Inputs | A/D Input Motion Seq Lane 3 | `30 49 20` | 0/1 |
 | Inputs | A/D Input Motion Seq Lane 4 | `30 49 30` | 0/1 |
-| Control | Control Set 1 Source | `30 51 00` | list, from 0 |
-| Control | Control Set 1 Destination | `30 51 01` | 2 bytes, 7 bits each |
-| Control | Control Set 2 Source | `30 51 09` | list, from 0 |
-| Control | Control Set 2 Destination | `30 51 0A` | 2 bytes, 7 bits each |
+
+### Control Sets
+
+Sixteen Control Sets of nine bytes each, for the Performance (sets 1..13 at
+`30 51 00`, 14..16 at `30 52 00`) and for each Part (sets 1..13 at `38 0P 00`,
+14..16 at `38 1P 00`). Set n starts at 9 × (n − 1) in its block (n − 14 for
+sets 14..16). Part sets 1 and 2 were moved field by field; the Performance
+sets were moved for Source and Destination and match the same layout in the
+dump.
+
+| Offset | Field | Values |
+|--------|-------|--------|
+| `00` | Source | list |
+| `01` | Destination | 2 bytes, 7 bits each |
+| `03` | Curve Bank | list (changing it resets Curve Type) |
+| `04` | Curve Type | list |
+| `05` | Param 1 | number |
+| `06` | Param 2 | number |
+| `07` | Polarity | 0 uni, 1 bi |
+| `08` | Ratio | 64 = 0 |
 
 ### Part
 
@@ -596,8 +611,10 @@ editor with the Part's right-click menu, Edit. Operators 1, 2 and 8 were moved;
 3..7 follow. Mute and Solo in the editor only set Level to 0; they are not
 parameters. Switching Freq Mode makes the editor resend Coarse and Fine, and
 switching back from Fixed it sends Coarse 1, Fine 0, not the earlier values.
-Pitch Key and Pitch Velocity Sensitivity only act in Fixed mode. Not mapped
-yet: `00`, `02` and `25`..`2E`.
+Pitch Key and Pitch Velocity Sensitivity only act in Fixed mode. Which Part
+Control Sets act on the operator are bits of `27`..`29`: sets 1..7 in `29`,
+8..14 in `28`, 15..16 in `27`; the editor sends the five bytes from `25`
+together. Not mapped yet: `00`, `02`, `25`, `26` and `2A`..`2E`.
 
 | Parameter | Address | Values |
 |-----------|---------|--------|
