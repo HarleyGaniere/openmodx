@@ -551,13 +551,16 @@ Every effect block has the same shape:
 | Part Insertion A | `31 2P` |
 | Part Insertion B | `31 3P` |
 
-What each slot means depends on the effect type. Mapped on Insertion A with
-VCM EQ 501 and on the Reverb with Space Simulator; the Variation, Master
-Effect and Insertion B blocks follow from their matching Side Chain bytes.
+What each slot means depends on the effect type. Mapped on Insertion A and
+the Variation (both VCM EQ 501), Insertion B (Damper Resonance) and the
+Reverb (Space Simulator). The Master Effect block follows from its Side Chain
+byte; its Edit window was always covered by another one.
 
 VCM EQ 501: 1 EQ1 Freq, 2 EQ1 Gain, 3 EQ2 Q, 4 EQ2 Freq, 5 EQ2 Gain, 6 EQ3 Q,
 7 EQ3 Freq, 8 EQ3 Gain, 9 EQ4 Q, 10 EQ4 Freq, 11 EQ4 Gain, 12 EQ5 Freq,
 13 EQ5 Gain, 14 Output.
+
+Damper Resonance: 10 Dry/Wet Balance, 16 Damper Control.
 
 Space Simulator: 1 Reverb Time, 3 Initial Delay, 4 HPF Cutoff,
 8 Depth, 9 Wall Vary, 11 Reverb Delay, 12 Density.

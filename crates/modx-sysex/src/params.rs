@@ -10131,8 +10131,8 @@ pub const AWM2: &[Param] = &[
 
 /// The Reverb, Variation and Master Effect's parameters: 32 slots of 2 bytes
 /// from `03`, whose meaning depends on the effect type. Mapped on the Reverb
-/// (Space Simulator); the Variation and Master Effect blocks have the same
-/// shape (Side Chain at `43`). Type (2 bytes at `00`) is inferred.
+/// (Space Simulator) and the Variation (VCM EQ 501); the Master Effect block
+/// is inferred from its Side Chain at `43`. Type (2 bytes at `00`) is inferred.
 pub const EFFECTS: &[Param] = &[
     p("Reverb Type", "Effects", [0x30, 0x41, 0x00], W),
     p("Reverb Param 1", "Effects", [0x30, 0x41, 0x03], W),
@@ -10237,8 +10237,8 @@ pub const EFFECTS: &[Param] = &[
 
 /// A Part's Insertion Effect A (block `31 2P`) and B (`31 3P`) parameters: 32
 /// slots of 2 bytes from `03`, whose meaning depends on the effect type. Mapped
-/// on Ins A (VCM EQ 501); B has the same shape (Side Chain at `43`). Type
-/// (2 bytes at `00`) is inferred.
+/// on Ins A (VCM EQ 501) and Ins B (Damper Resonance). Type (2 bytes at `00`)
+/// is inferred.
 pub const INSERTION: &[Param] = &[
     p("Ins A Type", "Insertion Effect", [0x31, 0x20, 0x00], W),
     p("Ins A Param 1", "Insertion Effect", [0x31, 0x20, 0x03], W),
