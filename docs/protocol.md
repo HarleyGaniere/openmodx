@@ -111,11 +111,19 @@ Limit High (next to Low, 127 in every dump).
 
 ### Performance dialogs
 
-The editor's General, Effects Settings, Master EQ and Performance Control
-dialogs. Side Chain is 7F for off. Master EQ frequency and Q are indexes
-into the MODX's tables. Control Sets 1..16 take nine bytes each, Sets 1..13
-from `30 51 00` and 14..16 from `30 52 00`; only Source and Destination
-have been moved. The eight knob names are in `30 50 00`, 16 characters each.
+The editor's General, Effects Settings, Master EQ, Super Knob, Inputs
+Settings and Performance Control dialogs.
+
+- Side Chain is 7F for off. Master EQ frequency and Q are indexes into the
+  MODX's tables.
+- Super Knob links: links 1, 2 and 8 were moved; the rest and the Range
+  highs follow the spacing. Switching the Super Knob's Motion SEQ on lets the
+  MODX move the Super Knob value (and the knobs linked to it) by itself.
+- Inputs: Digital in `30 4F`, A/D in `30 4E`. The sends only act while
+  Output is Main L&R (00). Variation Send and Dry Level are not mapped yet.
+- Control Sets 1..16 take nine bytes each, Sets 1..13 from `30 51 00` and
+  14..16 from `30 52 00`; only Source and Destination have been moved. The
+  eight knob names are in `30 50 00`, 16 characters each.
 
 | Page | Parameter | Address | Values |
 |------|-----------|---------|--------|
@@ -171,6 +179,53 @@ have been moved. The eight knob names are in `30 50 00`, 16 characters each.
 | Master EQ | Master EQ High Gain | `30 45 10` | 64 = 0 |
 | Master EQ | Master EQ High Freq | `30 45 11` | list, from 0 |
 | Master EQ | Master EQ High Q | `30 45 12` | list, from 0 |
+| Super Knob | Super Knob Glow | `30 4B 11` | list, from 0 |
+| Super Knob | Super Knob Motion Seq | `30 4A 00` | 0/1 |
+| Super Knob | Super Knob Motion Seq Random | `30 4B 1B` | 0..127 |
+| Super Knob | Super Knob Link 1 Enable | `30 4B 13` | 0/1 |
+| Super Knob | Super Knob Link 1 Range Low | `30 4B 01` | 64 = 0 |
+| Super Knob | Super Knob Link 1 Range High | `30 4B 02` | 64 = 0 |
+| Super Knob | Super Knob Link 2 Enable | `30 4B 14` | 0/1 |
+| Super Knob | Super Knob Link 2 Range Low | `30 4B 03` | 64 = 0 |
+| Super Knob | Super Knob Link 2 Range High | `30 4B 04` | 64 = 0 |
+| Super Knob | Super Knob Link 3 Enable | `30 4B 15` | 0/1 |
+| Super Knob | Super Knob Link 3 Range Low | `30 4B 05` | 64 = 0 |
+| Super Knob | Super Knob Link 3 Range High | `30 4B 06` | 64 = 0 |
+| Super Knob | Super Knob Link 4 Enable | `30 4B 16` | 0/1 |
+| Super Knob | Super Knob Link 4 Range Low | `30 4B 07` | 64 = 0 |
+| Super Knob | Super Knob Link 4 Range High | `30 4B 08` | 64 = 0 |
+| Super Knob | Super Knob Link 5 Enable | `30 4B 17` | 0/1 |
+| Super Knob | Super Knob Link 5 Range Low | `30 4B 09` | 64 = 0 |
+| Super Knob | Super Knob Link 5 Range High | `30 4B 0A` | 64 = 0 |
+| Super Knob | Super Knob Link 6 Enable | `30 4B 18` | 0/1 |
+| Super Knob | Super Knob Link 6 Range Low | `30 4B 0B` | 64 = 0 |
+| Super Knob | Super Knob Link 6 Range High | `30 4B 0C` | 64 = 0 |
+| Super Knob | Super Knob Link 7 Enable | `30 4B 19` | 0/1 |
+| Super Knob | Super Knob Link 7 Range Low | `30 4B 0D` | 64 = 0 |
+| Super Knob | Super Knob Link 7 Range High | `30 4B 0E` | 64 = 0 |
+| Super Knob | Super Knob Link 8 Enable | `30 4B 1A` | 0/1 |
+| Super Knob | Super Knob Link 8 Range Low | `30 4B 0F` | 64 = 0 |
+| Super Knob | Super Knob Link 8 Range High | `30 4B 10` | 64 = 0 |
+| Inputs | Digital Input Mode | `30 4F 00` | list, from 0 |
+| Inputs | Digital Input Volume | `30 4F 01` | 0..127 |
+| Inputs | Digital Input Pan | `30 4F 02` | 64 = centre |
+| Inputs | Digital Input Reverb Send | `30 4F 03` | 0..127 |
+| Inputs | Digital Input Output | `30 4F 16` | list, from 0 |
+| Inputs | A/D Input Mode | `30 4E 00` | list, from 0 |
+| Inputs | A/D Input Volume | `30 4E 01` | 0..127 |
+| Inputs | A/D Input Pan | `30 4E 02` | 64 = centre |
+| Inputs | A/D Input Reverb Send | `30 4E 03` | 0..127 |
+| Inputs | A/D Input Output | `30 4E 16` | list, from 0 |
+| Inputs | A/D Input Gain | `30 4E 15` | 64 = 0 |
+| Inputs | A/D Input Motion Seq | `30 4E 17` | 0/1 |
+| Inputs | A/D Input Motion Seq Random | `30 4E 1B` | 0..127 |
+| Inputs | A/D Input Env Follower Gain | `30 4E 08` | 64 = 0 |
+| Inputs | A/D Input Env Follower Attack | `30 4E 09` | 0..127 |
+| Inputs | A/D Input Env Follower Release | `30 4E 0A` | 0..127 |
+| Inputs | A/D Input Motion Seq Lane 1 | `30 49 00` | 0/1 |
+| Inputs | A/D Input Motion Seq Lane 2 | `30 49 10` | 0/1 |
+| Inputs | A/D Input Motion Seq Lane 3 | `30 49 20` | 0/1 |
+| Inputs | A/D Input Motion Seq Lane 4 | `30 49 30` | 0/1 |
 | Control | Control Set 1 Source | `30 51 00` | list, from 0 |
 | Control | Control Set 1 Destination | `30 51 01` | 2 bytes, 7 bits each |
 | Control | Control Set 2 Source | `30 51 09` | list, from 0 |
