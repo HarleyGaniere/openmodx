@@ -4,6 +4,11 @@
 //! reading what it sent through `openmodx relay` (`tools/mapping/`), or by
 //! matching values the editor showed against a bulk dump. A few marked
 //! "inferred" follow from their neighbours without having been moved.
+//!
+//! The rest come from the parameter change tables of Yamaha's "MODX Data
+//! List" and are marked "From the Data List". The Data List also confirmed
+//! the mapped ones; where it calls a mapped byte "reserved" the mapping wins,
+//! since the editor was seen to send it.
 
 use crate::Address;
 
@@ -35,6 +40,8 @@ pub enum Kind {
     /// Two bytes, 7 bits each, high first; `zero` is the value shown as 0
     /// (with a sign), or 0 for a value shown as it is.
     Wide { zero: u16 },
+    /// `count` bytes of 4 bits each, high first; `zero` as for `Wide`.
+    Nibbles { count: u8, zero: u16 },
 }
 
 impl Kind {
@@ -42,6 +49,7 @@ impl Kind {
     pub fn size(self) -> u8 {
         match self {
             Kind::Wide { .. } => 2,
+            Kind::Nibbles { count, .. } => count,
             _ => 1,
         }
     }
@@ -71,9 +79,13 @@ impl Param {
         }
     }
 
-    /// The value from its bytes (one, or two for `Wide`).
+    /// The value from its bytes (one, or more for `Wide` and `Nibbles`).
     pub fn value(&self, bytes: &[u8]) -> Option<u16> {
         match self.kind {
+            Kind::Nibbles { count, .. } => {
+                let bytes = bytes.get(..count as usize)?;
+                Some(bytes.iter().fold(0, |v, b| (v << 4) | (*b as u16 & 0x0F)))
+            }
             Kind::Wide { .. } => match bytes {
                 [h, l, ..] => Some(((*h as u16) << 7) | *l as u16),
                 _ => None,
@@ -107,8 +119,8 @@ impl Param {
             }
             Kind::List => format!("#{v}"),
             Kind::Offset { zero } => signed(v as i32 - zero as i32),
-            Kind::Wide { zero: 0 } => v.to_string(),
-            Kind::Wide { zero } => signed(v as i32 - zero as i32),
+            Kind::Wide { zero: 0 } | Kind::Nibbles { zero: 0, .. } => v.to_string(),
+            Kind::Wide { zero } | Kind::Nibbles { zero, .. } => signed(v as i32 - zero as i32),
         }
     }
 }
@@ -129,7 +141,20 @@ pub fn note_name(n: u8) -> String {
     format!("{}{}", NAMES[n as usize % 12], n as i16 / 12 - 2)
 }
 
-const fn p(name: &'static str, page: &'static str, a: [u8; 3], kind: Kind) -> Param {
+/// One field of a block that repeats (a Drum key, a Curve, a Live Set
+/// slot): its byte within the block.
+#[derive(Clone, Copy, Debug)]
+pub struct Field {
+    pub name: &'static str,
+    pub offset: u8,
+    pub kind: Kind,
+}
+
+pub(crate) const fn f(name: &'static str, offset: u8, kind: Kind) -> Field {
+    Field { name, offset, kind }
+}
+
+pub(crate) const fn p(name: &'static str, page: &'static str, a: [u8; 3], kind: Kind) -> Param {
     Param {
         name,
         page,
@@ -138,13 +163,13 @@ const fn p(name: &'static str, page: &'static str, a: [u8; 3], kind: Kind) -> Pa
     }
 }
 
-const PLAIN: Kind = Kind::Plain { max: 127 };
-const S: Kind = Kind::Signed;
-const SW: Kind = Kind::Switch;
-const L: Kind = Kind::List;
-const W: Kind = Kind::Wide { zero: 0 };
+pub(crate) const PLAIN: Kind = Kind::Plain { max: 127 };
+pub(crate) const S: Kind = Kind::Signed;
+pub(crate) const SW: Kind = Kind::Switch;
+pub(crate) const L: Kind = Kind::List;
+pub(crate) const W: Kind = Kind::Wide { zero: 0 };
 /// Two bytes, 128 shown as 0.
-const AW: Kind = Kind::Wide { zero: 128 };
+pub(crate) const AW: Kind = Kind::Wide { zero: 128 };
 
 /// Performance parameters: the "Performance Common" panel and the knobs.
 pub const PERFORMANCE: &[Param] = &[
@@ -1320,6 +1345,175 @@ pub const PERFORMANCE: &[Param] = &[
     ),
     p("Control Set 16 Polarity", "Control", [0x30, 0x52, 0x19], L),
     p("Control Set 16 Ratio", "Control", [0x30, 0x52, 0x1A], S),
+    // From the Data List; not moved in the editor.
+    p("Ribbon CC", "Controllers", [0x30, 0x40, 0x43], PLAIN),
+    p(
+        "Breath Controller CC",
+        "Controllers",
+        [0x30, 0x40, 0x44],
+        PLAIN,
+    ),
+    p(
+        "Foot Controller 1 CC",
+        "Controllers",
+        [0x30, 0x40, 0x45],
+        PLAIN,
+    ),
+    p(
+        "Foot Controller 2 CC",
+        "Controllers",
+        [0x30, 0x40, 0x46],
+        PLAIN,
+    ),
+    p(
+        "Assign Switch 1 CC",
+        "Controllers",
+        [0x30, 0x40, 0x47],
+        PLAIN,
+    ),
+    p(
+        "Assign Switch 2 CC",
+        "Controllers",
+        [0x30, 0x40, 0x48],
+        PLAIN,
+    ),
+    p(
+        "Motion Seq Hold CC",
+        "Controllers",
+        [0x30, 0x40, 0x49],
+        PLAIN,
+    ),
+    p(
+        "Motion Seq Trigger CC",
+        "Controllers",
+        [0x30, 0x40, 0x4A],
+        PLAIN,
+    ),
+    p("Knob 1 CC", "Controllers", [0x30, 0x40, 0x4B], PLAIN),
+    p("Knob 2 CC", "Controllers", [0x30, 0x40, 0x4C], PLAIN),
+    p("Knob 3 CC", "Controllers", [0x30, 0x40, 0x4D], PLAIN),
+    p("Knob 4 CC", "Controllers", [0x30, 0x40, 0x4E], PLAIN),
+    p("Knob 5 CC", "Controllers", [0x30, 0x40, 0x4F], PLAIN),
+    p("Knob 6 CC", "Controllers", [0x30, 0x40, 0x50], PLAIN),
+    p("Knob 7 CC", "Controllers", [0x30, 0x40, 0x51], PLAIN),
+    p("Knob 8 CC", "Controllers", [0x30, 0x40, 0x52], PLAIN),
+    p("Swing Offset", "General", [0x30, 0x40, 0x5B], AW),
+    p("Unit Multiply", "General", [0x30, 0x40, 0x5D], L),
+    p("Arp Synchro Quantize", "General", [0x30, 0x47, 0x04], L),
+    p(
+        "A/D Input Motion Seq Lane 1 Unit Multiply",
+        "Inputs",
+        [0x30, 0x49, 0x05],
+        L,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 2 Unit Multiply",
+        "Inputs",
+        [0x30, 0x49, 0x15],
+        L,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 3 Unit Multiply",
+        "Inputs",
+        [0x30, 0x49, 0x25],
+        L,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 4 Unit Multiply",
+        "Inputs",
+        [0x30, 0x49, 0x35],
+        L,
+    ),
+    p(
+        "Super Knob MS Unit Multiply",
+        "Super Knob",
+        [0x30, 0x4A, 0x05],
+        L,
+    ),
+    p("Scene Select", "Scenes", [0x30, 0x4C, 0x00], L),
+    p("Scene 1 Arp Select", "Scenes", [0x30, 0x4C, 0x01], L),
+    p("Scene 1 Motion Seq Select", "Scenes", [0x30, 0x4C, 0x02], L),
+    p("Scene 1 Arp Switch", "Scenes", [0x30, 0x4C, 0x03], SW),
+    p(
+        "Scene 1 Motion Seq Switch",
+        "Scenes",
+        [0x30, 0x4C, 0x04],
+        SW,
+    ),
+    p("Scene 2 Arp Select", "Scenes", [0x30, 0x4C, 0x11], L),
+    p("Scene 2 Motion Seq Select", "Scenes", [0x30, 0x4C, 0x12], L),
+    p("Scene 2 Arp Switch", "Scenes", [0x30, 0x4C, 0x13], SW),
+    p(
+        "Scene 2 Motion Seq Switch",
+        "Scenes",
+        [0x30, 0x4C, 0x14],
+        SW,
+    ),
+    p("Scene 3 Arp Select", "Scenes", [0x30, 0x4C, 0x21], L),
+    p("Scene 3 Motion Seq Select", "Scenes", [0x30, 0x4C, 0x22], L),
+    p("Scene 3 Arp Switch", "Scenes", [0x30, 0x4C, 0x23], SW),
+    p(
+        "Scene 3 Motion Seq Switch",
+        "Scenes",
+        [0x30, 0x4C, 0x24],
+        SW,
+    ),
+    p("Scene 4 Arp Select", "Scenes", [0x30, 0x4C, 0x31], L),
+    p("Scene 4 Motion Seq Select", "Scenes", [0x30, 0x4C, 0x32], L),
+    p("Scene 4 Arp Switch", "Scenes", [0x30, 0x4C, 0x33], SW),
+    p(
+        "Scene 4 Motion Seq Switch",
+        "Scenes",
+        [0x30, 0x4C, 0x34],
+        SW,
+    ),
+    p("Scene 5 Arp Select", "Scenes", [0x30, 0x4C, 0x41], L),
+    p("Scene 5 Motion Seq Select", "Scenes", [0x30, 0x4C, 0x42], L),
+    p("Scene 5 Arp Switch", "Scenes", [0x30, 0x4C, 0x43], SW),
+    p(
+        "Scene 5 Motion Seq Switch",
+        "Scenes",
+        [0x30, 0x4C, 0x44],
+        SW,
+    ),
+    p("Scene 6 Arp Select", "Scenes", [0x30, 0x4C, 0x51], L),
+    p("Scene 6 Motion Seq Select", "Scenes", [0x30, 0x4C, 0x52], L),
+    p("Scene 6 Arp Switch", "Scenes", [0x30, 0x4C, 0x53], SW),
+    p(
+        "Scene 6 Motion Seq Switch",
+        "Scenes",
+        [0x30, 0x4C, 0x54],
+        SW,
+    ),
+    p("Scene 7 Arp Select", "Scenes", [0x30, 0x4C, 0x61], L),
+    p("Scene 7 Motion Seq Select", "Scenes", [0x30, 0x4C, 0x62], L),
+    p("Scene 7 Arp Switch", "Scenes", [0x30, 0x4C, 0x63], SW),
+    p(
+        "Scene 7 Motion Seq Switch",
+        "Scenes",
+        [0x30, 0x4C, 0x64],
+        SW,
+    ),
+    p("Scene 8 Arp Select", "Scenes", [0x30, 0x4C, 0x71], L),
+    p("Scene 8 Motion Seq Select", "Scenes", [0x30, 0x4C, 0x72], L),
+    p("Scene 8 Arp Switch", "Scenes", [0x30, 0x4C, 0x73], SW),
+    p(
+        "Scene 8 Motion Seq Switch",
+        "Scenes",
+        [0x30, 0x4C, 0x74],
+        SW,
+    ),
+    p("Audition Phrase", "Audition", [0x30, 0x4D, 0x00], W),
+    p("Audition Note Shift", "Audition", [0x30, 0x4D, 0x02], S),
+    p("Audition Velocity Shift", "Audition", [0x30, 0x4D, 0x03], S),
+    p("A/D Input EQ 1 Type", "Inputs", [0x30, 0x4E, 0x0B], L),
+    p("A/D Input EQ 1 Freq", "Inputs", [0x30, 0x4E, 0x0C], W),
+    p("A/D Input EQ 1 Gain", "Inputs", [0x30, 0x4E, 0x0E], S),
+    p("A/D Input EQ 1 Q", "Inputs", [0x30, 0x4E, 0x0F], L),
+    p("A/D Input EQ 2 Type", "Inputs", [0x30, 0x4E, 0x10], L),
+    p("A/D Input EQ 2 Freq", "Inputs", [0x30, 0x4E, 0x11], W),
+    p("A/D Input EQ 2 Gain", "Inputs", [0x30, 0x4E, 0x13], S),
+    p("A/D Input EQ 2 Q", "Inputs", [0x30, 0x4E, 0x14], L),
 ];
 
 /// Part parameters, by the editor's "Performance Parts" pages. Knobs 3..7
@@ -1349,7 +1543,10 @@ pub const PART: &[Param] = &[
         "Detune",
         "Pitch",
         [0x31, 0x00, 0x27],
-        Kind::Wide { zero: 1024 },
+        Kind::Nibbles {
+            count: 2,
+            zero: 128,
+        },
     ),
     p("Pitch Bend Upper", "Pitch", [0x31, 0x00, 0x20], S),
     p("Pitch Bend Lower", "Pitch", [0x31, 0x00, 0x21], S),
@@ -2936,6 +3133,72 @@ pub const PART: &[Param] = &[
         [0x31, 0x00, 0x44],
         Kind::Bit(6),
     ),
+    // From the Data List; not moved in the editor.
+    p("Main Category", "General", [0x31, 0x00, 0x14], L),
+    p("Sub Category", "General", [0x31, 0x00, 0x15], L),
+    p("Part Switch", "General", [0x31, 0x00, 0x16], SW),
+    p("Ins to Reverb", "Effects", [0x31, 0x00, 0x3C], PLAIN),
+    p("Ins to Variation", "Effects", [0x31, 0x00, 0x3D], PLAIN),
+    p("2-band EQ 1 Type", "EQ", [0x31, 0x00, 0x5F], L),
+    p("2-band EQ 1 Freq", "EQ", [0x31, 0x00, 0x60], W),
+    p("2-band EQ 1 Gain", "EQ", [0x31, 0x00, 0x62], S),
+    p("2-band EQ 1 Q", "EQ", [0x31, 0x00, 0x63], L),
+    p("2-band EQ 2 Type", "EQ", [0x31, 0x00, 0x64], L),
+    p("2-band EQ 2 Freq", "EQ", [0x31, 0x00, 0x65], W),
+    p("2-band EQ 2 Gain", "EQ", [0x31, 0x00, 0x67], S),
+    p("2-band EQ 2 Q", "EQ", [0x31, 0x00, 0x68], L),
+    p(
+        "Motion Seq Lane 1 Unit Multiply",
+        "Motion Seq",
+        [0x31, 0x10, 0x05],
+        L,
+    ),
+    p(
+        "Motion Seq Lane 2 Unit Multiply",
+        "Motion Seq",
+        [0x31, 0x10, 0x15],
+        L,
+    ),
+    p(
+        "Motion Seq Lane 3 Unit Multiply",
+        "Motion Seq",
+        [0x31, 0x10, 0x25],
+        L,
+    ),
+    p(
+        "Motion Seq Lane 4 Unit Multiply",
+        "Motion Seq",
+        [0x31, 0x10, 0x35],
+        L,
+    ),
+    p("LFO Tempo Speed", "LFO", [0x31, 0x40, 0x03], L),
+    p("User LFO Cycle", "LFO", [0x31, 0x40, 0x14], L),
+    p("User LFO Slope", "LFO", [0x31, 0x40, 0x15], L),
+    p("User LFO Step 1", "LFO", [0x31, 0x40, 0x16], S),
+    p("User LFO Step 2", "LFO", [0x31, 0x40, 0x17], S),
+    p("User LFO Step 3", "LFO", [0x31, 0x40, 0x18], S),
+    p("User LFO Step 4", "LFO", [0x31, 0x40, 0x19], S),
+    p("User LFO Step 5", "LFO", [0x31, 0x40, 0x1A], S),
+    p("User LFO Step 6", "LFO", [0x31, 0x40, 0x1B], S),
+    p("User LFO Step 7", "LFO", [0x31, 0x40, 0x1C], S),
+    p("User LFO Step 8", "LFO", [0x31, 0x40, 0x1D], S),
+    p("User LFO Step 9", "LFO", [0x31, 0x40, 0x1E], S),
+    p("User LFO Step 10", "LFO", [0x31, 0x40, 0x1F], S),
+    p("User LFO Step 11", "LFO", [0x31, 0x40, 0x20], S),
+    p("User LFO Step 12", "LFO", [0x31, 0x40, 0x21], S),
+    p("User LFO Step 13", "LFO", [0x31, 0x40, 0x22], S),
+    p("User LFO Step 14", "LFO", [0x31, 0x40, 0x23], S),
+    p("User LFO Step 15", "LFO", [0x31, 0x40, 0x24], S),
+    p("User LFO Step 16", "LFO", [0x31, 0x40, 0x25], S),
+    p("Arp Fixed SD/BD", "Arpeggio", [0x31, 0x60, 0x04], SW),
+    p("Arp 1 Number", "Arpeggio", [0x31, 0x60, 0x45], W),
+    p("Arp 2 Number", "Arpeggio", [0x31, 0x60, 0x48], W),
+    p("Arp 3 Number", "Arpeggio", [0x31, 0x60, 0x4B], W),
+    p("Arp 4 Number", "Arpeggio", [0x31, 0x60, 0x4E], W),
+    p("Arp 5 Number", "Arpeggio", [0x31, 0x60, 0x51], W),
+    p("Arp 6 Number", "Arpeggio", [0x31, 0x60, 0x54], W),
+    p("Arp 7 Number", "Arpeggio", [0x31, 0x60, 0x57], W),
+    p("Arp 8 Number", "Arpeggio", [0x31, 0x60, 0x5A], W),
 ];
 
 /// FM-X Part parameters, in block `48 0P`, by the editor's FM-X tab. Only an
@@ -5616,6 +5879,9 @@ pub const FMX: &[Param] = &[
         [0x49, 0x70, 0x24],
         Kind::Offset { zero: 7 },
     ),
+    // From the Data List; not moved in the editor.
+    p("FM-X Key On Delay Length", "General", [0x48, 0x00, 0x05], L),
+    p("FM-X Filter Distance", "Filter", [0x48, 0x00, 0x13], AW),
 ];
 
 /// AWM2 element parameters, in blocks `41 eP` and `42 eP` (element e + 1 in
@@ -10567,10 +10833,452 @@ pub const AWM2: &[Param] = &[
         [0x42, 0x70, 0x41],
         PLAIN,
     ),
+    // From the Data List; not moved in the editor.
+    p("AWM2 El 1 Wave Bank", "Element", [0x41, 0x00, 0x01], L),
+    p(
+        "AWM2 El 1 Level Velocity Offset",
+        "Amp",
+        [0x41, 0x00, 0x2A],
+        PLAIN,
+    ),
+    p(
+        "AWM2 El 1 Part LFO Box 1",
+        "LFO",
+        [0x41, 0x00, 0x24],
+        Kind::Bit(0),
+    ),
+    p(
+        "AWM2 El 1 Part LFO Box 2",
+        "LFO",
+        [0x41, 0x00, 0x24],
+        Kind::Bit(1),
+    ),
+    p(
+        "AWM2 El 1 Part LFO Box 3",
+        "LFO",
+        [0x41, 0x00, 0x24],
+        Kind::Bit(2),
+    ),
+    p(
+        "AWM2 El 1 Filter Distance",
+        "Filter",
+        [0x42, 0x00, 0x0A],
+        AW,
+    ),
+    p(
+        "AWM2 El 1 Part LFO Phase Offset",
+        "LFO",
+        [0x42, 0x00, 0x42],
+        L,
+    ),
+    p(
+        "AWM2 El 1 Part LFO Dest 1 Ratio",
+        "LFO",
+        [0x42, 0x00, 0x43],
+        PLAIN,
+    ),
+    p(
+        "AWM2 El 1 Part LFO Dest 2 Ratio",
+        "LFO",
+        [0x42, 0x00, 0x44],
+        PLAIN,
+    ),
+    p(
+        "AWM2 El 1 Part LFO Dest 3 Ratio",
+        "LFO",
+        [0x42, 0x00, 0x45],
+        PLAIN,
+    ),
+    p("AWM2 El 2 Wave Bank", "Element", [0x41, 0x10, 0x01], L),
+    p(
+        "AWM2 El 2 Level Velocity Offset",
+        "Amp",
+        [0x41, 0x10, 0x2A],
+        PLAIN,
+    ),
+    p(
+        "AWM2 El 2 Part LFO Box 1",
+        "LFO",
+        [0x41, 0x10, 0x24],
+        Kind::Bit(0),
+    ),
+    p(
+        "AWM2 El 2 Part LFO Box 2",
+        "LFO",
+        [0x41, 0x10, 0x24],
+        Kind::Bit(1),
+    ),
+    p(
+        "AWM2 El 2 Part LFO Box 3",
+        "LFO",
+        [0x41, 0x10, 0x24],
+        Kind::Bit(2),
+    ),
+    p(
+        "AWM2 El 2 Filter Distance",
+        "Filter",
+        [0x42, 0x10, 0x0A],
+        AW,
+    ),
+    p(
+        "AWM2 El 2 Part LFO Phase Offset",
+        "LFO",
+        [0x42, 0x10, 0x42],
+        L,
+    ),
+    p(
+        "AWM2 El 2 Part LFO Dest 1 Ratio",
+        "LFO",
+        [0x42, 0x10, 0x43],
+        PLAIN,
+    ),
+    p(
+        "AWM2 El 2 Part LFO Dest 2 Ratio",
+        "LFO",
+        [0x42, 0x10, 0x44],
+        PLAIN,
+    ),
+    p(
+        "AWM2 El 2 Part LFO Dest 3 Ratio",
+        "LFO",
+        [0x42, 0x10, 0x45],
+        PLAIN,
+    ),
+    p("AWM2 El 3 Wave Bank", "Element", [0x41, 0x20, 0x01], L),
+    p(
+        "AWM2 El 3 Level Velocity Offset",
+        "Amp",
+        [0x41, 0x20, 0x2A],
+        PLAIN,
+    ),
+    p(
+        "AWM2 El 3 Part LFO Box 1",
+        "LFO",
+        [0x41, 0x20, 0x24],
+        Kind::Bit(0),
+    ),
+    p(
+        "AWM2 El 3 Part LFO Box 2",
+        "LFO",
+        [0x41, 0x20, 0x24],
+        Kind::Bit(1),
+    ),
+    p(
+        "AWM2 El 3 Part LFO Box 3",
+        "LFO",
+        [0x41, 0x20, 0x24],
+        Kind::Bit(2),
+    ),
+    p(
+        "AWM2 El 3 Filter Distance",
+        "Filter",
+        [0x42, 0x20, 0x0A],
+        AW,
+    ),
+    p(
+        "AWM2 El 3 Part LFO Phase Offset",
+        "LFO",
+        [0x42, 0x20, 0x42],
+        L,
+    ),
+    p(
+        "AWM2 El 3 Part LFO Dest 1 Ratio",
+        "LFO",
+        [0x42, 0x20, 0x43],
+        PLAIN,
+    ),
+    p(
+        "AWM2 El 3 Part LFO Dest 2 Ratio",
+        "LFO",
+        [0x42, 0x20, 0x44],
+        PLAIN,
+    ),
+    p(
+        "AWM2 El 3 Part LFO Dest 3 Ratio",
+        "LFO",
+        [0x42, 0x20, 0x45],
+        PLAIN,
+    ),
+    p("AWM2 El 4 Wave Bank", "Element", [0x41, 0x30, 0x01], L),
+    p(
+        "AWM2 El 4 Level Velocity Offset",
+        "Amp",
+        [0x41, 0x30, 0x2A],
+        PLAIN,
+    ),
+    p(
+        "AWM2 El 4 Part LFO Box 1",
+        "LFO",
+        [0x41, 0x30, 0x24],
+        Kind::Bit(0),
+    ),
+    p(
+        "AWM2 El 4 Part LFO Box 2",
+        "LFO",
+        [0x41, 0x30, 0x24],
+        Kind::Bit(1),
+    ),
+    p(
+        "AWM2 El 4 Part LFO Box 3",
+        "LFO",
+        [0x41, 0x30, 0x24],
+        Kind::Bit(2),
+    ),
+    p(
+        "AWM2 El 4 Filter Distance",
+        "Filter",
+        [0x42, 0x30, 0x0A],
+        AW,
+    ),
+    p(
+        "AWM2 El 4 Part LFO Phase Offset",
+        "LFO",
+        [0x42, 0x30, 0x42],
+        L,
+    ),
+    p(
+        "AWM2 El 4 Part LFO Dest 1 Ratio",
+        "LFO",
+        [0x42, 0x30, 0x43],
+        PLAIN,
+    ),
+    p(
+        "AWM2 El 4 Part LFO Dest 2 Ratio",
+        "LFO",
+        [0x42, 0x30, 0x44],
+        PLAIN,
+    ),
+    p(
+        "AWM2 El 4 Part LFO Dest 3 Ratio",
+        "LFO",
+        [0x42, 0x30, 0x45],
+        PLAIN,
+    ),
+    p("AWM2 El 5 Wave Bank", "Element", [0x41, 0x40, 0x01], L),
+    p(
+        "AWM2 El 5 Level Velocity Offset",
+        "Amp",
+        [0x41, 0x40, 0x2A],
+        PLAIN,
+    ),
+    p(
+        "AWM2 El 5 Part LFO Box 1",
+        "LFO",
+        [0x41, 0x40, 0x24],
+        Kind::Bit(0),
+    ),
+    p(
+        "AWM2 El 5 Part LFO Box 2",
+        "LFO",
+        [0x41, 0x40, 0x24],
+        Kind::Bit(1),
+    ),
+    p(
+        "AWM2 El 5 Part LFO Box 3",
+        "LFO",
+        [0x41, 0x40, 0x24],
+        Kind::Bit(2),
+    ),
+    p(
+        "AWM2 El 5 Filter Distance",
+        "Filter",
+        [0x42, 0x40, 0x0A],
+        AW,
+    ),
+    p(
+        "AWM2 El 5 Part LFO Phase Offset",
+        "LFO",
+        [0x42, 0x40, 0x42],
+        L,
+    ),
+    p(
+        "AWM2 El 5 Part LFO Dest 1 Ratio",
+        "LFO",
+        [0x42, 0x40, 0x43],
+        PLAIN,
+    ),
+    p(
+        "AWM2 El 5 Part LFO Dest 2 Ratio",
+        "LFO",
+        [0x42, 0x40, 0x44],
+        PLAIN,
+    ),
+    p(
+        "AWM2 El 5 Part LFO Dest 3 Ratio",
+        "LFO",
+        [0x42, 0x40, 0x45],
+        PLAIN,
+    ),
+    p("AWM2 El 6 Wave Bank", "Element", [0x41, 0x50, 0x01], L),
+    p(
+        "AWM2 El 6 Level Velocity Offset",
+        "Amp",
+        [0x41, 0x50, 0x2A],
+        PLAIN,
+    ),
+    p(
+        "AWM2 El 6 Part LFO Box 1",
+        "LFO",
+        [0x41, 0x50, 0x24],
+        Kind::Bit(0),
+    ),
+    p(
+        "AWM2 El 6 Part LFO Box 2",
+        "LFO",
+        [0x41, 0x50, 0x24],
+        Kind::Bit(1),
+    ),
+    p(
+        "AWM2 El 6 Part LFO Box 3",
+        "LFO",
+        [0x41, 0x50, 0x24],
+        Kind::Bit(2),
+    ),
+    p(
+        "AWM2 El 6 Filter Distance",
+        "Filter",
+        [0x42, 0x50, 0x0A],
+        AW,
+    ),
+    p(
+        "AWM2 El 6 Part LFO Phase Offset",
+        "LFO",
+        [0x42, 0x50, 0x42],
+        L,
+    ),
+    p(
+        "AWM2 El 6 Part LFO Dest 1 Ratio",
+        "LFO",
+        [0x42, 0x50, 0x43],
+        PLAIN,
+    ),
+    p(
+        "AWM2 El 6 Part LFO Dest 2 Ratio",
+        "LFO",
+        [0x42, 0x50, 0x44],
+        PLAIN,
+    ),
+    p(
+        "AWM2 El 6 Part LFO Dest 3 Ratio",
+        "LFO",
+        [0x42, 0x50, 0x45],
+        PLAIN,
+    ),
+    p("AWM2 El 7 Wave Bank", "Element", [0x41, 0x60, 0x01], L),
+    p(
+        "AWM2 El 7 Level Velocity Offset",
+        "Amp",
+        [0x41, 0x60, 0x2A],
+        PLAIN,
+    ),
+    p(
+        "AWM2 El 7 Part LFO Box 1",
+        "LFO",
+        [0x41, 0x60, 0x24],
+        Kind::Bit(0),
+    ),
+    p(
+        "AWM2 El 7 Part LFO Box 2",
+        "LFO",
+        [0x41, 0x60, 0x24],
+        Kind::Bit(1),
+    ),
+    p(
+        "AWM2 El 7 Part LFO Box 3",
+        "LFO",
+        [0x41, 0x60, 0x24],
+        Kind::Bit(2),
+    ),
+    p(
+        "AWM2 El 7 Filter Distance",
+        "Filter",
+        [0x42, 0x60, 0x0A],
+        AW,
+    ),
+    p(
+        "AWM2 El 7 Part LFO Phase Offset",
+        "LFO",
+        [0x42, 0x60, 0x42],
+        L,
+    ),
+    p(
+        "AWM2 El 7 Part LFO Dest 1 Ratio",
+        "LFO",
+        [0x42, 0x60, 0x43],
+        PLAIN,
+    ),
+    p(
+        "AWM2 El 7 Part LFO Dest 2 Ratio",
+        "LFO",
+        [0x42, 0x60, 0x44],
+        PLAIN,
+    ),
+    p(
+        "AWM2 El 7 Part LFO Dest 3 Ratio",
+        "LFO",
+        [0x42, 0x60, 0x45],
+        PLAIN,
+    ),
+    p("AWM2 El 8 Wave Bank", "Element", [0x41, 0x70, 0x01], L),
+    p(
+        "AWM2 El 8 Level Velocity Offset",
+        "Amp",
+        [0x41, 0x70, 0x2A],
+        PLAIN,
+    ),
+    p(
+        "AWM2 El 8 Part LFO Box 1",
+        "LFO",
+        [0x41, 0x70, 0x24],
+        Kind::Bit(0),
+    ),
+    p(
+        "AWM2 El 8 Part LFO Box 2",
+        "LFO",
+        [0x41, 0x70, 0x24],
+        Kind::Bit(1),
+    ),
+    p(
+        "AWM2 El 8 Part LFO Box 3",
+        "LFO",
+        [0x41, 0x70, 0x24],
+        Kind::Bit(2),
+    ),
+    p(
+        "AWM2 El 8 Filter Distance",
+        "Filter",
+        [0x42, 0x70, 0x0A],
+        AW,
+    ),
+    p(
+        "AWM2 El 8 Part LFO Phase Offset",
+        "LFO",
+        [0x42, 0x70, 0x42],
+        L,
+    ),
+    p(
+        "AWM2 El 8 Part LFO Dest 1 Ratio",
+        "LFO",
+        [0x42, 0x70, 0x43],
+        PLAIN,
+    ),
+    p(
+        "AWM2 El 8 Part LFO Dest 2 Ratio",
+        "LFO",
+        [0x42, 0x70, 0x44],
+        PLAIN,
+    ),
+    p(
+        "AWM2 El 8 Part LFO Dest 3 Ratio",
+        "LFO",
+        [0x42, 0x70, 0x45],
+        PLAIN,
+    ),
 ];
 
 /// The Reverb, Variation, Master Effect and A/D Input Insertion A/B parameters:
-/// 32 slots of 2 bytes from `03`, whose meaning depends on the effect type.
+/// 24 slots of 2 bytes from `03`, whose meaning depends on the effect type
+/// (the Data List lists 24; `33`..`42` are reserved).
 /// Mapped on the Reverb (Space Simulator), the Variation (VCM EQ 501) and the
 /// Master Effect (Delay LR); the A/D Insertion blocks (`30 43`, `30 44`) had
 /// no effect set, so their slots follow from the Side Chain at `43`. Type (2
@@ -10601,14 +11309,6 @@ pub const EFFECTS: &[Param] = &[
     p("Reverb Param 22", "Effects", [0x30, 0x41, 0x2D], W),
     p("Reverb Param 23", "Effects", [0x30, 0x41, 0x2F], W),
     p("Reverb Param 24", "Effects", [0x30, 0x41, 0x31], W),
-    p("Reverb Param 25", "Effects", [0x30, 0x41, 0x33], W),
-    p("Reverb Param 26", "Effects", [0x30, 0x41, 0x35], W),
-    p("Reverb Param 27", "Effects", [0x30, 0x41, 0x37], W),
-    p("Reverb Param 28", "Effects", [0x30, 0x41, 0x39], W),
-    p("Reverb Param 29", "Effects", [0x30, 0x41, 0x3B], W),
-    p("Reverb Param 30", "Effects", [0x30, 0x41, 0x3D], W),
-    p("Reverb Param 31", "Effects", [0x30, 0x41, 0x3F], W),
-    p("Reverb Param 32", "Effects", [0x30, 0x41, 0x41], W),
     p("Variation Type", "Effects", [0x30, 0x42, 0x00], W),
     p("Variation Param 1", "Effects", [0x30, 0x42, 0x03], W),
     p("Variation Param 2", "Effects", [0x30, 0x42, 0x05], W),
@@ -10634,14 +11334,6 @@ pub const EFFECTS: &[Param] = &[
     p("Variation Param 22", "Effects", [0x30, 0x42, 0x2D], W),
     p("Variation Param 23", "Effects", [0x30, 0x42, 0x2F], W),
     p("Variation Param 24", "Effects", [0x30, 0x42, 0x31], W),
-    p("Variation Param 25", "Effects", [0x30, 0x42, 0x33], W),
-    p("Variation Param 26", "Effects", [0x30, 0x42, 0x35], W),
-    p("Variation Param 27", "Effects", [0x30, 0x42, 0x37], W),
-    p("Variation Param 28", "Effects", [0x30, 0x42, 0x39], W),
-    p("Variation Param 29", "Effects", [0x30, 0x42, 0x3B], W),
-    p("Variation Param 30", "Effects", [0x30, 0x42, 0x3D], W),
-    p("Variation Param 31", "Effects", [0x30, 0x42, 0x3F], W),
-    p("Variation Param 32", "Effects", [0x30, 0x42, 0x41], W),
     p("Master Effect Type", "Effects", [0x30, 0x46, 0x00], W),
     p("Master Effect Param 1", "Effects", [0x30, 0x46, 0x03], W),
     p("Master Effect Param 2", "Effects", [0x30, 0x46, 0x05], W),
@@ -10667,14 +11359,6 @@ pub const EFFECTS: &[Param] = &[
     p("Master Effect Param 22", "Effects", [0x30, 0x46, 0x2D], W),
     p("Master Effect Param 23", "Effects", [0x30, 0x46, 0x2F], W),
     p("Master Effect Param 24", "Effects", [0x30, 0x46, 0x31], W),
-    p("Master Effect Param 25", "Effects", [0x30, 0x46, 0x33], W),
-    p("Master Effect Param 26", "Effects", [0x30, 0x46, 0x35], W),
-    p("Master Effect Param 27", "Effects", [0x30, 0x46, 0x37], W),
-    p("Master Effect Param 28", "Effects", [0x30, 0x46, 0x39], W),
-    p("Master Effect Param 29", "Effects", [0x30, 0x46, 0x3B], W),
-    p("Master Effect Param 30", "Effects", [0x30, 0x46, 0x3D], W),
-    p("Master Effect Param 31", "Effects", [0x30, 0x46, 0x3F], W),
-    p("Master Effect Param 32", "Effects", [0x30, 0x46, 0x41], W),
     p("A/D Ins A Type", "Inputs", [0x30, 0x43, 0x00], W),
     p("A/D Ins A Param 1", "Inputs", [0x30, 0x43, 0x03], W),
     p("A/D Ins A Param 2", "Inputs", [0x30, 0x43, 0x05], W),
@@ -10700,14 +11384,6 @@ pub const EFFECTS: &[Param] = &[
     p("A/D Ins A Param 22", "Inputs", [0x30, 0x43, 0x2D], W),
     p("A/D Ins A Param 23", "Inputs", [0x30, 0x43, 0x2F], W),
     p("A/D Ins A Param 24", "Inputs", [0x30, 0x43, 0x31], W),
-    p("A/D Ins A Param 25", "Inputs", [0x30, 0x43, 0x33], W),
-    p("A/D Ins A Param 26", "Inputs", [0x30, 0x43, 0x35], W),
-    p("A/D Ins A Param 27", "Inputs", [0x30, 0x43, 0x37], W),
-    p("A/D Ins A Param 28", "Inputs", [0x30, 0x43, 0x39], W),
-    p("A/D Ins A Param 29", "Inputs", [0x30, 0x43, 0x3B], W),
-    p("A/D Ins A Param 30", "Inputs", [0x30, 0x43, 0x3D], W),
-    p("A/D Ins A Param 31", "Inputs", [0x30, 0x43, 0x3F], W),
-    p("A/D Ins A Param 32", "Inputs", [0x30, 0x43, 0x41], W),
     p("A/D Ins B Type", "Inputs", [0x30, 0x44, 0x00], W),
     p("A/D Ins B Param 1", "Inputs", [0x30, 0x44, 0x03], W),
     p("A/D Ins B Param 2", "Inputs", [0x30, 0x44, 0x05], W),
@@ -10733,17 +11409,33 @@ pub const EFFECTS: &[Param] = &[
     p("A/D Ins B Param 22", "Inputs", [0x30, 0x44, 0x2D], W),
     p("A/D Ins B Param 23", "Inputs", [0x30, 0x44, 0x2F], W),
     p("A/D Ins B Param 24", "Inputs", [0x30, 0x44, 0x31], W),
-    p("A/D Ins B Param 25", "Inputs", [0x30, 0x44, 0x33], W),
-    p("A/D Ins B Param 26", "Inputs", [0x30, 0x44, 0x35], W),
-    p("A/D Ins B Param 27", "Inputs", [0x30, 0x44, 0x37], W),
-    p("A/D Ins B Param 28", "Inputs", [0x30, 0x44, 0x39], W),
-    p("A/D Ins B Param 29", "Inputs", [0x30, 0x44, 0x3B], W),
-    p("A/D Ins B Param 30", "Inputs", [0x30, 0x44, 0x3D], W),
-    p("A/D Ins B Param 31", "Inputs", [0x30, 0x44, 0x3F], W),
-    p("A/D Ins B Param 32", "Inputs", [0x30, 0x44, 0x41], W),
+    // From the Data List; not moved in the editor.
+    p("Reverb Preset", "Effects", [0x30, 0x41, 0x02], PLAIN),
+    p("Variation Preset", "Effects", [0x30, 0x42, 0x02], PLAIN),
+    p("Master Effect Preset", "Effects", [0x30, 0x46, 0x02], PLAIN),
+    p("A/D Ins A Preset", "Inputs", [0x30, 0x43, 0x02], PLAIN),
+    p("A/D Ins B Preset", "Inputs", [0x30, 0x44, 0x02], PLAIN),
+    p(
+        "Master Effect Env Follower Gain",
+        "Effects",
+        [0x30, 0x46, 0x44],
+        S,
+    ),
+    p(
+        "Master Effect Env Follower Attack",
+        "Effects",
+        [0x30, 0x46, 0x45],
+        PLAIN,
+    ),
+    p(
+        "Master Effect Env Follower Release",
+        "Effects",
+        [0x30, 0x46, 0x46],
+        PLAIN,
+    ),
 ];
 
-/// A Part's Insertion Effect A (block `31 2P`) and B (`31 3P`) parameters: 32
+/// A Part's Insertion Effect A (block `31 2P`) and B (`31 3P`) parameters: 24
 /// slots of 2 bytes from `03`, whose meaning depends on the effect type. Mapped
 /// on Ins A (VCM EQ 501) and Ins B (Damper Resonance). Type (2 bytes at `00`)
 /// is inferred.
@@ -10773,14 +11465,6 @@ pub const INSERTION: &[Param] = &[
     p("Ins A Param 22", "Insertion Effect", [0x31, 0x20, 0x2D], W),
     p("Ins A Param 23", "Insertion Effect", [0x31, 0x20, 0x2F], W),
     p("Ins A Param 24", "Insertion Effect", [0x31, 0x20, 0x31], W),
-    p("Ins A Param 25", "Insertion Effect", [0x31, 0x20, 0x33], W),
-    p("Ins A Param 26", "Insertion Effect", [0x31, 0x20, 0x35], W),
-    p("Ins A Param 27", "Insertion Effect", [0x31, 0x20, 0x37], W),
-    p("Ins A Param 28", "Insertion Effect", [0x31, 0x20, 0x39], W),
-    p("Ins A Param 29", "Insertion Effect", [0x31, 0x20, 0x3B], W),
-    p("Ins A Param 30", "Insertion Effect", [0x31, 0x20, 0x3D], W),
-    p("Ins A Param 31", "Insertion Effect", [0x31, 0x20, 0x3F], W),
-    p("Ins A Param 32", "Insertion Effect", [0x31, 0x20, 0x41], W),
     p("Ins B Type", "Insertion Effect", [0x31, 0x30, 0x00], W),
     p("Ins B Param 1", "Insertion Effect", [0x31, 0x30, 0x03], W),
     p("Ins B Param 2", "Insertion Effect", [0x31, 0x30, 0x05], W),
@@ -10806,14 +11490,19 @@ pub const INSERTION: &[Param] = &[
     p("Ins B Param 22", "Insertion Effect", [0x31, 0x30, 0x2D], W),
     p("Ins B Param 23", "Insertion Effect", [0x31, 0x30, 0x2F], W),
     p("Ins B Param 24", "Insertion Effect", [0x31, 0x30, 0x31], W),
-    p("Ins B Param 25", "Insertion Effect", [0x31, 0x30, 0x33], W),
-    p("Ins B Param 26", "Insertion Effect", [0x31, 0x30, 0x35], W),
-    p("Ins B Param 27", "Insertion Effect", [0x31, 0x30, 0x37], W),
-    p("Ins B Param 28", "Insertion Effect", [0x31, 0x30, 0x39], W),
-    p("Ins B Param 29", "Insertion Effect", [0x31, 0x30, 0x3B], W),
-    p("Ins B Param 30", "Insertion Effect", [0x31, 0x30, 0x3D], W),
-    p("Ins B Param 31", "Insertion Effect", [0x31, 0x30, 0x3F], W),
-    p("Ins B Param 32", "Insertion Effect", [0x31, 0x30, 0x41], W),
+    // From the Data List; not moved in the editor.
+    p(
+        "Ins A Preset",
+        "Insertion Effect",
+        [0x31, 0x20, 0x02],
+        PLAIN,
+    ),
+    p(
+        "Ins B Preset",
+        "Insertion Effect",
+        [0x31, 0x30, 0x02],
+        PLAIN,
+    ),
 ];
 
 /// A Part's mixing for each Scene: block `36 sP`, 26 bytes, Scene s + 1 in
@@ -11013,6 +11702,383 @@ pub const SCENE_MIXING: &[Param] = &[
     p("Scene 8 Cutoff", "Scene Mixing", [0x36, 0x70, 0x06], S),
     p("Scene 8 Resonance", "Scene Mixing", [0x36, 0x70, 0x07], S),
     p("Scene 8 FEG Depth", "Scene Mixing", [0x36, 0x70, 0x08], S),
+    // From the Data List; not moved in the editor.
+    p("Scene 1 AEG Attack", "Scene Mixing", [0x36, 0x00, 0x09], S),
+    p("Scene 1 AEG Decay", "Scene Mixing", [0x36, 0x00, 0x0A], S),
+    p("Scene 1 AEG Sustain", "Scene Mixing", [0x36, 0x00, 0x0B], S),
+    p("Scene 1 AEG Release", "Scene Mixing", [0x36, 0x00, 0x0C], S),
+    p("Scene 1 Swing", "Scene Mixing", [0x36, 0x00, 0x0F], AW),
+    p(
+        "Scene 1 Unit Multiply",
+        "Scene Mixing",
+        [0x36, 0x00, 0x11],
+        L,
+    ),
+    p(
+        "Scene 1 Arp Gate Time",
+        "Scene Mixing",
+        [0x36, 0x00, 0x12],
+        W,
+    ),
+    p(
+        "Scene 1 Arp Velocity",
+        "Scene Mixing",
+        [0x36, 0x00, 0x14],
+        W,
+    ),
+    p(
+        "Scene 1 Motion Seq Amplitude",
+        "Scene Mixing",
+        [0x36, 0x00, 0x16],
+        S,
+    ),
+    p(
+        "Scene 1 Motion Seq Shape",
+        "Scene Mixing",
+        [0x36, 0x00, 0x17],
+        S,
+    ),
+    p(
+        "Scene 1 Motion Seq Smooth",
+        "Scene Mixing",
+        [0x36, 0x00, 0x18],
+        S,
+    ),
+    p(
+        "Scene 1 Motion Seq Random",
+        "Scene Mixing",
+        [0x36, 0x00, 0x19],
+        PLAIN,
+    ),
+    p("Scene 2 AEG Attack", "Scene Mixing", [0x36, 0x10, 0x09], S),
+    p("Scene 2 AEG Decay", "Scene Mixing", [0x36, 0x10, 0x0A], S),
+    p("Scene 2 AEG Sustain", "Scene Mixing", [0x36, 0x10, 0x0B], S),
+    p("Scene 2 AEG Release", "Scene Mixing", [0x36, 0x10, 0x0C], S),
+    p("Scene 2 Swing", "Scene Mixing", [0x36, 0x10, 0x0F], AW),
+    p(
+        "Scene 2 Unit Multiply",
+        "Scene Mixing",
+        [0x36, 0x10, 0x11],
+        L,
+    ),
+    p(
+        "Scene 2 Arp Gate Time",
+        "Scene Mixing",
+        [0x36, 0x10, 0x12],
+        W,
+    ),
+    p(
+        "Scene 2 Arp Velocity",
+        "Scene Mixing",
+        [0x36, 0x10, 0x14],
+        W,
+    ),
+    p(
+        "Scene 2 Motion Seq Amplitude",
+        "Scene Mixing",
+        [0x36, 0x10, 0x16],
+        S,
+    ),
+    p(
+        "Scene 2 Motion Seq Shape",
+        "Scene Mixing",
+        [0x36, 0x10, 0x17],
+        S,
+    ),
+    p(
+        "Scene 2 Motion Seq Smooth",
+        "Scene Mixing",
+        [0x36, 0x10, 0x18],
+        S,
+    ),
+    p(
+        "Scene 2 Motion Seq Random",
+        "Scene Mixing",
+        [0x36, 0x10, 0x19],
+        PLAIN,
+    ),
+    p("Scene 3 AEG Attack", "Scene Mixing", [0x36, 0x20, 0x09], S),
+    p("Scene 3 AEG Decay", "Scene Mixing", [0x36, 0x20, 0x0A], S),
+    p("Scene 3 AEG Sustain", "Scene Mixing", [0x36, 0x20, 0x0B], S),
+    p("Scene 3 AEG Release", "Scene Mixing", [0x36, 0x20, 0x0C], S),
+    p("Scene 3 Swing", "Scene Mixing", [0x36, 0x20, 0x0F], AW),
+    p(
+        "Scene 3 Unit Multiply",
+        "Scene Mixing",
+        [0x36, 0x20, 0x11],
+        L,
+    ),
+    p(
+        "Scene 3 Arp Gate Time",
+        "Scene Mixing",
+        [0x36, 0x20, 0x12],
+        W,
+    ),
+    p(
+        "Scene 3 Arp Velocity",
+        "Scene Mixing",
+        [0x36, 0x20, 0x14],
+        W,
+    ),
+    p(
+        "Scene 3 Motion Seq Amplitude",
+        "Scene Mixing",
+        [0x36, 0x20, 0x16],
+        S,
+    ),
+    p(
+        "Scene 3 Motion Seq Shape",
+        "Scene Mixing",
+        [0x36, 0x20, 0x17],
+        S,
+    ),
+    p(
+        "Scene 3 Motion Seq Smooth",
+        "Scene Mixing",
+        [0x36, 0x20, 0x18],
+        S,
+    ),
+    p(
+        "Scene 3 Motion Seq Random",
+        "Scene Mixing",
+        [0x36, 0x20, 0x19],
+        PLAIN,
+    ),
+    p("Scene 4 AEG Attack", "Scene Mixing", [0x36, 0x30, 0x09], S),
+    p("Scene 4 AEG Decay", "Scene Mixing", [0x36, 0x30, 0x0A], S),
+    p("Scene 4 AEG Sustain", "Scene Mixing", [0x36, 0x30, 0x0B], S),
+    p("Scene 4 AEG Release", "Scene Mixing", [0x36, 0x30, 0x0C], S),
+    p("Scene 4 Swing", "Scene Mixing", [0x36, 0x30, 0x0F], AW),
+    p(
+        "Scene 4 Unit Multiply",
+        "Scene Mixing",
+        [0x36, 0x30, 0x11],
+        L,
+    ),
+    p(
+        "Scene 4 Arp Gate Time",
+        "Scene Mixing",
+        [0x36, 0x30, 0x12],
+        W,
+    ),
+    p(
+        "Scene 4 Arp Velocity",
+        "Scene Mixing",
+        [0x36, 0x30, 0x14],
+        W,
+    ),
+    p(
+        "Scene 4 Motion Seq Amplitude",
+        "Scene Mixing",
+        [0x36, 0x30, 0x16],
+        S,
+    ),
+    p(
+        "Scene 4 Motion Seq Shape",
+        "Scene Mixing",
+        [0x36, 0x30, 0x17],
+        S,
+    ),
+    p(
+        "Scene 4 Motion Seq Smooth",
+        "Scene Mixing",
+        [0x36, 0x30, 0x18],
+        S,
+    ),
+    p(
+        "Scene 4 Motion Seq Random",
+        "Scene Mixing",
+        [0x36, 0x30, 0x19],
+        PLAIN,
+    ),
+    p("Scene 5 AEG Attack", "Scene Mixing", [0x36, 0x40, 0x09], S),
+    p("Scene 5 AEG Decay", "Scene Mixing", [0x36, 0x40, 0x0A], S),
+    p("Scene 5 AEG Sustain", "Scene Mixing", [0x36, 0x40, 0x0B], S),
+    p("Scene 5 AEG Release", "Scene Mixing", [0x36, 0x40, 0x0C], S),
+    p("Scene 5 Swing", "Scene Mixing", [0x36, 0x40, 0x0F], AW),
+    p(
+        "Scene 5 Unit Multiply",
+        "Scene Mixing",
+        [0x36, 0x40, 0x11],
+        L,
+    ),
+    p(
+        "Scene 5 Arp Gate Time",
+        "Scene Mixing",
+        [0x36, 0x40, 0x12],
+        W,
+    ),
+    p(
+        "Scene 5 Arp Velocity",
+        "Scene Mixing",
+        [0x36, 0x40, 0x14],
+        W,
+    ),
+    p(
+        "Scene 5 Motion Seq Amplitude",
+        "Scene Mixing",
+        [0x36, 0x40, 0x16],
+        S,
+    ),
+    p(
+        "Scene 5 Motion Seq Shape",
+        "Scene Mixing",
+        [0x36, 0x40, 0x17],
+        S,
+    ),
+    p(
+        "Scene 5 Motion Seq Smooth",
+        "Scene Mixing",
+        [0x36, 0x40, 0x18],
+        S,
+    ),
+    p(
+        "Scene 5 Motion Seq Random",
+        "Scene Mixing",
+        [0x36, 0x40, 0x19],
+        PLAIN,
+    ),
+    p("Scene 6 AEG Attack", "Scene Mixing", [0x36, 0x50, 0x09], S),
+    p("Scene 6 AEG Decay", "Scene Mixing", [0x36, 0x50, 0x0A], S),
+    p("Scene 6 AEG Sustain", "Scene Mixing", [0x36, 0x50, 0x0B], S),
+    p("Scene 6 AEG Release", "Scene Mixing", [0x36, 0x50, 0x0C], S),
+    p("Scene 6 Swing", "Scene Mixing", [0x36, 0x50, 0x0F], AW),
+    p(
+        "Scene 6 Unit Multiply",
+        "Scene Mixing",
+        [0x36, 0x50, 0x11],
+        L,
+    ),
+    p(
+        "Scene 6 Arp Gate Time",
+        "Scene Mixing",
+        [0x36, 0x50, 0x12],
+        W,
+    ),
+    p(
+        "Scene 6 Arp Velocity",
+        "Scene Mixing",
+        [0x36, 0x50, 0x14],
+        W,
+    ),
+    p(
+        "Scene 6 Motion Seq Amplitude",
+        "Scene Mixing",
+        [0x36, 0x50, 0x16],
+        S,
+    ),
+    p(
+        "Scene 6 Motion Seq Shape",
+        "Scene Mixing",
+        [0x36, 0x50, 0x17],
+        S,
+    ),
+    p(
+        "Scene 6 Motion Seq Smooth",
+        "Scene Mixing",
+        [0x36, 0x50, 0x18],
+        S,
+    ),
+    p(
+        "Scene 6 Motion Seq Random",
+        "Scene Mixing",
+        [0x36, 0x50, 0x19],
+        PLAIN,
+    ),
+    p("Scene 7 AEG Attack", "Scene Mixing", [0x36, 0x60, 0x09], S),
+    p("Scene 7 AEG Decay", "Scene Mixing", [0x36, 0x60, 0x0A], S),
+    p("Scene 7 AEG Sustain", "Scene Mixing", [0x36, 0x60, 0x0B], S),
+    p("Scene 7 AEG Release", "Scene Mixing", [0x36, 0x60, 0x0C], S),
+    p("Scene 7 Swing", "Scene Mixing", [0x36, 0x60, 0x0F], AW),
+    p(
+        "Scene 7 Unit Multiply",
+        "Scene Mixing",
+        [0x36, 0x60, 0x11],
+        L,
+    ),
+    p(
+        "Scene 7 Arp Gate Time",
+        "Scene Mixing",
+        [0x36, 0x60, 0x12],
+        W,
+    ),
+    p(
+        "Scene 7 Arp Velocity",
+        "Scene Mixing",
+        [0x36, 0x60, 0x14],
+        W,
+    ),
+    p(
+        "Scene 7 Motion Seq Amplitude",
+        "Scene Mixing",
+        [0x36, 0x60, 0x16],
+        S,
+    ),
+    p(
+        "Scene 7 Motion Seq Shape",
+        "Scene Mixing",
+        [0x36, 0x60, 0x17],
+        S,
+    ),
+    p(
+        "Scene 7 Motion Seq Smooth",
+        "Scene Mixing",
+        [0x36, 0x60, 0x18],
+        S,
+    ),
+    p(
+        "Scene 7 Motion Seq Random",
+        "Scene Mixing",
+        [0x36, 0x60, 0x19],
+        PLAIN,
+    ),
+    p("Scene 8 AEG Attack", "Scene Mixing", [0x36, 0x70, 0x09], S),
+    p("Scene 8 AEG Decay", "Scene Mixing", [0x36, 0x70, 0x0A], S),
+    p("Scene 8 AEG Sustain", "Scene Mixing", [0x36, 0x70, 0x0B], S),
+    p("Scene 8 AEG Release", "Scene Mixing", [0x36, 0x70, 0x0C], S),
+    p("Scene 8 Swing", "Scene Mixing", [0x36, 0x70, 0x0F], AW),
+    p(
+        "Scene 8 Unit Multiply",
+        "Scene Mixing",
+        [0x36, 0x70, 0x11],
+        L,
+    ),
+    p(
+        "Scene 8 Arp Gate Time",
+        "Scene Mixing",
+        [0x36, 0x70, 0x12],
+        W,
+    ),
+    p(
+        "Scene 8 Arp Velocity",
+        "Scene Mixing",
+        [0x36, 0x70, 0x14],
+        W,
+    ),
+    p(
+        "Scene 8 Motion Seq Amplitude",
+        "Scene Mixing",
+        [0x36, 0x70, 0x16],
+        S,
+    ),
+    p(
+        "Scene 8 Motion Seq Shape",
+        "Scene Mixing",
+        [0x36, 0x70, 0x17],
+        S,
+    ),
+    p(
+        "Scene 8 Motion Seq Smooth",
+        "Scene Mixing",
+        [0x36, 0x70, 0x18],
+        S,
+    ),
+    p(
+        "Scene 8 Motion Seq Random",
+        "Scene Mixing",
+        [0x36, 0x70, 0x19],
+        PLAIN,
+    ),
 ];
 
 #[cfg(test)]
@@ -11039,9 +12105,12 @@ mod tests {
     #[test]
     fn wide_values() {
         let detune = part("Detune");
-        assert_eq!(detune.value(&[0x08, 0x00]), Some(1024));
-        assert_eq!(detune.show(1024), "0");
-        assert_eq!(detune.show(1025), "+1");
+        assert_eq!(detune.value(&[0x08, 0x00]), Some(128));
+        assert_eq!(detune.show(128), "0");
+        assert_eq!(detune.value(&[0x08, 0x01]), Some(129));
+        assert_eq!(detune.show(129), "+1");
+        assert_eq!(detune.value(&[0x07, 0x0F]), Some(127));
+        assert_eq!(detune.show(127), "-1");
     }
 
     #[test]
@@ -11071,9 +12140,9 @@ mod tests {
         assert_eq!(awm("AWM2 El 1 FEG Time Center Key").show(21), "A-1");
         let ins = INSERTION
             .iter()
-            .find(|p| p.name == "Ins B Param 32")
+            .find(|p| p.name == "Ins B Param 24")
             .unwrap();
-        assert_eq!(ins.address(2), Address::new(0x31, 0x32, 0x41));
+        assert_eq!(ins.address(2), Address::new(0x31, 0x32, 0x31));
         let rev = EFFECTS.iter().find(|p| p.name == "Reverb Param 9").unwrap();
         assert_eq!(rev.address(2), Address::new(0x30, 0x41, 0x13));
     }

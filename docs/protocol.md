@@ -45,10 +45,11 @@ Performance, 387 for five.
 | `32 sP 00` .. `35 sP 00` | 50 each | Part P's Motion SEQ lanes 1..4, sequence s + 1 (see [Motion sequences](#motion-sequences)) |
 | `36 sP 00`   | 26    | Part P's mixing for Scene s + 1 (see [Scene mixing](#scene-mixing)) |
 | `37 0P 00`   | 128   | Part P's 8 Assignable Knob names, 16 characters each ("Assigned" is the default) |
-| `38 0P 00`, `38 1P 00` | 117, 27 | Part P |
+| `38 0P 00`, `38 1P 00` | 117, 27 | Part P's Control Sets 1..13 and 14..16 |
 | `41 oP 00`, `42 oP 00` | 103, 70 | AWM2 element o + 1 of Part P (absent on an FM-X Part); see [AWM2 elements](#awm2-elements) |
 | `48 0P 00`   | 86    | FM-X Part P common (confirmed: see FM-X below) |
-| `49 tP 00`   | 47    | FM-X Part P, t = 0..7 (guess: the eight operators) |
+| `49 tP 00`   | 47    | FM-X Part P, operator t + 1 |
+| `5P kk 00`   | 47    | Drum Part P, key kk (0 = C0 .. 48 = C6); see [The Data List](#the-data-list) |
 
 The MODX also sent, without being asked, a run headed `0E 52 00` and
 ended by `0F 52 00`: the same Part blocks for Part 1 alone. That was
@@ -123,7 +124,8 @@ Settings, Scenes and Performance Control dialogs.
 - Super Knob links: links 1, 2 and 8 were moved; the rest and the Range
   highs follow the spacing. Switching the Super Knob's Motion SEQ on lets the
   MODX move the Super Knob value (and the knobs linked to it) by itself.
-- Inputs: Digital in `30 4F`, A/D in `30 4E`. The sends only act while
+- Inputs: Digital in `30 4F` (the USB audio input: the Data List's bulk
+  table calls it "Audio In Part2 (USB)"), A/D in `30 4E`. The sends only act while
   Output is Main L&R (00).
 - Scenes (Common and Parts tabs): block `30 4C`, 16 bytes a Scene. Scenes 1,
   2 and 8 were moved; 3..7 follow the spacing.
@@ -349,7 +351,7 @@ dump.
 | Modes | Element Pan | `31 0P 45` | 0/1 |
 | Modes | Output | `31 0P 3F` | list, from 0 |
 | Pitch | Note Shift | `31 0P 2D` | 64 = 0 |
-| Pitch | Detune | `31 0P 27` | 2 bytes, 1024 = 0 |
+| Pitch | Detune | `31 0P 27` | 2 bytes of 4 bits, 0x80 = 0, tenths of a Hz |
 | Pitch | Pitch Bend Upper | `31 0P 20` | 64 = 0 |
 | Pitch | Pitch Bend Lower | `31 0P 21` | 64 = 0 |
 | Pitch | Micro Tuning | `31 0P 37` | 2 bytes, 7 bits each |
@@ -543,8 +545,8 @@ Every effect block has the same shape:
 | Bytes | What |
 |-------|------|
 | `00`..`01` | Effect Type (inferred; never changed while mapping) |
-| `02` | Preset (inferred) |
-| `03` + 2(n − 1) | Parameter n, n = 1..32, 2 bytes each |
+| `02` | Preset (from the Data List) |
+| `03` + 2(n − 1) | Parameter n, n = 1..24, 2 bytes each (`33`..`42` reserved) |
 | `43` | Side Chain (7F off); the editor shows none for the Reverb |
 
 | Effect | Block |
@@ -898,6 +900,66 @@ envelopes and the cutoff scaling offsets read 128 as 0. Key Follow values step
 | LFO Pitch Mod | `42 eP 3F` | number |
 | LFO Filter Mod | `42 eP 40` | number |
 | LFO Fade In Time | `42 eP 41` | number |
+
+## The Data List
+
+Yamaha's "MODX Data List" (its "MIDI Data Format" section) has a parameter
+change table for every block. Read with `pdftotext -layout`, its two
+columns split apart and its rows compared with the tables in `modx-sysex`:
+
+- Every mapped address is in it with the same meaning, except the ones
+  under "Disagreements" below.
+- What it has that the editor never sent is now in the tables too, marked
+  "From the Data List": Performance controller CC numbers (`30 40 43`..`52`),
+  Swing Offset and Unit Multiply (`30 40 5B`, `5D`), effect Presets (`02` of
+  every effect block), Master Effect envelope follower (`30 46 44`..`46`),
+  Arp Synchro Quantize (`30 47 04`), lane Unit Multiply (`05` of every lane),
+  Scene Arp/Motion SEQ select and switches (`30 4C` s1..s4) and Scene Select
+  (`30 4C 00`), Audition (`30 4D`), the A/D Input 2-band EQ (`30 4E 0B`..`14`),
+  Part Category and Part Switch (`31 0P 14`..`16`), Insertion to Reverb and
+  Variation for Drum Parts (`31 0P 3C`, `3D`), the Part 2-band EQ
+  (`31 0P 5F`..`68`), Part LFO Tempo Speed and user LFO (`31 4P 03`,
+  `14`..`25`), Arp Fixed SD/BD and Arp 1..8 numbers (`31 6P 04`, `45` + 3n),
+  the rest of the Scene Part block (`36 sP 09`..`19`: AEG, Swing, Unit
+  Multiply, Arp rates, Motion SEQ offsets), AWM2 Wave Bank, Level Velocity
+  Offset, Part LFO box switches, Filter Distance and Part LFO depth ratios
+  (`41 eP 01`, `2A`, `24`; `42 eP 0A`, `42`..`45`) and FM-X Key On Delay
+  Length and Filter Distance (`48 0P 05`, `13`).
+- Motion SEQ sequences (all four kinds of lane): the inferred Pulse fields
+  are right. Pulse A and B are Bank, Type, Param 1, Param 2, Shape Control
+  SW1, SW2 and Direction; steps 1..16 pick curve A (0) or B (1).
+
+### Disagreements
+
+- Reserved in the Data List, but sent by the editor and kept: Motion Seq
+  Master Flag `30 40 18`, Scene Knob Link and Keyboard Control Memory
+  (`30 4C` sC, sF), A/D and Part Insertion A/B (`30 4E 06`, `31 0P 26`),
+  AWM2 and FM-X LFO Ext Sync/Speed (`41 eP 1F`, `20`; `48 0P 52`, `53`) and
+  Zone Transmit Aftertouch (`31 5P 0C` bit 5).
+- Effect parameters 25..32 were mapped by spacing only; the Data List has 24
+  and calls the rest reserved, so they are gone from the tables.
+- Part Detune is two 4-bit bytes (`08 00` = 0), not two 7-bit ones; the
+  tables now read it that way. Only values near 0 had been checked.
+- Motion Seq Pulse Shape (`30 48 03`, `31 0P 76`, `36 sP 17`) is
+  -100..+100 in steps of 2 and envelope follower Gain is -24..+24 dB in
+  half steps; the tables show both as the byte less 64.
+
+### Other blocks
+
+Not in a Performance dump; from the Data List only. Tables in
+`modx_sysex::system` and `modx_sysex::drum`.
+
+| Address | Size | What |
+|---------|------|------|
+| `00 00 00` | 60 | System: volume, transpose, tune (4 bytes of 4 bits, 0x400 = 0), MIDI and power-on settings |
+| `00 05 00` | 22 | Sequencer: click, recording count, MIDI sync |
+| `00 3n 00` | 24 | Micro Tuning table n + 1: 12 notes, 2 bytes each, 128 = 0 cents |
+| `00 5n 00` | 20 | Micro Tuning table n + 1 name |
+| `01 nn 00` | 37 | User Curve nn + 1: name, 8 inputs `14`..`1B`, 8 outputs `1C`..`23`, Step `24` |
+| `02 00 00` | 20 | Live Set bank name |
+| `03 0p 00` | 20 | Live Set page p + 1 name |
+| `04 ps 00`, `05 ps 00` | 26 | Live Set slot s + 1 of page p + 1 (`05` for pages 9..16): name, colour, bank, Performance, volume, switch |
+| `5P kk 00` | 47 | Drum Part P key kk: wave, pan, sends, level, AEG, tune, filters, EQ |
 
 ## Choosing a Performance (confirmed)
 

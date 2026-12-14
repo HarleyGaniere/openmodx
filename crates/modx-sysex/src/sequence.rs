@@ -4,6 +4,9 @@
 //! layout ([`FIELDS`]). Mapped in the editor's Motion SEQ windows on sequences
 //! 1 and 2 of the Super Knob lane (`30 60`, `30 61`), sequence 3 of A/D lane 2
 //! (`30 12`) and sequence 3 of Part 1's lane 2 (`33 20`).
+//!
+//! The Data List gives the same layout, so the fields marked inferred are
+//! right too.
 
 use crate::params::Kind;
 use crate::Address;
