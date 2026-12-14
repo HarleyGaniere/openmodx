@@ -112,7 +112,7 @@ Limit High (next to Low, 127 in every dump).
 ### Performance dialogs
 
 The editor's General, Effects Settings, Master EQ, Super Knob, Inputs
-Settings and Performance Control dialogs.
+Settings, Scenes and Performance Control dialogs.
 
 - Side Chain is 7F for off. Master EQ frequency and Q are indexes into the
   MODX's tables.
@@ -120,7 +120,9 @@ Settings and Performance Control dialogs.
   highs follow the spacing. Switching the Super Knob's Motion SEQ on lets the
   MODX move the Super Knob value (and the knobs linked to it) by itself.
 - Inputs: Digital in `30 4F`, A/D in `30 4E`. The sends only act while
-  Output is Main L&R (00). Variation Send and Dry Level are not mapped yet.
+  Output is Main L&R (00).
+- Scenes (Common tab): block `30 4C`, 16 bytes a Scene. Scenes 1, 2 and 8
+  were moved; 3..7 follow the spacing. The Parts tab is not mapped yet.
 - Control Sets 1..16 take nine bytes each, Sets 1..13 from `30 51 00` and
   14..16 from `30 52 00`; only Source and Destination have been moved. The
   eight knob names are in `30 50 00`, 16 characters each.
@@ -216,6 +218,50 @@ Settings and Performance Control dialogs.
 | Inputs | A/D Input Pan | `30 4E 02` | 64 = centre |
 | Inputs | A/D Input Reverb Send | `30 4E 03` | 0..127 |
 | Inputs | A/D Input Output | `30 4E 16` | list, from 0 |
+| Inputs | Digital Input Variation Send | `30 4F 04` | 0..127 |
+| Inputs | Digital Input Dry Level | `30 4F 07` | 0..127 |
+| Inputs | A/D Input Variation Send | `30 4E 04` | 0..127 |
+| Inputs | A/D Input Dry Level | `30 4E 07` | 0..127 |
+| Scenes | Scene 1 Arp | `30 4C 05` | 0/1 |
+| Scenes | Scene 1 Motion Seq | `30 4C 06` | 0/1 |
+| Scenes | Scene 1 Super Knob | `30 4C 07` | 0/1 |
+| Scenes | Scene 1 Super Knob Value | `30 4C 0B` | 0..127 |
+| Scenes | Scene 1 Knob Link | `30 4C 0C` | 0/1 |
+| Scenes | Scene 2 Arp | `30 4C 15` | 0/1 |
+| Scenes | Scene 2 Motion Seq | `30 4C 16` | 0/1 |
+| Scenes | Scene 2 Super Knob | `30 4C 17` | 0/1 |
+| Scenes | Scene 2 Super Knob Value | `30 4C 1B` | 0..127 |
+| Scenes | Scene 2 Knob Link | `30 4C 1C` | 0/1 |
+| Scenes | Scene 3 Arp | `30 4C 25` | 0/1 |
+| Scenes | Scene 3 Motion Seq | `30 4C 26` | 0/1 |
+| Scenes | Scene 3 Super Knob | `30 4C 27` | 0/1 |
+| Scenes | Scene 3 Super Knob Value | `30 4C 2B` | 0..127 |
+| Scenes | Scene 3 Knob Link | `30 4C 2C` | 0/1 |
+| Scenes | Scene 4 Arp | `30 4C 35` | 0/1 |
+| Scenes | Scene 4 Motion Seq | `30 4C 36` | 0/1 |
+| Scenes | Scene 4 Super Knob | `30 4C 37` | 0/1 |
+| Scenes | Scene 4 Super Knob Value | `30 4C 3B` | 0..127 |
+| Scenes | Scene 4 Knob Link | `30 4C 3C` | 0/1 |
+| Scenes | Scene 5 Arp | `30 4C 45` | 0/1 |
+| Scenes | Scene 5 Motion Seq | `30 4C 46` | 0/1 |
+| Scenes | Scene 5 Super Knob | `30 4C 47` | 0/1 |
+| Scenes | Scene 5 Super Knob Value | `30 4C 4B` | 0..127 |
+| Scenes | Scene 5 Knob Link | `30 4C 4C` | 0/1 |
+| Scenes | Scene 6 Arp | `30 4C 55` | 0/1 |
+| Scenes | Scene 6 Motion Seq | `30 4C 56` | 0/1 |
+| Scenes | Scene 6 Super Knob | `30 4C 57` | 0/1 |
+| Scenes | Scene 6 Super Knob Value | `30 4C 5B` | 0..127 |
+| Scenes | Scene 6 Knob Link | `30 4C 5C` | 0/1 |
+| Scenes | Scene 7 Arp | `30 4C 65` | 0/1 |
+| Scenes | Scene 7 Motion Seq | `30 4C 66` | 0/1 |
+| Scenes | Scene 7 Super Knob | `30 4C 67` | 0/1 |
+| Scenes | Scene 7 Super Knob Value | `30 4C 6B` | 0..127 |
+| Scenes | Scene 7 Knob Link | `30 4C 6C` | 0/1 |
+| Scenes | Scene 8 Arp | `30 4C 75` | 0/1 |
+| Scenes | Scene 8 Motion Seq | `30 4C 76` | 0/1 |
+| Scenes | Scene 8 Super Knob | `30 4C 77` | 0/1 |
+| Scenes | Scene 8 Super Knob Value | `30 4C 7B` | 0..127 |
+| Scenes | Scene 8 Knob Link | `30 4C 7C` | 0/1 |
 | Inputs | A/D Input Gain | `30 4E 15` | 64 = 0 |
 | Inputs | A/D Input Motion Seq | `30 4E 17` | 0/1 |
 | Inputs | A/D Input Motion Seq Random | `30 4E 1B` | 0..127 |
