@@ -378,6 +378,8 @@ dump.
 | InsFX | Insertion Effects | `31 0P 19` | 0/1 |
 | InsFX | Insertion A/B | `31 0P 26` | bit 0 A, bit 1 B |
 | InsFX | Insertion Connect | `31 0P 3B` | list, from 0 |
+| InsFX | Ins A Side Chain | `31 2P 43` | list; 7F off |
+| InsFX | Ins B Side Chain | `31 3P 43` | list; 7F off |
 | 2-band EQ | Output Level | `31 0P 69` | 64 = 0 |
 | Control | Part Knob 1 | `31 0P 6A` | 0..127 |
 | Control | Part Knob 2 | `31 0P 6B` | 0..127 |
@@ -529,6 +531,36 @@ is `31 6P 00` (Part General above).
 | Output | Unit Octave | `31 6P 1F` | 64 = 0 |
 | Arp n | Velocity Offset | `31 6P 24`+4(n−1) | 2 bytes, 128 = 0 (n = 1..8; 3..8 inferred) |
 | Arp n | Gate Time Offset | `31 6P 26`+4(n−1) | 2 bytes, 128 = 0 |
+
+### Effect parameters
+
+Every effect block has the same shape:
+
+| Bytes | What |
+|-------|------|
+| `00`..`01` | Effect Type (inferred; never changed while mapping) |
+| `02` | Preset (inferred) |
+| `03` + 2(n − 1) | Parameter n, n = 1..32, 2 bytes each |
+| `43` | Side Chain (7F off); the editor shows none for the Reverb |
+
+| Effect | Block |
+|--------|-------|
+| Reverb | `30 41` (Return `44`, Pan `45`) |
+| Variation | `30 42` (Return `44`, Pan `45`, Send to Reverb `46`) |
+| Master Effect | `30 46` |
+| Part Insertion A | `31 2P` |
+| Part Insertion B | `31 3P` |
+
+What each slot means depends on the effect type. Mapped on Insertion A with
+VCM EQ 501 and on the Reverb with Space Simulator; the Variation, Master
+Effect and Insertion B blocks follow from their matching Side Chain bytes.
+
+VCM EQ 501: 1 EQ1 Freq, 2 EQ1 Gain, 3 EQ2 Q, 4 EQ2 Freq, 5 EQ2 Gain, 6 EQ3 Q,
+7 EQ3 Freq, 8 EQ3 Gain, 9 EQ4 Q, 10 EQ4 Freq, 11 EQ4 Gain, 12 EQ5 Freq,
+13 EQ5 Gain, 14 Output.
+
+Space Simulator: 1 Reverb Time, 3 Initial Delay, 4 HPF Cutoff,
+8 Depth, 9 Wall Vary, 11 Reverb Delay, 12 Density.
 
 ### FM-X Part
 

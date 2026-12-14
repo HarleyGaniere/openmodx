@@ -333,7 +333,7 @@ fn performance(
     let p = Performance::from_dumps(&dumps).map_err(|e| e.to_string())?;
     println!("Performance: {}", p.name().unwrap_or_default());
     if all {
-        for param in params::PERFORMANCE {
+        for param in params::PERFORMANCE.iter().chain(params::EFFECTS) {
             if let Some(v) = p.param(param, 0) {
                 println!("  {:32} {}", param.name, param.show(v));
             }
@@ -346,7 +346,12 @@ fn performance(
             p.part_name(part).unwrap_or_default()
         );
         if all {
-            for param in params::PART.iter().chain(params::FMX).chain(params::AWM2) {
+            for param in params::PART
+                .iter()
+                .chain(params::FMX)
+                .chain(params::AWM2)
+                .chain(params::INSERTION)
+            {
                 if let Some(v) = p.param(param, part) {
                     println!("      {:28} {}", param.name, param.show(v));
                 }

@@ -1153,6 +1153,9 @@ pub const PART: &[Param] = &[
         },
     ),
     p("Insertion Connect", "InsFX", [0x31, 0x00, 0x3B], L),
+    // Insertion Effect A and B blocks (31 2P, 31 3P). 7F is off.
+    p("Ins A Side Chain", "InsFX", [0x31, 0x20, 0x43], L),
+    p("Ins B Side Chain", "InsFX", [0x31, 0x30, 0x43], L),
     // 2-band EQ
     p("Output Level", "2-band EQ", [0x31, 0x00, 0x69], S),
     // Control
@@ -10126,6 +10129,185 @@ pub const AWM2: &[Param] = &[
     ),
 ];
 
+/// The Reverb, Variation and Master Effect's parameters: 32 slots of 2 bytes
+/// from `03`, whose meaning depends on the effect type. Mapped on the Reverb
+/// (Space Simulator); the Variation and Master Effect blocks have the same
+/// shape (Side Chain at `43`). Type (2 bytes at `00`) is inferred.
+pub const EFFECTS: &[Param] = &[
+    p("Reverb Type", "Effects", [0x30, 0x41, 0x00], W),
+    p("Reverb Param 1", "Effects", [0x30, 0x41, 0x03], W),
+    p("Reverb Param 2", "Effects", [0x30, 0x41, 0x05], W),
+    p("Reverb Param 3", "Effects", [0x30, 0x41, 0x07], W),
+    p("Reverb Param 4", "Effects", [0x30, 0x41, 0x09], W),
+    p("Reverb Param 5", "Effects", [0x30, 0x41, 0x0B], W),
+    p("Reverb Param 6", "Effects", [0x30, 0x41, 0x0D], W),
+    p("Reverb Param 7", "Effects", [0x30, 0x41, 0x0F], W),
+    p("Reverb Param 8", "Effects", [0x30, 0x41, 0x11], W),
+    p("Reverb Param 9", "Effects", [0x30, 0x41, 0x13], W),
+    p("Reverb Param 10", "Effects", [0x30, 0x41, 0x15], W),
+    p("Reverb Param 11", "Effects", [0x30, 0x41, 0x17], W),
+    p("Reverb Param 12", "Effects", [0x30, 0x41, 0x19], W),
+    p("Reverb Param 13", "Effects", [0x30, 0x41, 0x1B], W),
+    p("Reverb Param 14", "Effects", [0x30, 0x41, 0x1D], W),
+    p("Reverb Param 15", "Effects", [0x30, 0x41, 0x1F], W),
+    p("Reverb Param 16", "Effects", [0x30, 0x41, 0x21], W),
+    p("Reverb Param 17", "Effects", [0x30, 0x41, 0x23], W),
+    p("Reverb Param 18", "Effects", [0x30, 0x41, 0x25], W),
+    p("Reverb Param 19", "Effects", [0x30, 0x41, 0x27], W),
+    p("Reverb Param 20", "Effects", [0x30, 0x41, 0x29], W),
+    p("Reverb Param 21", "Effects", [0x30, 0x41, 0x2B], W),
+    p("Reverb Param 22", "Effects", [0x30, 0x41, 0x2D], W),
+    p("Reverb Param 23", "Effects", [0x30, 0x41, 0x2F], W),
+    p("Reverb Param 24", "Effects", [0x30, 0x41, 0x31], W),
+    p("Reverb Param 25", "Effects", [0x30, 0x41, 0x33], W),
+    p("Reverb Param 26", "Effects", [0x30, 0x41, 0x35], W),
+    p("Reverb Param 27", "Effects", [0x30, 0x41, 0x37], W),
+    p("Reverb Param 28", "Effects", [0x30, 0x41, 0x39], W),
+    p("Reverb Param 29", "Effects", [0x30, 0x41, 0x3B], W),
+    p("Reverb Param 30", "Effects", [0x30, 0x41, 0x3D], W),
+    p("Reverb Param 31", "Effects", [0x30, 0x41, 0x3F], W),
+    p("Reverb Param 32", "Effects", [0x30, 0x41, 0x41], W),
+    p("Variation Type", "Effects", [0x30, 0x42, 0x00], W),
+    p("Variation Param 1", "Effects", [0x30, 0x42, 0x03], W),
+    p("Variation Param 2", "Effects", [0x30, 0x42, 0x05], W),
+    p("Variation Param 3", "Effects", [0x30, 0x42, 0x07], W),
+    p("Variation Param 4", "Effects", [0x30, 0x42, 0x09], W),
+    p("Variation Param 5", "Effects", [0x30, 0x42, 0x0B], W),
+    p("Variation Param 6", "Effects", [0x30, 0x42, 0x0D], W),
+    p("Variation Param 7", "Effects", [0x30, 0x42, 0x0F], W),
+    p("Variation Param 8", "Effects", [0x30, 0x42, 0x11], W),
+    p("Variation Param 9", "Effects", [0x30, 0x42, 0x13], W),
+    p("Variation Param 10", "Effects", [0x30, 0x42, 0x15], W),
+    p("Variation Param 11", "Effects", [0x30, 0x42, 0x17], W),
+    p("Variation Param 12", "Effects", [0x30, 0x42, 0x19], W),
+    p("Variation Param 13", "Effects", [0x30, 0x42, 0x1B], W),
+    p("Variation Param 14", "Effects", [0x30, 0x42, 0x1D], W),
+    p("Variation Param 15", "Effects", [0x30, 0x42, 0x1F], W),
+    p("Variation Param 16", "Effects", [0x30, 0x42, 0x21], W),
+    p("Variation Param 17", "Effects", [0x30, 0x42, 0x23], W),
+    p("Variation Param 18", "Effects", [0x30, 0x42, 0x25], W),
+    p("Variation Param 19", "Effects", [0x30, 0x42, 0x27], W),
+    p("Variation Param 20", "Effects", [0x30, 0x42, 0x29], W),
+    p("Variation Param 21", "Effects", [0x30, 0x42, 0x2B], W),
+    p("Variation Param 22", "Effects", [0x30, 0x42, 0x2D], W),
+    p("Variation Param 23", "Effects", [0x30, 0x42, 0x2F], W),
+    p("Variation Param 24", "Effects", [0x30, 0x42, 0x31], W),
+    p("Variation Param 25", "Effects", [0x30, 0x42, 0x33], W),
+    p("Variation Param 26", "Effects", [0x30, 0x42, 0x35], W),
+    p("Variation Param 27", "Effects", [0x30, 0x42, 0x37], W),
+    p("Variation Param 28", "Effects", [0x30, 0x42, 0x39], W),
+    p("Variation Param 29", "Effects", [0x30, 0x42, 0x3B], W),
+    p("Variation Param 30", "Effects", [0x30, 0x42, 0x3D], W),
+    p("Variation Param 31", "Effects", [0x30, 0x42, 0x3F], W),
+    p("Variation Param 32", "Effects", [0x30, 0x42, 0x41], W),
+    p("Master Effect Type", "Effects", [0x30, 0x46, 0x00], W),
+    p("Master Effect Param 1", "Effects", [0x30, 0x46, 0x03], W),
+    p("Master Effect Param 2", "Effects", [0x30, 0x46, 0x05], W),
+    p("Master Effect Param 3", "Effects", [0x30, 0x46, 0x07], W),
+    p("Master Effect Param 4", "Effects", [0x30, 0x46, 0x09], W),
+    p("Master Effect Param 5", "Effects", [0x30, 0x46, 0x0B], W),
+    p("Master Effect Param 6", "Effects", [0x30, 0x46, 0x0D], W),
+    p("Master Effect Param 7", "Effects", [0x30, 0x46, 0x0F], W),
+    p("Master Effect Param 8", "Effects", [0x30, 0x46, 0x11], W),
+    p("Master Effect Param 9", "Effects", [0x30, 0x46, 0x13], W),
+    p("Master Effect Param 10", "Effects", [0x30, 0x46, 0x15], W),
+    p("Master Effect Param 11", "Effects", [0x30, 0x46, 0x17], W),
+    p("Master Effect Param 12", "Effects", [0x30, 0x46, 0x19], W),
+    p("Master Effect Param 13", "Effects", [0x30, 0x46, 0x1B], W),
+    p("Master Effect Param 14", "Effects", [0x30, 0x46, 0x1D], W),
+    p("Master Effect Param 15", "Effects", [0x30, 0x46, 0x1F], W),
+    p("Master Effect Param 16", "Effects", [0x30, 0x46, 0x21], W),
+    p("Master Effect Param 17", "Effects", [0x30, 0x46, 0x23], W),
+    p("Master Effect Param 18", "Effects", [0x30, 0x46, 0x25], W),
+    p("Master Effect Param 19", "Effects", [0x30, 0x46, 0x27], W),
+    p("Master Effect Param 20", "Effects", [0x30, 0x46, 0x29], W),
+    p("Master Effect Param 21", "Effects", [0x30, 0x46, 0x2B], W),
+    p("Master Effect Param 22", "Effects", [0x30, 0x46, 0x2D], W),
+    p("Master Effect Param 23", "Effects", [0x30, 0x46, 0x2F], W),
+    p("Master Effect Param 24", "Effects", [0x30, 0x46, 0x31], W),
+    p("Master Effect Param 25", "Effects", [0x30, 0x46, 0x33], W),
+    p("Master Effect Param 26", "Effects", [0x30, 0x46, 0x35], W),
+    p("Master Effect Param 27", "Effects", [0x30, 0x46, 0x37], W),
+    p("Master Effect Param 28", "Effects", [0x30, 0x46, 0x39], W),
+    p("Master Effect Param 29", "Effects", [0x30, 0x46, 0x3B], W),
+    p("Master Effect Param 30", "Effects", [0x30, 0x46, 0x3D], W),
+    p("Master Effect Param 31", "Effects", [0x30, 0x46, 0x3F], W),
+    p("Master Effect Param 32", "Effects", [0x30, 0x46, 0x41], W),
+];
+
+/// A Part's Insertion Effect A (block `31 2P`) and B (`31 3P`) parameters: 32
+/// slots of 2 bytes from `03`, whose meaning depends on the effect type. Mapped
+/// on Ins A (VCM EQ 501); B has the same shape (Side Chain at `43`). Type
+/// (2 bytes at `00`) is inferred.
+pub const INSERTION: &[Param] = &[
+    p("Ins A Type", "Insertion Effect", [0x31, 0x20, 0x00], W),
+    p("Ins A Param 1", "Insertion Effect", [0x31, 0x20, 0x03], W),
+    p("Ins A Param 2", "Insertion Effect", [0x31, 0x20, 0x05], W),
+    p("Ins A Param 3", "Insertion Effect", [0x31, 0x20, 0x07], W),
+    p("Ins A Param 4", "Insertion Effect", [0x31, 0x20, 0x09], W),
+    p("Ins A Param 5", "Insertion Effect", [0x31, 0x20, 0x0B], W),
+    p("Ins A Param 6", "Insertion Effect", [0x31, 0x20, 0x0D], W),
+    p("Ins A Param 7", "Insertion Effect", [0x31, 0x20, 0x0F], W),
+    p("Ins A Param 8", "Insertion Effect", [0x31, 0x20, 0x11], W),
+    p("Ins A Param 9", "Insertion Effect", [0x31, 0x20, 0x13], W),
+    p("Ins A Param 10", "Insertion Effect", [0x31, 0x20, 0x15], W),
+    p("Ins A Param 11", "Insertion Effect", [0x31, 0x20, 0x17], W),
+    p("Ins A Param 12", "Insertion Effect", [0x31, 0x20, 0x19], W),
+    p("Ins A Param 13", "Insertion Effect", [0x31, 0x20, 0x1B], W),
+    p("Ins A Param 14", "Insertion Effect", [0x31, 0x20, 0x1D], W),
+    p("Ins A Param 15", "Insertion Effect", [0x31, 0x20, 0x1F], W),
+    p("Ins A Param 16", "Insertion Effect", [0x31, 0x20, 0x21], W),
+    p("Ins A Param 17", "Insertion Effect", [0x31, 0x20, 0x23], W),
+    p("Ins A Param 18", "Insertion Effect", [0x31, 0x20, 0x25], W),
+    p("Ins A Param 19", "Insertion Effect", [0x31, 0x20, 0x27], W),
+    p("Ins A Param 20", "Insertion Effect", [0x31, 0x20, 0x29], W),
+    p("Ins A Param 21", "Insertion Effect", [0x31, 0x20, 0x2B], W),
+    p("Ins A Param 22", "Insertion Effect", [0x31, 0x20, 0x2D], W),
+    p("Ins A Param 23", "Insertion Effect", [0x31, 0x20, 0x2F], W),
+    p("Ins A Param 24", "Insertion Effect", [0x31, 0x20, 0x31], W),
+    p("Ins A Param 25", "Insertion Effect", [0x31, 0x20, 0x33], W),
+    p("Ins A Param 26", "Insertion Effect", [0x31, 0x20, 0x35], W),
+    p("Ins A Param 27", "Insertion Effect", [0x31, 0x20, 0x37], W),
+    p("Ins A Param 28", "Insertion Effect", [0x31, 0x20, 0x39], W),
+    p("Ins A Param 29", "Insertion Effect", [0x31, 0x20, 0x3B], W),
+    p("Ins A Param 30", "Insertion Effect", [0x31, 0x20, 0x3D], W),
+    p("Ins A Param 31", "Insertion Effect", [0x31, 0x20, 0x3F], W),
+    p("Ins A Param 32", "Insertion Effect", [0x31, 0x20, 0x41], W),
+    p("Ins B Type", "Insertion Effect", [0x31, 0x30, 0x00], W),
+    p("Ins B Param 1", "Insertion Effect", [0x31, 0x30, 0x03], W),
+    p("Ins B Param 2", "Insertion Effect", [0x31, 0x30, 0x05], W),
+    p("Ins B Param 3", "Insertion Effect", [0x31, 0x30, 0x07], W),
+    p("Ins B Param 4", "Insertion Effect", [0x31, 0x30, 0x09], W),
+    p("Ins B Param 5", "Insertion Effect", [0x31, 0x30, 0x0B], W),
+    p("Ins B Param 6", "Insertion Effect", [0x31, 0x30, 0x0D], W),
+    p("Ins B Param 7", "Insertion Effect", [0x31, 0x30, 0x0F], W),
+    p("Ins B Param 8", "Insertion Effect", [0x31, 0x30, 0x11], W),
+    p("Ins B Param 9", "Insertion Effect", [0x31, 0x30, 0x13], W),
+    p("Ins B Param 10", "Insertion Effect", [0x31, 0x30, 0x15], W),
+    p("Ins B Param 11", "Insertion Effect", [0x31, 0x30, 0x17], W),
+    p("Ins B Param 12", "Insertion Effect", [0x31, 0x30, 0x19], W),
+    p("Ins B Param 13", "Insertion Effect", [0x31, 0x30, 0x1B], W),
+    p("Ins B Param 14", "Insertion Effect", [0x31, 0x30, 0x1D], W),
+    p("Ins B Param 15", "Insertion Effect", [0x31, 0x30, 0x1F], W),
+    p("Ins B Param 16", "Insertion Effect", [0x31, 0x30, 0x21], W),
+    p("Ins B Param 17", "Insertion Effect", [0x31, 0x30, 0x23], W),
+    p("Ins B Param 18", "Insertion Effect", [0x31, 0x30, 0x25], W),
+    p("Ins B Param 19", "Insertion Effect", [0x31, 0x30, 0x27], W),
+    p("Ins B Param 20", "Insertion Effect", [0x31, 0x30, 0x29], W),
+    p("Ins B Param 21", "Insertion Effect", [0x31, 0x30, 0x2B], W),
+    p("Ins B Param 22", "Insertion Effect", [0x31, 0x30, 0x2D], W),
+    p("Ins B Param 23", "Insertion Effect", [0x31, 0x30, 0x2F], W),
+    p("Ins B Param 24", "Insertion Effect", [0x31, 0x30, 0x31], W),
+    p("Ins B Param 25", "Insertion Effect", [0x31, 0x30, 0x33], W),
+    p("Ins B Param 26", "Insertion Effect", [0x31, 0x30, 0x35], W),
+    p("Ins B Param 27", "Insertion Effect", [0x31, 0x30, 0x37], W),
+    p("Ins B Param 28", "Insertion Effect", [0x31, 0x30, 0x39], W),
+    p("Ins B Param 29", "Insertion Effect", [0x31, 0x30, 0x3B], W),
+    p("Ins B Param 30", "Insertion Effect", [0x31, 0x30, 0x3D], W),
+    p("Ins B Param 31", "Insertion Effect", [0x31, 0x30, 0x3F], W),
+    p("Ins B Param 32", "Insertion Effect", [0x31, 0x30, 0x41], W),
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -10180,12 +10362,26 @@ mod tests {
             Address::new(0x41, 0x13, 0x0F)
         );
         assert_eq!(awm("AWM2 El 1 FEG Time Center Key").show(21), "A-1");
+        let ins = INSERTION
+            .iter()
+            .find(|p| p.name == "Ins B Param 32")
+            .unwrap();
+        assert_eq!(ins.address(2), Address::new(0x31, 0x32, 0x41));
+        let rev = EFFECTS.iter().find(|p| p.name == "Reverb Param 9").unwrap();
+        assert_eq!(rev.address(2), Address::new(0x30, 0x41, 0x13));
     }
 
     #[test]
     fn no_two_parameters_share_a_byte_unless_they_are_bits() {
         let mut seen = std::collections::HashSet::new();
-        for p in PERFORMANCE.iter().chain(PART).chain(FMX).chain(AWM2) {
+        for p in PERFORMANCE
+            .iter()
+            .chain(PART)
+            .chain(FMX)
+            .chain(AWM2)
+            .chain(EFFECTS)
+            .chain(INSERTION)
+        {
             let key = (p.address, if let Kind::Bit(b) = p.kind { b } else { 99 });
             assert!(seen.insert(key), "{} repeats {}", p.name, p.address);
         }
