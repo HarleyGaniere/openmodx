@@ -351,6 +351,7 @@ fn performance(
                 .chain(params::FMX)
                 .chain(params::AWM2)
                 .chain(params::INSERTION)
+                .chain(params::SCENE_MIXING)
             {
                 if let Some(v) = p.param(param, part) {
                     println!("      {:28} {}", param.name, param.show(v));

@@ -1,11 +1,9 @@
 //! Motion Sequencer sequences.
 //!
 //! Every Motion SEQ lane has 8 sequences, each a 50-byte block with the same
-//! layout ([`FIELDS`]). Mapped in the editor's "Super Knob Motion SEQ" window
-//! (sequences 1 and 2 of the Super Knob lane, `30 60` and `30 61`). The A/D
-//! Input's and the Parts' lanes are inferred from blocks of the same size and
-//! default contents: `30 ls` for A/D lane l + 1, sequence s + 1, and `3l sP`
-//! (l = 2..5 for lanes 1..4) for Part P.
+//! layout ([`FIELDS`]). Mapped in the editor's Motion SEQ windows on sequences
+//! 1 and 2 of the Super Knob lane (`30 60`, `30 61`), sequence 3 of A/D lane 2
+//! (`30 12`) and sequence 3 of Part 1's lane 2 (`33 20`).
 
 use crate::params::Kind;
 use crate::Address;
@@ -15,9 +13,9 @@ use crate::Address;
 pub enum Lane {
     /// The Super Knob's single lane.
     SuperKnob,
-    /// A/D Input lane 0..=3 (inferred).
+    /// A/D Input lane 0..=3.
     AdInput(u8),
-    /// Part 0..=15, lane 0..=3 (inferred).
+    /// Part 0..=15, lane 0..=3.
     Part { part: u8, lane: u8 },
 }
 

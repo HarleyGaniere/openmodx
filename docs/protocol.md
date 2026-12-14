@@ -35,15 +35,15 @@ Performance, 387 for five.
 |--------------|-------|------------|
 | `00 7F 00`   | 4     | unknown (`01 00 00 00` every time) |
 | `30 mm 00`   | 4–128 | Performance common, 58 blocks |
-| `30 ls 00`, l = 0..3, s = 0..7 | 50 | A/D Input Motion SEQ lane l + 1, sequence s + 1 (inferred) |
+| `30 ls 00`, l = 0..3, s = 0..7 | 50 | A/D Input Motion SEQ lane l + 1, sequence s + 1 |
 | `30 43 00`, `30 44 00` | 68 | A/D Input Insertion Effect A and B |
 | `30 50 00`   | 128   | the 8 Assignable Knob names, 16 characters each |
 | `30 6s 00`   | 50    | Super Knob Motion SEQ sequence s + 1 |
 | `30 40 00`   | 94    | starts with the Performance's name, 20 characters |
 | `31 tP 00`   | 17–121| Part P common, t = 0..6 |
 | `31 0P 00`   | 121   | starts with Part P's name, 20 characters |
-| `32 sP 00` .. `35 sP 00` | 50 each | Part P's Motion SEQ lanes 1..4, sequence s + 1 (inferred: see [Motion sequences](#motion-sequences)) |
-| `36 eP 00`   | 26    | Part P, e = 0..7 (guess: the Part's settings for Scene e + 1) |
+| `32 sP 00` .. `35 sP 00` | 50 each | Part P's Motion SEQ lanes 1..4, sequence s + 1 (see [Motion sequences](#motion-sequences)) |
+| `36 sP 00`   | 26    | Part P's mixing for Scene s + 1 (see [Scene mixing](#scene-mixing)) |
 | `37 0P 00`   | 128   | Part P's 8 Assignable Knob names, 16 characters each ("Assigned" is the default) |
 | `38 0P 00`, `38 1P 00` | 117, 27 | Part P |
 | `41 oP 00`, `42 oP 00` | 103, 70 | AWM2 element o + 1 of Part P (absent on an FM-X Part); see [AWM2 elements](#awm2-elements) |
@@ -576,10 +576,11 @@ Space Simulator: 1 Reverb Time, 3 Initial Delay, 4 HPF Cutoff,
 ### Motion sequences
 
 Every Motion SEQ lane has 8 sequences, each a 50-byte block. Mapped in the
-editor's "Super Knob Motion SEQ" window (Super Knob dialog, Lane...) on
-sequences 1 and 2; the A/D Input's and the Parts' lanes are blocks of the
-same size and default contents, and their addresses are inferred
-(`modx_sysex::sequence`).
+editor's Motion SEQ windows (Super Knob dialog, Lane...; Inputs dialog,
+Lane n...; the Part Motion SEQ tab's Lane n buttons) on sequences 1 and 2 of
+the Super Knob lane, sequence 3 of A/D lane 2 and sequence 3 of Part 1's
+lane 2 (`modx_sysex::sequence`). A lane's Lane button only works while the
+lane is on.
 
 | Lane | Sequence s + 1 (s = 0..7) |
 |------|---------------------------|
@@ -600,7 +601,30 @@ same size and default contents, and their addresses are inferred
 
 The Super Knob lane's own settings are in `30 4A`: Motion SEQ `00`, MS FX
 `01`, Trigger `02`, Sync `03` (list), Speed `04`, Key On Reset `06` (list),
-Loop `07`, Velocity Limit Low `08` (High `09`, inferred).
+Loop `07`, Velocity Limit Low `08` (High `09`, inferred). Part P's lanes have
+the same settings at `31 1P`, 16 bytes a lane from `00` (`00` is the lane's
+switch), and the A/D Input's at `30 49`.
+
+#### Scene mixing
+
+Block `36 sP`, 26 bytes: Part P's mixing for Scene s + 1, used while the
+Scene's Mixing switch is on (Scenes dialog, Parts tab). Mapped on Scene 3,
+Part 2.
+
+| Byte | What |
+|------|------|
+| `00` | Mute |
+| `01` | Volume |
+| `02` | Pan (64 centre) |
+| `03` | Reverb Send |
+| `04` | Variation Send |
+| `05` | Dry Level |
+| `06` | Cutoff (64 = 0) |
+| `07` | Resonance (64 = 0) |
+| `08` | FEG Depth (64 = 0) |
+
+Bytes `09`..`19` are not mapped: probably the Scene's AEG, Keyboard Control
+and ARP/MS FX memories, whose Parts windows were covered.
 
 The A/D Input's Insertion Effects are blocks `30 43` (A) and `30 44` (B),
 laid out like every other effect block (see [Effect parameters](#effect-parameters));

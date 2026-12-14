@@ -60,10 +60,11 @@ pub struct Param {
 
 impl Param {
     /// The address for Part `part` (0..F): the Part goes in the low nibble
-    /// of the middle byte (AWM2 elements and FM-X operators keep theirs in the high nibble). Performance parameters ignore it.
+    /// of the middle byte (AWM2 elements, FM-X operators, Scenes and sequences
+    /// keep theirs in the high nibble). Performance parameters ignore it.
     pub fn address(&self, part: u8) -> Address {
         let a = self.address;
-        if matches!(a.high(), 0x31 | 0x38 | 0x41 | 0x42 | 0x48 | 0x49) {
+        if matches!(a.high(), 0x31..=0x36 | 0x38 | 0x41 | 0x42 | 0x48 | 0x49) {
             Address::new(a.high(), a.mid() | (part & 0x0F), a.low())
         } else {
             a
@@ -684,6 +685,199 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x49, 0x30],
         SW,
     ),
+    // Each A/D lane's settings, laid out like a Part's (31 1P). Lane 2 moved.
+    p(
+        "A/D Input Motion Seq Lane 1 MS FX",
+        "Inputs",
+        [0x30, 0x49, 0x01],
+        SW,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 1 Trigger",
+        "Inputs",
+        [0x30, 0x49, 0x02],
+        SW,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 1 Sync",
+        "Inputs",
+        [0x30, 0x49, 0x03],
+        L,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 1 Speed",
+        "Inputs",
+        [0x30, 0x49, 0x04],
+        PLAIN,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 1 Key On Reset",
+        "Inputs",
+        [0x30, 0x49, 0x06],
+        L,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 1 Loop",
+        "Inputs",
+        [0x30, 0x49, 0x07],
+        SW,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 1 Velocity Limit Low",
+        "Inputs",
+        [0x30, 0x49, 0x08],
+        PLAIN,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 1 Velocity Limit High",
+        "Inputs",
+        [0x30, 0x49, 0x09],
+        PLAIN,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 2 MS FX",
+        "Inputs",
+        [0x30, 0x49, 0x11],
+        SW,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 2 Trigger",
+        "Inputs",
+        [0x30, 0x49, 0x12],
+        SW,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 2 Sync",
+        "Inputs",
+        [0x30, 0x49, 0x13],
+        L,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 2 Speed",
+        "Inputs",
+        [0x30, 0x49, 0x14],
+        PLAIN,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 2 Key On Reset",
+        "Inputs",
+        [0x30, 0x49, 0x16],
+        L,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 2 Loop",
+        "Inputs",
+        [0x30, 0x49, 0x17],
+        SW,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 2 Velocity Limit Low",
+        "Inputs",
+        [0x30, 0x49, 0x18],
+        PLAIN,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 2 Velocity Limit High",
+        "Inputs",
+        [0x30, 0x49, 0x19],
+        PLAIN,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 3 MS FX",
+        "Inputs",
+        [0x30, 0x49, 0x21],
+        SW,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 3 Trigger",
+        "Inputs",
+        [0x30, 0x49, 0x22],
+        SW,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 3 Sync",
+        "Inputs",
+        [0x30, 0x49, 0x23],
+        L,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 3 Speed",
+        "Inputs",
+        [0x30, 0x49, 0x24],
+        PLAIN,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 3 Key On Reset",
+        "Inputs",
+        [0x30, 0x49, 0x26],
+        L,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 3 Loop",
+        "Inputs",
+        [0x30, 0x49, 0x27],
+        SW,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 3 Velocity Limit Low",
+        "Inputs",
+        [0x30, 0x49, 0x28],
+        PLAIN,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 3 Velocity Limit High",
+        "Inputs",
+        [0x30, 0x49, 0x29],
+        PLAIN,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 4 MS FX",
+        "Inputs",
+        [0x30, 0x49, 0x31],
+        SW,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 4 Trigger",
+        "Inputs",
+        [0x30, 0x49, 0x32],
+        SW,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 4 Sync",
+        "Inputs",
+        [0x30, 0x49, 0x33],
+        L,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 4 Speed",
+        "Inputs",
+        [0x30, 0x49, 0x34],
+        PLAIN,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 4 Key On Reset",
+        "Inputs",
+        [0x30, 0x49, 0x36],
+        L,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 4 Loop",
+        "Inputs",
+        [0x30, 0x49, 0x37],
+        SW,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 4 Velocity Limit Low",
+        "Inputs",
+        [0x30, 0x49, 0x38],
+        PLAIN,
+    ),
+    p(
+        "A/D Input Motion Seq Lane 4 Velocity Limit High",
+        "Inputs",
+        [0x30, 0x49, 0x39],
+        PLAIN,
+    ),
     // "Performance Control" dialog: Control Sets 1..16, nine bytes each,
     // 1..13 from 30 51 00 and 14..16 from 30 52 00, laid out like the Part
     // Control Sets. Source and Destination moved; the rest follows the Part
@@ -1233,6 +1427,203 @@ pub const PART: &[Param] = &[
     p("Motion Seq", "Motion SEQ", [0x31, 0x00, 0x74], SW),
     p("Motion Seq Lane 1", "Motion SEQ", [0x31, 0x10, 0x00], SW),
     p("Motion Seq Lane 2", "Motion SEQ", [0x31, 0x10, 0x10], SW),
+    p("Motion Seq Lane 3", "Motion SEQ", [0x31, 0x10, 0x20], SW),
+    p("Motion Seq Lane 4", "Motion SEQ", [0x31, 0x10, 0x30], SW),
+    // Each lane's settings, 16 bytes a lane from 31 1P 00 (the editor's
+    // "Motion SEQ - Lane n" window, Common panel). Lane 2 moved; Lanes 3 and 4,
+    // the others and Velocity Limit High follow. Sequences: see `sequence`.
+    p(
+        "Motion Seq Lane 1 MS FX",
+        "Motion SEQ",
+        [0x31, 0x10, 0x01],
+        SW,
+    ),
+    p(
+        "Motion Seq Lane 1 Trigger",
+        "Motion SEQ",
+        [0x31, 0x10, 0x02],
+        SW,
+    ),
+    p(
+        "Motion Seq Lane 1 Sync",
+        "Motion SEQ",
+        [0x31, 0x10, 0x03],
+        L,
+    ),
+    p(
+        "Motion Seq Lane 1 Speed",
+        "Motion SEQ",
+        [0x31, 0x10, 0x04],
+        PLAIN,
+    ),
+    p(
+        "Motion Seq Lane 1 Key On Reset",
+        "Motion SEQ",
+        [0x31, 0x10, 0x06],
+        L,
+    ),
+    p(
+        "Motion Seq Lane 1 Loop",
+        "Motion SEQ",
+        [0x31, 0x10, 0x07],
+        SW,
+    ),
+    p(
+        "Motion Seq Lane 1 Velocity Limit Low",
+        "Motion SEQ",
+        [0x31, 0x10, 0x08],
+        PLAIN,
+    ),
+    p(
+        "Motion Seq Lane 1 Velocity Limit High",
+        "Motion SEQ",
+        [0x31, 0x10, 0x09],
+        PLAIN,
+    ),
+    p(
+        "Motion Seq Lane 2 MS FX",
+        "Motion SEQ",
+        [0x31, 0x10, 0x11],
+        SW,
+    ),
+    p(
+        "Motion Seq Lane 2 Trigger",
+        "Motion SEQ",
+        [0x31, 0x10, 0x12],
+        SW,
+    ),
+    p(
+        "Motion Seq Lane 2 Sync",
+        "Motion SEQ",
+        [0x31, 0x10, 0x13],
+        L,
+    ),
+    p(
+        "Motion Seq Lane 2 Speed",
+        "Motion SEQ",
+        [0x31, 0x10, 0x14],
+        PLAIN,
+    ),
+    p(
+        "Motion Seq Lane 2 Key On Reset",
+        "Motion SEQ",
+        [0x31, 0x10, 0x16],
+        L,
+    ),
+    p(
+        "Motion Seq Lane 2 Loop",
+        "Motion SEQ",
+        [0x31, 0x10, 0x17],
+        SW,
+    ),
+    p(
+        "Motion Seq Lane 2 Velocity Limit Low",
+        "Motion SEQ",
+        [0x31, 0x10, 0x18],
+        PLAIN,
+    ),
+    p(
+        "Motion Seq Lane 2 Velocity Limit High",
+        "Motion SEQ",
+        [0x31, 0x10, 0x19],
+        PLAIN,
+    ),
+    p(
+        "Motion Seq Lane 3 MS FX",
+        "Motion SEQ",
+        [0x31, 0x10, 0x21],
+        SW,
+    ),
+    p(
+        "Motion Seq Lane 3 Trigger",
+        "Motion SEQ",
+        [0x31, 0x10, 0x22],
+        SW,
+    ),
+    p(
+        "Motion Seq Lane 3 Sync",
+        "Motion SEQ",
+        [0x31, 0x10, 0x23],
+        L,
+    ),
+    p(
+        "Motion Seq Lane 3 Speed",
+        "Motion SEQ",
+        [0x31, 0x10, 0x24],
+        PLAIN,
+    ),
+    p(
+        "Motion Seq Lane 3 Key On Reset",
+        "Motion SEQ",
+        [0x31, 0x10, 0x26],
+        L,
+    ),
+    p(
+        "Motion Seq Lane 3 Loop",
+        "Motion SEQ",
+        [0x31, 0x10, 0x27],
+        SW,
+    ),
+    p(
+        "Motion Seq Lane 3 Velocity Limit Low",
+        "Motion SEQ",
+        [0x31, 0x10, 0x28],
+        PLAIN,
+    ),
+    p(
+        "Motion Seq Lane 3 Velocity Limit High",
+        "Motion SEQ",
+        [0x31, 0x10, 0x29],
+        PLAIN,
+    ),
+    p(
+        "Motion Seq Lane 4 MS FX",
+        "Motion SEQ",
+        [0x31, 0x10, 0x31],
+        SW,
+    ),
+    p(
+        "Motion Seq Lane 4 Trigger",
+        "Motion SEQ",
+        [0x31, 0x10, 0x32],
+        SW,
+    ),
+    p(
+        "Motion Seq Lane 4 Sync",
+        "Motion SEQ",
+        [0x31, 0x10, 0x33],
+        L,
+    ),
+    p(
+        "Motion Seq Lane 4 Speed",
+        "Motion SEQ",
+        [0x31, 0x10, 0x34],
+        PLAIN,
+    ),
+    p(
+        "Motion Seq Lane 4 Key On Reset",
+        "Motion SEQ",
+        [0x31, 0x10, 0x36],
+        L,
+    ),
+    p(
+        "Motion Seq Lane 4 Loop",
+        "Motion SEQ",
+        [0x31, 0x10, 0x37],
+        SW,
+    ),
+    p(
+        "Motion Seq Lane 4 Velocity Limit Low",
+        "Motion SEQ",
+        [0x31, 0x10, 0x38],
+        PLAIN,
+    ),
+    p(
+        "Motion Seq Lane 4 Velocity Limit High",
+        "Motion SEQ",
+        [0x31, 0x10, 0x39],
+        PLAIN,
+    ),
     // Swing, Unit and Quantize are shared with the arpeggio's Groove page.
     p("Swing", "Motion SEQ", [0x31, 0x00, 0x72], W),
     p("Unit Multiply", "Motion SEQ", [0x31, 0x60, 0x08], L),
@@ -10425,6 +10816,205 @@ pub const INSERTION: &[Param] = &[
     p("Ins B Param 32", "Insertion Effect", [0x31, 0x30, 0x41], W),
 ];
 
+/// A Part's mixing for each Scene: block `36 sP`, 26 bytes, Scene s + 1 in
+/// the high nibble (the editor's Scenes dialog, Parts tab, Mixing). Mapped on
+/// Scene 3, Part 2. Bytes `09`..`19` (AEG, Keyboard Control and ARP/MS FX
+/// memories, guessed) are not mapped yet.
+pub const SCENE_MIXING: &[Param] = &[
+    p("Scene 1 Mute", "Scene Mixing", [0x36, 0x00, 0x00], SW),
+    p("Scene 1 Volume", "Scene Mixing", [0x36, 0x00, 0x01], PLAIN),
+    p("Scene 1 Pan", "Scene Mixing", [0x36, 0x00, 0x02], Kind::Pan),
+    p(
+        "Scene 1 Reverb Send",
+        "Scene Mixing",
+        [0x36, 0x00, 0x03],
+        PLAIN,
+    ),
+    p(
+        "Scene 1 Variation Send",
+        "Scene Mixing",
+        [0x36, 0x00, 0x04],
+        PLAIN,
+    ),
+    p(
+        "Scene 1 Dry Level",
+        "Scene Mixing",
+        [0x36, 0x00, 0x05],
+        PLAIN,
+    ),
+    p("Scene 1 Cutoff", "Scene Mixing", [0x36, 0x00, 0x06], S),
+    p("Scene 1 Resonance", "Scene Mixing", [0x36, 0x00, 0x07], S),
+    p("Scene 1 FEG Depth", "Scene Mixing", [0x36, 0x00, 0x08], S),
+    p("Scene 2 Mute", "Scene Mixing", [0x36, 0x10, 0x00], SW),
+    p("Scene 2 Volume", "Scene Mixing", [0x36, 0x10, 0x01], PLAIN),
+    p("Scene 2 Pan", "Scene Mixing", [0x36, 0x10, 0x02], Kind::Pan),
+    p(
+        "Scene 2 Reverb Send",
+        "Scene Mixing",
+        [0x36, 0x10, 0x03],
+        PLAIN,
+    ),
+    p(
+        "Scene 2 Variation Send",
+        "Scene Mixing",
+        [0x36, 0x10, 0x04],
+        PLAIN,
+    ),
+    p(
+        "Scene 2 Dry Level",
+        "Scene Mixing",
+        [0x36, 0x10, 0x05],
+        PLAIN,
+    ),
+    p("Scene 2 Cutoff", "Scene Mixing", [0x36, 0x10, 0x06], S),
+    p("Scene 2 Resonance", "Scene Mixing", [0x36, 0x10, 0x07], S),
+    p("Scene 2 FEG Depth", "Scene Mixing", [0x36, 0x10, 0x08], S),
+    p("Scene 3 Mute", "Scene Mixing", [0x36, 0x20, 0x00], SW),
+    p("Scene 3 Volume", "Scene Mixing", [0x36, 0x20, 0x01], PLAIN),
+    p("Scene 3 Pan", "Scene Mixing", [0x36, 0x20, 0x02], Kind::Pan),
+    p(
+        "Scene 3 Reverb Send",
+        "Scene Mixing",
+        [0x36, 0x20, 0x03],
+        PLAIN,
+    ),
+    p(
+        "Scene 3 Variation Send",
+        "Scene Mixing",
+        [0x36, 0x20, 0x04],
+        PLAIN,
+    ),
+    p(
+        "Scene 3 Dry Level",
+        "Scene Mixing",
+        [0x36, 0x20, 0x05],
+        PLAIN,
+    ),
+    p("Scene 3 Cutoff", "Scene Mixing", [0x36, 0x20, 0x06], S),
+    p("Scene 3 Resonance", "Scene Mixing", [0x36, 0x20, 0x07], S),
+    p("Scene 3 FEG Depth", "Scene Mixing", [0x36, 0x20, 0x08], S),
+    p("Scene 4 Mute", "Scene Mixing", [0x36, 0x30, 0x00], SW),
+    p("Scene 4 Volume", "Scene Mixing", [0x36, 0x30, 0x01], PLAIN),
+    p("Scene 4 Pan", "Scene Mixing", [0x36, 0x30, 0x02], Kind::Pan),
+    p(
+        "Scene 4 Reverb Send",
+        "Scene Mixing",
+        [0x36, 0x30, 0x03],
+        PLAIN,
+    ),
+    p(
+        "Scene 4 Variation Send",
+        "Scene Mixing",
+        [0x36, 0x30, 0x04],
+        PLAIN,
+    ),
+    p(
+        "Scene 4 Dry Level",
+        "Scene Mixing",
+        [0x36, 0x30, 0x05],
+        PLAIN,
+    ),
+    p("Scene 4 Cutoff", "Scene Mixing", [0x36, 0x30, 0x06], S),
+    p("Scene 4 Resonance", "Scene Mixing", [0x36, 0x30, 0x07], S),
+    p("Scene 4 FEG Depth", "Scene Mixing", [0x36, 0x30, 0x08], S),
+    p("Scene 5 Mute", "Scene Mixing", [0x36, 0x40, 0x00], SW),
+    p("Scene 5 Volume", "Scene Mixing", [0x36, 0x40, 0x01], PLAIN),
+    p("Scene 5 Pan", "Scene Mixing", [0x36, 0x40, 0x02], Kind::Pan),
+    p(
+        "Scene 5 Reverb Send",
+        "Scene Mixing",
+        [0x36, 0x40, 0x03],
+        PLAIN,
+    ),
+    p(
+        "Scene 5 Variation Send",
+        "Scene Mixing",
+        [0x36, 0x40, 0x04],
+        PLAIN,
+    ),
+    p(
+        "Scene 5 Dry Level",
+        "Scene Mixing",
+        [0x36, 0x40, 0x05],
+        PLAIN,
+    ),
+    p("Scene 5 Cutoff", "Scene Mixing", [0x36, 0x40, 0x06], S),
+    p("Scene 5 Resonance", "Scene Mixing", [0x36, 0x40, 0x07], S),
+    p("Scene 5 FEG Depth", "Scene Mixing", [0x36, 0x40, 0x08], S),
+    p("Scene 6 Mute", "Scene Mixing", [0x36, 0x50, 0x00], SW),
+    p("Scene 6 Volume", "Scene Mixing", [0x36, 0x50, 0x01], PLAIN),
+    p("Scene 6 Pan", "Scene Mixing", [0x36, 0x50, 0x02], Kind::Pan),
+    p(
+        "Scene 6 Reverb Send",
+        "Scene Mixing",
+        [0x36, 0x50, 0x03],
+        PLAIN,
+    ),
+    p(
+        "Scene 6 Variation Send",
+        "Scene Mixing",
+        [0x36, 0x50, 0x04],
+        PLAIN,
+    ),
+    p(
+        "Scene 6 Dry Level",
+        "Scene Mixing",
+        [0x36, 0x50, 0x05],
+        PLAIN,
+    ),
+    p("Scene 6 Cutoff", "Scene Mixing", [0x36, 0x50, 0x06], S),
+    p("Scene 6 Resonance", "Scene Mixing", [0x36, 0x50, 0x07], S),
+    p("Scene 6 FEG Depth", "Scene Mixing", [0x36, 0x50, 0x08], S),
+    p("Scene 7 Mute", "Scene Mixing", [0x36, 0x60, 0x00], SW),
+    p("Scene 7 Volume", "Scene Mixing", [0x36, 0x60, 0x01], PLAIN),
+    p("Scene 7 Pan", "Scene Mixing", [0x36, 0x60, 0x02], Kind::Pan),
+    p(
+        "Scene 7 Reverb Send",
+        "Scene Mixing",
+        [0x36, 0x60, 0x03],
+        PLAIN,
+    ),
+    p(
+        "Scene 7 Variation Send",
+        "Scene Mixing",
+        [0x36, 0x60, 0x04],
+        PLAIN,
+    ),
+    p(
+        "Scene 7 Dry Level",
+        "Scene Mixing",
+        [0x36, 0x60, 0x05],
+        PLAIN,
+    ),
+    p("Scene 7 Cutoff", "Scene Mixing", [0x36, 0x60, 0x06], S),
+    p("Scene 7 Resonance", "Scene Mixing", [0x36, 0x60, 0x07], S),
+    p("Scene 7 FEG Depth", "Scene Mixing", [0x36, 0x60, 0x08], S),
+    p("Scene 8 Mute", "Scene Mixing", [0x36, 0x70, 0x00], SW),
+    p("Scene 8 Volume", "Scene Mixing", [0x36, 0x70, 0x01], PLAIN),
+    p("Scene 8 Pan", "Scene Mixing", [0x36, 0x70, 0x02], Kind::Pan),
+    p(
+        "Scene 8 Reverb Send",
+        "Scene Mixing",
+        [0x36, 0x70, 0x03],
+        PLAIN,
+    ),
+    p(
+        "Scene 8 Variation Send",
+        "Scene Mixing",
+        [0x36, 0x70, 0x04],
+        PLAIN,
+    ),
+    p(
+        "Scene 8 Dry Level",
+        "Scene Mixing",
+        [0x36, 0x70, 0x05],
+        PLAIN,
+    ),
+    p("Scene 8 Cutoff", "Scene Mixing", [0x36, 0x70, 0x06], S),
+    p("Scene 8 Resonance", "Scene Mixing", [0x36, 0x70, 0x07], S),
+    p("Scene 8 FEG Depth", "Scene Mixing", [0x36, 0x70, 0x08], S),
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -10498,6 +11088,7 @@ mod tests {
             .chain(AWM2)
             .chain(EFFECTS)
             .chain(INSERTION)
+            .chain(SCENE_MIXING)
         {
             let key = (p.address, if let Kind::Bit(b) = p.kind { b } else { 99 });
             assert!(seen.insert(key), "{} repeats {}", p.name, p.address);
