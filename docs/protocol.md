@@ -66,36 +66,151 @@ start of Part 1's name, which is where the `31 00 00` block keeps it.
   for its display): `30 40 53`..`30 40 5A` (eight in a row) and
   `31 0P 6A` for every Part in use.
 
-## Part parameters (confirmed)
+## Parameters (confirmed)
 
-From the MODX Performance Editor's "Performance Parts - General" page:
-each control moved once in the editor, running in Xephyr and driven by
-`tools/xdrive` through `openmodx relay` (`tools/mapping/general-tab.sh`),
-or its value matched against a bulk dump (`tools/mapping/match-values.py`).
-`P` is the Part, 0..F. The table is `params::PART_GENERAL` in
-`modx-sysex`.
+Mapped from the MODX Performance Editor running in Xephyr: each control
+moved once with `tools/xdrive` while `openmodx relay` logged what the
+editor sent (`tools/mapping/map.sh`), then put back and the whole
+Performance compared with a dump taken before; or its values matched
+against a bulk dump (`tools/mapping/match-values.py`). The tables are
+`params::PERFORMANCE` and `params::PART` in `modx-sysex`; `openmodx
+performance --all` shows every one. `P` is the Part, 0..F.
 
-| Parameter | Address | Values |
-|---|---|---|
-| Mute | `31 0P 18` | 0/1 |
-| Volume | `31 0P 24` | 0..127 |
-| Pan | `31 0P 25` | 64 = C, below is L, above is R |
-| Reverb Send | `31 0P 29` | 0..127 |
-| Variation Send | `31 0P 2A` | 0..127 |
-| Insertion A/B | `31 0P 26` | bit 0 A, bit 1 B |
-| Note Shift | `31 0P 2D` | 64 = 0 |
-| Note Limit Low / High | `31 0P 1E` / `1F` | MIDI note, 0 = C-2 |
-| Attack | `31 0P 46` | 64 = 0 |
-| Release | `31 0P 49` | 64 = 0 |
-| Cutoff | `31 0P 50` | 64 = 0 |
-| Resonance | `31 0P 51` | 64 = 0 |
-| Motion Seq on | `31 0P 74` | 0/1 |
-| Arpeggio on | `31 6P 00` | 0/1 |
+Inferred, not moved: Knobs 3..7 and Part Knobs 3..7 (between 1/2 and 8),
+Receive Knobs 3..7 (bits 1..5, between Knob 2 and Knob 8), and Velocity
+Limit High (next to Low, 127 in every dump).
 
-- The editor's Solo has no parameter of its own: it sets Mute on all 16
-  Parts.
-- The "Ins" checkbox sent `31 0P 19 = 00` both when ticked and unticked,
-  so it isn't mapped yet.
+- The editor's wheel moves list entries the other way from numbers: up
+  goes towards the first entry.
+- Solo is not a parameter: the editor sets Mute on all 16 Parts.
+- The "Ins" box on the General page and "Enable" on InsFX are the same
+  parameter, `31 0P 19`.
+
+### Performance
+
+| Page | Parameter | Address | Values |
+|---|---|---|---|
+| Common | Volume | `30 40 38` | 0..127 |
+| Common | Tempo | `30 40 2C` | 2 bytes, 7 bits each |
+| Common | Reverb | `30 41 46` | 0/1 |
+| Common | Variation | `30 42 47` | 0/1 |
+| Common | Master Effect | `30 46 47` | 0/1 |
+| Common | Arpeggio | `30 47 03` | 0/1 |
+| Common | Arpeggio Select | `30 47 00` | list, from 0 |
+| Common | Motion Seq | `30 48 00` | 0/1 |
+| Common | Motion Seq Select | `30 48 01` | list, from 0 |
+| Knobs | Knob 1 | `30 40 53` | 0..127 |
+| Knobs | Knob 2 | `30 40 54` | 0..127 |
+| Knobs | Knob 3 | `30 40 55` | 0..127 |
+| Knobs | Knob 4 | `30 40 56` | 0..127 |
+| Knobs | Knob 5 | `30 40 57` | 0..127 |
+| Knobs | Knob 6 | `30 40 58` | 0..127 |
+| Knobs | Knob 7 | `30 40 59` | 0..127 |
+| Knobs | Knob 8 | `30 40 5A` | 0..127 |
+| Knobs | Super Knob | `30 4B 00` | 0..127 |
+
+### Part
+
+| Page | Parameter | Address | Values |
+|---|---|---|---|
+| General | Mute | `31 0P 18` | 0/1 |
+| General | Volume | `31 0P 24` | 0..127 |
+| General | Pan | `31 0P 25` | 64 = C |
+| General | Reverb Send | `31 0P 29` | 0..127 |
+| General | Variation Send | `31 0P 2A` | 0..127 |
+| General | Arpeggio | `31 6P 00` | 0/1 |
+| Modes | Keyboard Control | `31 0P 17` | 0/1 |
+| Modes | Mono/Poly | `31 0P 36` | list, from 0 |
+| Modes | Key Assign | `31 0P 35` | list, from 0 |
+| Modes | Portamento | `31 0P 31` | 0/1 |
+| Modes | Portamento Time | `31 0P 32` | 0..127 |
+| Modes | Portamento Mode | `31 0P 33` | list, from 0 |
+| Modes | Portamento Time Mode | `31 0P 34` | list, from 0 |
+| Modes | Legato Slope | `31 0P 3A` | 0..127 |
+| Modes | Element Pan | `31 0P 45` | 0/1 |
+| Modes | Output | `31 0P 3F` | list, from 0 |
+| Pitch | Note Shift | `31 0P 2D` | 64 = 0 |
+| Pitch | Detune | `31 0P 27` | 2 bytes, 1024 = 0 |
+| Pitch | Pitch Bend Upper | `31 0P 20` | 64 = 0 |
+| Pitch | Pitch Bend Lower | `31 0P 21` | 64 = 0 |
+| Pitch | Micro Tuning | `31 0P 37` | 2 bytes, 7 bits each |
+| Pitch | Micro Tuning Root | `31 0P 39` | list, from 0 |
+| Filter | Cutoff | `31 0P 50` | 64 = 0 |
+| Filter | Resonance | `31 0P 51` | 64 = 0 |
+| Filter | Filter EG Attack | `31 0P 4A` | 64 = 0 |
+| Filter | Filter EG Decay | `31 0P 4B` | 64 = 0 |
+| Filter | Filter EG Sustain | `31 0P 4C` | 64 = 0 |
+| Filter | Filter EG Release | `31 0P 4D` | 64 = 0 |
+| Filter | Filter EG Depth | `31 0P 4E` | 64 = 0 |
+| Amp | Dry Level | `31 0P 2C` | 0..127 |
+| Amp | Velocity Depth | `31 0P 22` | 0..127 |
+| Amp | Velocity Offset | `31 0P 23` | 0..127 |
+| Amp | Amp EG Attack | `31 0P 46` | 64 = 0 |
+| Amp | Amp EG Decay | `31 0P 47` | 64 = 0 |
+| Amp | Amp EG Sustain | `31 0P 48` | 64 = 0 |
+| Amp | Amp EG Release | `31 0P 49` | 64 = 0 |
+| Ranges | Note Limit Low | `31 0P 1E` | MIDI note, 0 = C-2 |
+| Ranges | Note Limit High | `31 0P 1F` | MIDI note, 0 = C-2 |
+| Ranges | Velocity Limit Low | `31 0P 1C` | 0..127 |
+| Ranges | Velocity Limit High | `31 0P 1D` | 0..127 |
+| 3-band EQ | EQ Low Freq | `31 0P 53` | 2 bytes, 7 bits each |
+| 3-band EQ | EQ Low Gain | `31 0P 55` | 64 = 0 |
+| 3-band EQ | EQ Mid Freq | `31 0P 57` | 2 bytes, 7 bits each |
+| 3-band EQ | EQ Mid Gain | `31 0P 59` | 64 = 0 |
+| 3-band EQ | EQ Mid Q | `31 0P 5A` | 0..127 |
+| 3-band EQ | EQ High Freq | `31 0P 5B` | 2 bytes, 7 bits each |
+| 3-band EQ | EQ High Gain | `31 0P 5D` | 64 = 0 |
+| InsFX | Insertion Effects | `31 0P 19` | 0/1 |
+| InsFX | Insertion A/B | `31 0P 26` | bit 0 A, bit 1 B |
+| InsFX | Insertion Connect | `31 0P 3B` | list, from 0 |
+| 2-band EQ | Output Level | `31 0P 69` | 64 = 0 |
+| Control | Part Knob 1 | `31 0P 6A` | 0..127 |
+| Control | Part Knob 2 | `31 0P 6B` | 0..127 |
+| Control | Part Knob 3 | `31 0P 6C` | 0..127 |
+| Control | Part Knob 4 | `31 0P 6D` | 0..127 |
+| Control | Part Knob 5 | `31 0P 6E` | 0..127 |
+| Control | Part Knob 6 | `31 0P 6F` | 0..127 |
+| Control | Part Knob 7 | `31 0P 70` | 0..127 |
+| Control | Part Knob 8 | `31 0P 71` | 0..127 |
+| Control | Envelope Follower Gain | `31 0P 2E` | 64 = 0 |
+| Control | Envelope Follower Attack | `31 0P 2F` | 0..127 |
+| Control | Envelope Follower Release | `31 0P 30` | 0..127 |
+| Motion SEQ | Motion Seq | `31 0P 74` | 0/1 |
+| Motion SEQ | Motion Seq Lane 1 | `31 1P 00` | 0/1 |
+| Motion SEQ | Motion Seq Lane 2 | `31 1P 10` | 0/1 |
+| Motion SEQ | Motion Seq Swing | `31 0P 72` | 2 bytes, 7 bits each |
+| Motion SEQ | Motion Seq Unit | `31 6P 08` | list, from 0 |
+| Motion SEQ | Motion Seq Quantize | `31 6P 10` | list, from 0 |
+| Motion SEQ | Motion Seq Amplitude | `31 0P 75` | 64 = 0 |
+| Motion SEQ | Motion Seq Shape | `31 0P 76` | 64 = 0 |
+| Motion SEQ | Motion Seq Smooth | `31 0P 77` | 64 = 0 |
+| Motion SEQ | Motion Seq Random | `31 0P 78` | 0..127 |
+| Receive | Receive Bank Select | `31 0P 40` | bit 3 |
+| Receive | Receive Program Change | `31 0P 40` | bit 4 |
+| Receive | Receive Control Change | `31 0P 40` | bit 2 |
+| Receive | Receive Pitch Bend | `31 0P 40` | bit 6 |
+| Receive | Receive Aftertouch | `31 0P 40` | bit 5 |
+| Receive | Receive Volume | `31 0P 42` | bit 0 |
+| Receive | Receive Pan | `31 0P 42` | bit 1 |
+| Receive | Receive Sustain | `31 0P 42` | bit 2 |
+| Receive | Receive Mod Wheel | `31 0P 42` | bit 3 |
+| Receive | Receive Foot Controller 1 | `31 0P 42` | bit 4 |
+| Receive | Receive Foot Controller 2 | `31 0P 42` | bit 5 |
+| Receive | Receive Knob 1 | `31 0P 42` | bit 6 |
+| Receive | Receive Knob 2 | `31 0P 41` | bit 0 |
+| Receive | Receive Knob 3 | `31 0P 41` | bit 1 |
+| Receive | Receive Knob 4 | `31 0P 41` | bit 2 |
+| Receive | Receive Knob 5 | `31 0P 41` | bit 3 |
+| Receive | Receive Knob 6 | `31 0P 41` | bit 4 |
+| Receive | Receive Knob 7 | `31 0P 41` | bit 5 |
+| Receive | Receive Knob 8 | `31 0P 41` | bit 6 |
+| Receive | Receive Foot Switch | `31 0P 43` | bit 4 |
+| Receive | Receive Breath | `31 0P 43` | bit 5 |
+| Receive | Receive Ribbon | `31 0P 43` | bit 6 |
+| Receive | Receive Assign Switch 1 | `31 0P 44` | bit 3 |
+| Receive | Receive Assign Switch 2 | `31 0P 44` | bit 4 |
+| Receive | Receive Motion Seq Hold | `31 0P 44` | bit 5 |
+| Receive | Receive Motion Seq Trigger | `31 0P 44` | bit 6 |
 
 ## Choosing a Performance (confirmed)
 

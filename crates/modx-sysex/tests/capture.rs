@@ -54,11 +54,12 @@ fn reads_the_performance() {
 }
 
 #[test]
-fn every_general_parameter_is_in_the_dump() {
+fn every_parameter_is_in_the_dump() {
     let p = Performance::from_dumps(&dumps()).unwrap();
-    for param in modx_sysex::params::PART_GENERAL {
-        assert!(p.value(param.address(0)).is_some(), "{}", param.name);
+    for param in modx_sysex::params::PERFORMANCE
+        .iter()
+        .chain(modx_sysex::params::PART)
+    {
+        assert!(p.param(param, 0).is_some(), "{}", param.name);
     }
-    let volume = modx_sysex::params::PART_GENERAL[1];
-    assert_eq!(volume.name, "Volume");
 }

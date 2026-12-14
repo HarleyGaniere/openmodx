@@ -85,6 +85,9 @@ enum Command {
         save: Option<String>,
         #[arg(long, default_value = "5000")]
         wait_ms: u64,
+        /// Show every mapped parameter too.
+        #[arg(long)]
+        all: bool,
     },
     /// Decode a .syx file, or with --hex a relay log or hex text.
     Decode {
@@ -159,12 +162,14 @@ fn run(cli: Cli) -> ports::Result<()> {
             file,
             save,
             wait_ms,
+            all,
         } => performance(
             &cli.port,
             cli.device,
             file.as_deref(),
             save.as_deref(),
             wait_ms,
+            all,
         ),
         Command::Decode { file, hex } => decode(&file, hex),
     }
@@ -305,6 +310,7 @@ fn performance(
     file: Option<&str>,
     save: Option<&str>,
     wait_ms: u64,
+    all: bool,
 ) -> ports::Result<()> {
     let messages = match file {
         Some(path) => {
@@ -326,15 +332,24 @@ fn performance(
         .collect();
     let p = Performance::from_dumps(&dumps).map_err(|e| e.to_string())?;
     println!("Performance: {}", p.name().unwrap_or_default());
+    if all {
+        for param in params::PERFORMANCE {
+            if let Some(v) = p.param(param, 0) {
+                println!("  {:32} {}", param.name, param.show(v));
+            }
+        }
+    }
     for part in p.parts() {
         println!(
             "  Part {:2}: {}",
             part + 1,
             p.part_name(part).unwrap_or_default()
         );
-        for param in params::PART_GENERAL {
-            if let Some(v) = p.value(param.address(part)) {
-                println!("      {:16} {}", param.name, param.show(v));
+        if all {
+            for param in params::PART {
+                if let Some(v) = p.param(param, part) {
+                    println!("      {:28} {}", param.name, param.show(v));
+                }
             }
         }
     }

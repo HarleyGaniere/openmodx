@@ -1,18 +1,18 @@
 //! Named parameters, as mapped so far.
 //!
-//! Each was found by moving one control in another editor and reading what
-//! it sent through `openmodx relay`, or by matching values the editor
-//! showed against a bulk dump of the same Performance. `P` in an address is
-//! the Part, 0..F.
+//! Each was found by moving one control in the MODX Performance Editor and
+//! reading what it sent through `openmodx relay` (`tools/mapping/`), or by
+//! matching values the editor showed against a bulk dump. A few marked
+//! "inferred" follow from their neighbours without having been moved.
 
 use crate::Address;
 
-/// How a parameter's byte turns into what an editor shows.
+/// How a parameter's bytes turn into what an editor shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     /// 0..=max as is.
     Plain { max: u8 },
-    /// 64 is 0; shown as -63..+63.
+    /// 64 is 0; shown as -64..+63.
     Signed,
     /// 64 is centre; shown as L63..C..R63.
     Pan,
@@ -20,48 +20,100 @@ pub enum Kind {
     Note,
     /// 0 off, 1 on.
     Switch,
+    /// One bit of a byte of switches: on when set.
+    Bit(u8),
     /// Two switches in bits 0 and 1.
     Bits2 {
         low: &'static str,
         high: &'static str,
     },
+    /// An entry in a list, counted from 0. The editor's wheel moves these
+    /// the other way from numbers: up goes towards 0.
+    List,
+    /// Two bytes, 7 bits each, high first; `zero` is the value shown as 0
+    /// (with a sign), or 0 for a value shown as it is.
+    Wide { zero: u16 },
 }
 
+impl Kind {
+    /// How many bytes the parameter takes.
+    pub fn size(self) -> u8 {
+        match self {
+            Kind::Wide { .. } => 2,
+            _ => 1,
+        }
+    }
+}
+
+/// A parameter: where it is and how to show it.
 #[derive(Clone, Copy, Debug)]
-pub struct PartParam {
+pub struct Param {
     pub name: &'static str,
-    /// The middle address byte without the Part: `0x00` for `31 0P ..`.
-    pub group: u8,
-    /// The last address byte.
-    pub offset: u8,
+    /// The editor page it's on.
+    pub page: &'static str,
+    /// The address, with the Part (for Part parameters) left at 0.
+    pub address: Address,
     pub kind: Kind,
 }
 
-impl PartParam {
+impl Param {
+    /// The address for Part `part` (0..F): the Part goes in the low nibble
+    /// of the middle byte. Performance parameters ignore it.
     pub fn address(&self, part: u8) -> Address {
-        Address::new(0x31, self.group | (part & 0x0F), self.offset)
+        let a = self.address;
+        if a.high() == 0x31 {
+            Address::new(a.high(), a.mid() | (part & 0x0F), a.low())
+        } else {
+            a
+        }
+    }
+
+    /// The value from its bytes (one, or two for `Wide`).
+    pub fn value(&self, bytes: &[u8]) -> Option<u16> {
+        match self.kind {
+            Kind::Wide { .. } => match bytes {
+                [h, l, ..] => Some(((*h as u16) << 7) | *l as u16),
+                _ => None,
+            },
+            _ => bytes.first().map(|&b| b as u16),
+        }
     }
 
     /// The value as an editor would show it.
-    pub fn show(&self, v: u8) -> String {
+    pub fn show(&self, v: u16) -> String {
+        let signed = |d: i32| {
+            if d == 0 {
+                "0".to_string()
+            } else {
+                format!("{d:+}")
+            }
+        };
         match self.kind {
             Kind::Plain { .. } => v.to_string(),
-            Kind::Signed => match v as i16 - 64 {
-                0 => "0".into(),
-                d => format!("{d:+}"),
-            },
-            Kind::Pan => match v as i16 - 64 {
+            Kind::Signed => signed(v as i32 - 64),
+            Kind::Pan => match v as i32 - 64 {
                 0 => "C".into(),
                 d if d < 0 => format!("L{}", -d),
                 d => format!("R{d}"),
             },
-            Kind::Note => note_name(v),
-            Kind::Switch => if v != 0 { "on" } else { "off" }.into(),
+            Kind::Note => note_name(v as u8),
+            Kind::Switch => on_off(v != 0).into(),
+            Kind::Bit(b) => on_off(v & (1 << b) != 0).into(),
             Kind::Bits2 { low, high } => {
-                let s = |on: bool| if on { "on" } else { "off" };
-                format!("{low} {} {high} {}", s(v & 1 != 0), s(v & 2 != 0))
+                format!("{low} {} {high} {}", on_off(v & 1 != 0), on_off(v & 2 != 0))
             }
+            Kind::List => format!("#{v}"),
+            Kind::Wide { zero: 0 } => v.to_string(),
+            Kind::Wide { zero } => signed(v as i32 - zero as i32),
         }
+    }
+}
+
+fn on_off(on: bool) -> &'static str {
+    if on {
+        "on"
+    } else {
+        "off"
     }
 }
 
@@ -73,119 +125,352 @@ pub fn note_name(n: u8) -> String {
     format!("{}{}", NAMES[n as usize % 12], n as i16 / 12 - 2)
 }
 
-/// The Part parameters on the "Performance Parts - General" page of the
-/// MODX Performance Editor, in its column order.
-pub const PART_GENERAL: &[PartParam] = &[
-    PartParam {
-        name: "Mute",
-        group: 0x00,
-        offset: 0x18,
-        kind: Kind::Switch,
-    },
-    PartParam {
-        name: "Volume",
-        group: 0x00,
-        offset: 0x24,
-        kind: Kind::Plain { max: 127 },
-    },
-    PartParam {
-        name: "Pan",
-        group: 0x00,
-        offset: 0x25,
-        kind: Kind::Pan,
-    },
-    PartParam {
-        name: "Note Shift",
-        group: 0x00,
-        offset: 0x2D,
-        kind: Kind::Signed,
-    },
-    PartParam {
-        name: "Reverb Send",
-        group: 0x00,
-        offset: 0x29,
-        kind: Kind::Plain { max: 127 },
-    },
-    PartParam {
-        name: "Variation Send",
-        group: 0x00,
-        offset: 0x2A,
-        kind: Kind::Plain { max: 127 },
-    },
-    PartParam {
-        name: "Insertion A/B",
-        group: 0x00,
-        offset: 0x26,
-        kind: Kind::Bits2 {
+const fn p(name: &'static str, page: &'static str, a: [u8; 3], kind: Kind) -> Param {
+    Param {
+        name,
+        page,
+        address: Address::new(a[0], a[1], a[2]),
+        kind,
+    }
+}
+
+const PLAIN: Kind = Kind::Plain { max: 127 };
+const S: Kind = Kind::Signed;
+const SW: Kind = Kind::Switch;
+const L: Kind = Kind::List;
+const W: Kind = Kind::Wide { zero: 0 };
+
+/// Performance parameters: the "Performance Common" panel and the knobs.
+pub const PERFORMANCE: &[Param] = &[
+    p("Volume", "Common", [0x30, 0x40, 0x38], PLAIN),
+    p("Tempo", "Common", [0x30, 0x40, 0x2C], W),
+    p("Reverb", "Common", [0x30, 0x41, 0x46], SW),
+    p("Variation", "Common", [0x30, 0x42, 0x47], SW),
+    p("Master Effect", "Common", [0x30, 0x46, 0x47], SW),
+    p("Arpeggio", "Common", [0x30, 0x47, 0x03], SW),
+    p("Arpeggio Select", "Common", [0x30, 0x47, 0x00], L),
+    p("Motion Seq", "Common", [0x30, 0x48, 0x00], SW),
+    p("Motion Seq Select", "Common", [0x30, 0x48, 0x01], L),
+    p("Knob 1", "Knobs", [0x30, 0x40, 0x53], PLAIN),
+    p("Knob 2", "Knobs", [0x30, 0x40, 0x54], PLAIN),
+    p("Knob 3", "Knobs", [0x30, 0x40, 0x55], PLAIN),
+    p("Knob 4", "Knobs", [0x30, 0x40, 0x56], PLAIN),
+    p("Knob 5", "Knobs", [0x30, 0x40, 0x57], PLAIN),
+    p("Knob 6", "Knobs", [0x30, 0x40, 0x58], PLAIN),
+    p("Knob 7", "Knobs", [0x30, 0x40, 0x59], PLAIN),
+    p("Knob 8", "Knobs", [0x30, 0x40, 0x5A], PLAIN),
+    p("Super Knob", "Knobs", [0x30, 0x4B, 0x00], PLAIN),
+];
+
+/// Part parameters, by the editor's "Performance Parts" pages. Knobs 3..7
+/// are inferred from 1, 2 and 8 moved; Velocity Limit High from Low.
+pub const PART: &[Param] = &[
+    // General
+    p("Mute", "General", [0x31, 0x00, 0x18], SW),
+    p("Volume", "General", [0x31, 0x00, 0x24], PLAIN),
+    p("Pan", "General", [0x31, 0x00, 0x25], Kind::Pan),
+    p("Reverb Send", "General", [0x31, 0x00, 0x29], PLAIN),
+    p("Variation Send", "General", [0x31, 0x00, 0x2A], PLAIN),
+    p("Arpeggio", "General", [0x31, 0x60, 0x00], SW),
+    // Modes
+    p("Keyboard Control", "Modes", [0x31, 0x00, 0x17], SW),
+    p("Mono/Poly", "Modes", [0x31, 0x00, 0x36], L),
+    p("Key Assign", "Modes", [0x31, 0x00, 0x35], L),
+    p("Portamento", "Modes", [0x31, 0x00, 0x31], SW),
+    p("Portamento Time", "Modes", [0x31, 0x00, 0x32], PLAIN),
+    p("Portamento Mode", "Modes", [0x31, 0x00, 0x33], L),
+    p("Portamento Time Mode", "Modes", [0x31, 0x00, 0x34], L),
+    p("Legato Slope", "Modes", [0x31, 0x00, 0x3A], PLAIN),
+    p("Element Pan", "Modes", [0x31, 0x00, 0x45], SW),
+    p("Output", "Modes", [0x31, 0x00, 0x3F], L),
+    // Pitch
+    p("Note Shift", "Pitch", [0x31, 0x00, 0x2D], S),
+    p(
+        "Detune",
+        "Pitch",
+        [0x31, 0x00, 0x27],
+        Kind::Wide { zero: 1024 },
+    ),
+    p("Pitch Bend Upper", "Pitch", [0x31, 0x00, 0x20], S),
+    p("Pitch Bend Lower", "Pitch", [0x31, 0x00, 0x21], S),
+    p("Micro Tuning", "Pitch", [0x31, 0x00, 0x37], W),
+    p("Micro Tuning Root", "Pitch", [0x31, 0x00, 0x39], L),
+    // Filter
+    p("Cutoff", "Filter", [0x31, 0x00, 0x50], S),
+    p("Resonance", "Filter", [0x31, 0x00, 0x51], S),
+    p("Filter EG Attack", "Filter", [0x31, 0x00, 0x4A], S),
+    p("Filter EG Decay", "Filter", [0x31, 0x00, 0x4B], S),
+    p("Filter EG Sustain", "Filter", [0x31, 0x00, 0x4C], S),
+    p("Filter EG Release", "Filter", [0x31, 0x00, 0x4D], S),
+    p("Filter EG Depth", "Filter", [0x31, 0x00, 0x4E], S),
+    // Amp
+    p("Dry Level", "Amp", [0x31, 0x00, 0x2C], PLAIN),
+    p("Velocity Depth", "Amp", [0x31, 0x00, 0x22], PLAIN),
+    p("Velocity Offset", "Amp", [0x31, 0x00, 0x23], PLAIN),
+    p("Amp EG Attack", "Amp", [0x31, 0x00, 0x46], S),
+    p("Amp EG Decay", "Amp", [0x31, 0x00, 0x47], S),
+    p("Amp EG Sustain", "Amp", [0x31, 0x00, 0x48], S),
+    p("Amp EG Release", "Amp", [0x31, 0x00, 0x49], S),
+    // Ranges
+    p("Note Limit Low", "Ranges", [0x31, 0x00, 0x1E], Kind::Note),
+    p("Note Limit High", "Ranges", [0x31, 0x00, 0x1F], Kind::Note),
+    p("Velocity Limit Low", "Ranges", [0x31, 0x00, 0x1C], PLAIN),
+    p("Velocity Limit High", "Ranges", [0x31, 0x00, 0x1D], PLAIN),
+    // 3-band EQ
+    p("EQ Low Freq", "3-band EQ", [0x31, 0x00, 0x53], W),
+    p("EQ Low Gain", "3-band EQ", [0x31, 0x00, 0x55], S),
+    p("EQ Mid Freq", "3-band EQ", [0x31, 0x00, 0x57], W),
+    p("EQ Mid Gain", "3-band EQ", [0x31, 0x00, 0x59], S),
+    p("EQ Mid Q", "3-band EQ", [0x31, 0x00, 0x5A], PLAIN),
+    p("EQ High Freq", "3-band EQ", [0x31, 0x00, 0x5B], W),
+    p("EQ High Gain", "3-band EQ", [0x31, 0x00, 0x5D], S),
+    // InsFX
+    p("Insertion Effects", "InsFX", [0x31, 0x00, 0x19], SW),
+    p(
+        "Insertion A/B",
+        "InsFX",
+        [0x31, 0x00, 0x26],
+        Kind::Bits2 {
             low: "A",
             high: "B",
         },
-    },
-    PartParam {
-        name: "Cutoff",
-        group: 0x00,
-        offset: 0x50,
-        kind: Kind::Signed,
-    },
-    PartParam {
-        name: "Resonance",
-        group: 0x00,
-        offset: 0x51,
-        kind: Kind::Signed,
-    },
-    PartParam {
-        name: "Attack",
-        group: 0x00,
-        offset: 0x46,
-        kind: Kind::Signed,
-    },
-    PartParam {
-        name: "Release",
-        group: 0x00,
-        offset: 0x49,
-        kind: Kind::Signed,
-    },
-    PartParam {
-        name: "Note Limit Low",
-        group: 0x00,
-        offset: 0x1E,
-        kind: Kind::Note,
-    },
-    PartParam {
-        name: "Note Limit High",
-        group: 0x00,
-        offset: 0x1F,
-        kind: Kind::Note,
-    },
-    PartParam {
-        name: "Arpeggio",
-        group: 0x60,
-        offset: 0x00,
-        kind: Kind::Switch,
-    },
-    PartParam {
-        name: "Motion Seq",
-        group: 0x00,
-        offset: 0x74,
-        kind: Kind::Switch,
-    },
+    ),
+    p("Insertion Connect", "InsFX", [0x31, 0x00, 0x3B], L),
+    // 2-band EQ
+    p("Output Level", "2-band EQ", [0x31, 0x00, 0x69], S),
+    // Control
+    p("Part Knob 1", "Control", [0x31, 0x00, 0x6A], PLAIN),
+    p("Part Knob 2", "Control", [0x31, 0x00, 0x6B], PLAIN),
+    p("Part Knob 3", "Control", [0x31, 0x00, 0x6C], PLAIN),
+    p("Part Knob 4", "Control", [0x31, 0x00, 0x6D], PLAIN),
+    p("Part Knob 5", "Control", [0x31, 0x00, 0x6E], PLAIN),
+    p("Part Knob 6", "Control", [0x31, 0x00, 0x6F], PLAIN),
+    p("Part Knob 7", "Control", [0x31, 0x00, 0x70], PLAIN),
+    p("Part Knob 8", "Control", [0x31, 0x00, 0x71], PLAIN),
+    p("Envelope Follower Gain", "Control", [0x31, 0x00, 0x2E], S),
+    p(
+        "Envelope Follower Attack",
+        "Control",
+        [0x31, 0x00, 0x2F],
+        PLAIN,
+    ),
+    p(
+        "Envelope Follower Release",
+        "Control",
+        [0x31, 0x00, 0x30],
+        PLAIN,
+    ),
+    // Motion SEQ
+    p("Motion Seq", "Motion SEQ", [0x31, 0x00, 0x74], SW),
+    p("Motion Seq Lane 1", "Motion SEQ", [0x31, 0x10, 0x00], SW),
+    p("Motion Seq Lane 2", "Motion SEQ", [0x31, 0x10, 0x10], SW),
+    p("Motion Seq Swing", "Motion SEQ", [0x31, 0x00, 0x72], W),
+    p("Motion Seq Unit", "Motion SEQ", [0x31, 0x60, 0x08], L),
+    p("Motion Seq Quantize", "Motion SEQ", [0x31, 0x60, 0x10], L),
+    p("Motion Seq Amplitude", "Motion SEQ", [0x31, 0x00, 0x75], S),
+    p("Motion Seq Shape", "Motion SEQ", [0x31, 0x00, 0x76], S),
+    p("Motion Seq Smooth", "Motion SEQ", [0x31, 0x00, 0x77], S),
+    p("Motion Seq Random", "Motion SEQ", [0x31, 0x00, 0x78], PLAIN),
+    // Receive: switches packed in bits of 31 0P 40..44.
+    p(
+        "Receive Bank Select",
+        "Receive",
+        [0x31, 0x00, 0x40],
+        Kind::Bit(3),
+    ),
+    p(
+        "Receive Program Change",
+        "Receive",
+        [0x31, 0x00, 0x40],
+        Kind::Bit(4),
+    ),
+    p(
+        "Receive Control Change",
+        "Receive",
+        [0x31, 0x00, 0x40],
+        Kind::Bit(2),
+    ),
+    p(
+        "Receive Pitch Bend",
+        "Receive",
+        [0x31, 0x00, 0x40],
+        Kind::Bit(6),
+    ),
+    p(
+        "Receive Aftertouch",
+        "Receive",
+        [0x31, 0x00, 0x40],
+        Kind::Bit(5),
+    ),
+    p(
+        "Receive Volume",
+        "Receive",
+        [0x31, 0x00, 0x42],
+        Kind::Bit(0),
+    ),
+    p("Receive Pan", "Receive", [0x31, 0x00, 0x42], Kind::Bit(1)),
+    p(
+        "Receive Sustain",
+        "Receive",
+        [0x31, 0x00, 0x42],
+        Kind::Bit(2),
+    ),
+    p(
+        "Receive Mod Wheel",
+        "Receive",
+        [0x31, 0x00, 0x42],
+        Kind::Bit(3),
+    ),
+    p(
+        "Receive Foot Controller 1",
+        "Receive",
+        [0x31, 0x00, 0x42],
+        Kind::Bit(4),
+    ),
+    p(
+        "Receive Foot Controller 2",
+        "Receive",
+        [0x31, 0x00, 0x42],
+        Kind::Bit(5),
+    ),
+    p(
+        "Receive Knob 1",
+        "Receive",
+        [0x31, 0x00, 0x42],
+        Kind::Bit(6),
+    ),
+    p(
+        "Receive Knob 2",
+        "Receive",
+        [0x31, 0x00, 0x41],
+        Kind::Bit(0),
+    ),
+    p(
+        "Receive Knob 3",
+        "Receive",
+        [0x31, 0x00, 0x41],
+        Kind::Bit(1),
+    ),
+    p(
+        "Receive Knob 4",
+        "Receive",
+        [0x31, 0x00, 0x41],
+        Kind::Bit(2),
+    ),
+    p(
+        "Receive Knob 5",
+        "Receive",
+        [0x31, 0x00, 0x41],
+        Kind::Bit(3),
+    ),
+    p(
+        "Receive Knob 6",
+        "Receive",
+        [0x31, 0x00, 0x41],
+        Kind::Bit(4),
+    ),
+    p(
+        "Receive Knob 7",
+        "Receive",
+        [0x31, 0x00, 0x41],
+        Kind::Bit(5),
+    ),
+    p(
+        "Receive Knob 8",
+        "Receive",
+        [0x31, 0x00, 0x41],
+        Kind::Bit(6),
+    ),
+    p(
+        "Receive Foot Switch",
+        "Receive",
+        [0x31, 0x00, 0x43],
+        Kind::Bit(4),
+    ),
+    p(
+        "Receive Breath",
+        "Receive",
+        [0x31, 0x00, 0x43],
+        Kind::Bit(5),
+    ),
+    p(
+        "Receive Ribbon",
+        "Receive",
+        [0x31, 0x00, 0x43],
+        Kind::Bit(6),
+    ),
+    p(
+        "Receive Assign Switch 1",
+        "Receive",
+        [0x31, 0x00, 0x44],
+        Kind::Bit(3),
+    ),
+    p(
+        "Receive Assign Switch 2",
+        "Receive",
+        [0x31, 0x00, 0x44],
+        Kind::Bit(4),
+    ),
+    p(
+        "Receive Motion Seq Hold",
+        "Receive",
+        [0x31, 0x00, 0x44],
+        Kind::Bit(5),
+    ),
+    p(
+        "Receive Motion Seq Trigger",
+        "Receive",
+        [0x31, 0x00, 0x44],
+        Kind::Bit(6),
+    ),
 ];
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn part(n: &str) -> &'static Param {
+        PART.iter().find(|p| p.name == n).unwrap()
+    }
+
     #[test]
     fn shows_values_as_the_editor_does() {
-        let by = |n: &str| PART_GENERAL.iter().find(|p| p.name == n).unwrap();
-        assert_eq!(by("Cutoff").show(104), "+40");
-        assert_eq!(by("Pan").show(0x43), "R3");
-        assert_eq!(by("Pan").show(64), "C");
-        assert_eq!(by("Note Limit Low").show(8), "G#-2");
-        assert_eq!(by("Note Limit High").show(127), "G8");
-        assert_eq!(by("Note Limit High").show(99), "D#6");
-        assert_eq!(by("Insertion A/B").show(2), "A off B on");
-        assert_eq!(by("Release").address(3), Address::new(0x31, 0x03, 0x49));
-        assert_eq!(by("Arpeggio").address(4), Address::new(0x31, 0x64, 0x00));
+        assert_eq!(part("Cutoff").show(104), "+40");
+        assert_eq!(part("Pan").show(0x43), "R3");
+        assert_eq!(part("Pan").show(64), "C");
+        assert_eq!(part("Note Limit Low").show(8), "G#-2");
+        assert_eq!(part("Note Limit High").show(127), "G8");
+        assert_eq!(part("Note Limit High").show(99), "D#6");
+        assert_eq!(part("Insertion A/B").show(2), "A off B on");
+        assert_eq!(part("Receive Bank Select").show(0x7C), "on");
+        assert_eq!(part("Receive Bank Select").show(0x74), "off");
+    }
+
+    #[test]
+    fn wide_values() {
+        let detune = part("Detune");
+        assert_eq!(detune.value(&[0x08, 0x00]), Some(1024));
+        assert_eq!(detune.show(1024), "0");
+        assert_eq!(detune.show(1025), "+1");
+    }
+
+    #[test]
+    fn addresses() {
+        assert_eq!(
+            part("Amp EG Release").address(3),
+            Address::new(0x31, 0x03, 0x49)
+        );
+        assert_eq!(part("Arpeggio").address(4), Address::new(0x31, 0x64, 0x00));
+        let volume = PERFORMANCE.iter().find(|p| p.name == "Volume").unwrap();
+        assert_eq!(volume.address(5), Address::new(0x30, 0x40, 0x38));
+    }
+
+    #[test]
+    fn no_two_parameters_share_a_byte_unless_they_are_bits() {
+        let mut seen = std::collections::HashSet::new();
+        for p in PERFORMANCE.iter().chain(PART) {
+            let key = (p.address, if let Kind::Bit(b) = p.kind { b } else { 99 });
+            assert!(seen.insert(key), "{} repeats {}", p.name, p.address);
+        }
     }
 }

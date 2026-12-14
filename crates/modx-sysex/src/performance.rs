@@ -114,6 +114,17 @@ impl Performance {
             .copied()
     }
 
+    /// A parameter's value, for Part `part` (ignored for Performance
+    /// parameters).
+    pub fn param(&self, param: &crate::params::Param, part: u8) -> Option<u16> {
+        let a = param.address(part);
+        let block = Address::new(a.high(), a.mid(), 0);
+        let start = a.low() as usize;
+        let end = start + param.kind.size() as usize;
+        let bytes = self.blocks.get(&block)?.get(start..end)?;
+        param.value(bytes)
+    }
+
     pub fn part_name(&self, part: u8) -> Option<String> {
         self.blocks.get(&part_common(part)).map(|d| text(d))
     }
