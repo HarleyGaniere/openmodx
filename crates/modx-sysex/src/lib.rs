@@ -11,15 +11,15 @@
 //!
 //! `n` is the device number (Utility > Settings > MIDI), `7F 1C` the
 //! Montage/MODX family group and `07` the MODX's model ID. `ah am al` is
-//! the parameter address and `bh bl` the bulk dump's byte count.
+//! the parameter address.
 //!
-//! Some details here come from the Montage family's conventions and still
-//! have to be checked against real traffic from the MODX; each is marked
-//! **Unverified** where it's used. [`BulkDump::checksum_ok`] in particular
-//! accepts the checksum computed over either span Yamaha has used, and
-//! [`BulkDump::checksum_span`] says which one matched, so the first real
-//! dump settles it.
+//! Checked against a MODX (firmware 0F 00 00 7F in its identity reply):
+//! the model ID is `07`; a bulk dump's byte count `bh bl` counts the model
+//! ID, address and data; and its checksum `cc` makes the model ID, address,
+//! data and checksum add up to 0 in their lower 7 bits. The byte count is
+//! not part of the checksum.
 
+pub mod performance;
 pub mod stream;
 
 pub use stream::SysexAssembler;
@@ -29,7 +29,7 @@ use std::fmt;
 pub const YAMAHA: u8 = 0x43;
 /// The Montage/MODX family's group bytes.
 pub const GROUP: [u8; 2] = [0x7F, 0x1C];
-/// The MODX's model ID. **Unverified** against MODX+ firmware.
+/// The MODX's model ID.
 pub const MODEL_MODX: u8 = 0x07;
 
 /// A parameter address: `ah am al`.
@@ -72,18 +72,6 @@ impl std::str::FromStr for Address {
     }
 }
 
-/// Which span of a bulk dump the checksum covered.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ChecksumSpan {
-    /// Byte count, model ID, address and data: everything between the
-    /// group bytes and the checksum.
-    CountModelAddressData,
-    /// Model ID, address and data.
-    ModelAddressData,
-    /// Address and data only.
-    AddressData,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BulkDump {
     pub device: u8,
@@ -96,44 +84,31 @@ pub struct BulkDump {
 }
 
 impl BulkDump {
-    /// The span whose checksum matches, if any.
-    pub fn checksum_span(&self) -> Option<ChecksumSpan> {
-        let count = [
-            (self.byte_count >> 7) as u8 & 0x7F,
-            self.byte_count as u8 & 0x7F,
-        ];
-        let addr_data = sum(&self.address.0) + sum(&self.data);
-        let ok = |s: u32| (s + self.checksum as u32) & 0x7F == 0;
-        if ok(sum(&count) + self.model as u32 + addr_data) {
-            Some(ChecksumSpan::CountModelAddressData)
-        } else if ok(self.model as u32 + addr_data) {
-            Some(ChecksumSpan::ModelAddressData)
-        } else if ok(addr_data) {
-            Some(ChecksumSpan::AddressData)
-        } else {
-            None
-        }
+    /// A dump to send, with its byte count and checksum worked out.
+    pub fn new(device: u8, address: Address, data: Vec<u8>) -> Self {
+        let mut d = BulkDump {
+            device,
+            model: MODEL_MODX,
+            byte_count: (1 + 3 + data.len()) as u16,
+            address,
+            data,
+            checksum: 0,
+        };
+        d.checksum = ((128 - (d.sum() & 0x7F)) & 0x7F) as u8;
+        d
+    }
+
+    fn sum(&self) -> u32 {
+        self.model as u32 + sum(&self.address.0) + sum(&self.data)
     }
 
     pub fn checksum_ok(&self) -> bool {
-        self.checksum_span().is_some()
+        (self.sum() + self.checksum as u32) & 0x7F == 0
     }
 
-    /// A dump to send, with its count and checksum worked out over
-    /// [`ChecksumSpan::CountModelAddressData`]. **Unverified:** the count
-    /// is taken to cover model ID, address and data, as on the Montage.
-    pub fn new(device: u8, address: Address, data: Vec<u8>) -> Self {
-        let byte_count = (1 + 3 + data.len()) as u16;
-        let count = [(byte_count >> 7) as u8 & 0x7F, byte_count as u8 & 0x7F];
-        let s = sum(&count) + MODEL_MODX as u32 + sum(&address.0) + sum(&data);
-        BulkDump {
-            device,
-            model: MODEL_MODX,
-            byte_count,
-            address,
-            data,
-            checksum: ((128 - (s & 0x7F)) & 0x7F) as u8,
-        }
+    /// Whether the byte count matches what came.
+    pub fn byte_count_ok(&self) -> bool {
+        self.byte_count as usize == 1 + 3 + self.data.len()
     }
 }
 
@@ -426,9 +401,10 @@ impl fmt::Display for Message {
                 write!(f, "bulk request   dev {device:X}{} @ {address}", model(*m))
             }
             Message::BulkDump(d) => {
-                let check = match d.checksum_span() {
-                    Some(span) => format!("checksum ok ({span:?})"),
-                    None => format!("checksum BAD ({:02X})", d.checksum),
+                let check = match (d.checksum_ok(), d.byte_count_ok()) {
+                    (true, true) => "ok".to_string(),
+                    (false, _) => format!("checksum BAD ({:02X})", d.checksum),
+                    (true, false) => "byte count BAD".to_string(),
                 };
                 write!(
                     f,
@@ -528,7 +504,7 @@ mod tests {
             Address::new(0x30, 0x00, 0x00),
             vec![0x10, 0x7F, 0x00, 0x22],
         );
-        assert_eq!(d.checksum_span(), Some(ChecksumSpan::CountModelAddressData));
+        assert!(d.checksum_ok() && d.byte_count_ok());
         let bytes = Message::BulkDump(d.clone()).encode();
         assert_eq!(
             Message::decode(&bytes).unwrap(),

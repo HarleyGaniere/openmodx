@@ -16,15 +16,14 @@ on another editor.
   also joins SysEx that arrives in pieces and splits `.syx` files. It has
   no dependencies, so the plugin can use it as is.
 - **`openmodx`** (command): lists ports, asks the MODX who it is, monitors
-  it, requests and sets parameters, sends raw bytes, decodes `.syx` files
-  and relay logs, and relays (see below).
+  it, reads the current Performance (name and Parts), requests and sets
+  parameters, sends raw bytes, decodes `.syx` files and relay logs, and
+  relays (see below).
 
 The message formats come from Yamaha's *MODX Data List* ("MIDI Data
-Format"). Some details are still unconfirmed on real hardware and are
-marked **Unverified** in `crates/modx-sysex/src/lib.rs`: the model ID
-(`07`), the span the bulk dump checksum covers, and what the byte count
-counts. The decoder accepts any of the plausible checksum spans and says
-which one matched, so the first real dump settles it.
+Format") and are confirmed against a MODX. What's known of its addresses
+so far, from listening in on another editor, is in
+[docs/protocol.md](docs/protocol.md).
 
 ## Building
 
@@ -85,23 +84,29 @@ openmodx monitor
 ```
 
 ```bash
-openmodx request "30 00 2C"
+openmodx performance --save current.syx
 ```
 
 ```bash
-openmodx request --bulk "0E 0F 00" --save dump.syx
+openmodx performance --file current.syx
 ```
 
 ```bash
-openmodx set "30 00 2C" 40
+openmodx request "31 00 49"
 ```
 
 ```bash
-openmodx decode dump.syx
+openmodx set "31 00 49" 7F
 ```
 
-The addresses above are examples only. The real ones are in the Data
-List, or in a relay log (below). `--device` sets the device number
+```bash
+openmodx decode current.syx
+```
+
+`performance` reads the Performance the MODX is playing and prints its
+name and Parts; `--save` keeps it as a `.syx` file. `request` and `set`
+take any address from [docs/protocol.md](docs/protocol.md) or a relay log
+(`31 00 49` is a parameter of Part 1). `--device` sets the device number
 (0..F) if the MODX isn't left on "All".
 
 ### Listening in on another editor
@@ -131,8 +136,7 @@ openmodx decode --hex session.log
 
 ## Plan
 
-1. Confirm the message formats against the MODX (identity, a parameter
-   request, a bulk dump of the current Performance).
+1. ~~Confirm the message formats against the MODX.~~ Done.
 2. Map the Performance's address space from the Data List and from relay
    logs, into tables in `modx-sysex`.
 3. A Performance model: read the whole edit buffer, keep it in sync with

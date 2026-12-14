@@ -7,6 +7,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand};
+use modx_sysex::performance::{self, Performance};
 use modx_sysex::{hex, parse_hex, Address, Message, SysexAssembler};
 
 #[derive(Parser)]
@@ -72,6 +73,17 @@ enum Command {
         /// Show clock and active sensing too.
         #[arg(long)]
         all: bool,
+    },
+    /// Read the current Performance and show its name and Parts.
+    Performance {
+        /// Read it from a .syx file saved earlier, not the MODX.
+        #[arg(long)]
+        file: Option<String>,
+        /// Save what the MODX sends to this .syx file.
+        #[arg(long)]
+        save: Option<String>,
+        #[arg(long, default_value = "5000")]
+        wait_ms: u64,
     },
     /// Decode a .syx file, or with --hex a relay log or hex text.
     Decode {
@@ -142,6 +154,17 @@ fn run(cli: Cli) -> ports::Result<()> {
             log,
             quiet: !all,
         }),
+        Command::Performance {
+            file,
+            save,
+            wait_ms,
+        } => performance(
+            &cli.port,
+            cli.device,
+            file.as_deref(),
+            save.as_deref(),
+            wait_ms,
+        ),
         Command::Decode { file, hex } => decode(&file, hex),
     }
 }
@@ -245,5 +268,70 @@ fn decode(path: &str, text: bool) -> ports::Result<()> {
         print_message(m);
     }
     eprintln!("{} messages.", messages.len());
+    Ok(())
+}
+
+/// Ask for the edit buffer and wait for its footer.
+fn read_edit_buffer(port: &str, device: u8, wait_ms: u64) -> ports::Result<Vec<Vec<u8>>> {
+    let (_conn, rx) = listen(port)?;
+    let mut out = ports::connect_out("openmodx", port)?;
+    let request = Message::bulk_request(device, performance::EDIT_BUFFER).encode();
+    out.send(&request).map_err(|e| e.to_string())?;
+
+    let mut got = Vec::new();
+    let deadline = Instant::now() + Duration::from_millis(wait_ms);
+    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+        let Ok(msg) = rx.recv_timeout(left) else {
+            break;
+        };
+        if let Ok(Message::BulkDump(d)) = Message::decode(&msg) {
+            let end = d.address == performance::EDIT_BUFFER_END;
+            got.push(msg);
+            if end {
+                return Ok(got);
+            }
+        }
+    }
+    Err(format!(
+        "the Performance didn't arrive whole in {wait_ms} ms ({} blocks came)",
+        got.len()
+    ))
+}
+
+fn performance(
+    port: &str,
+    device: u8,
+    file: Option<&str>,
+    save: Option<&str>,
+    wait_ms: u64,
+) -> ports::Result<()> {
+    let messages = match file {
+        Some(path) => {
+            let raw = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+            SysexAssembler::new().push(&raw)
+        }
+        None => read_edit_buffer(port, device, wait_ms)?,
+    };
+    if let Some(path) = save {
+        std::fs::write(path, messages.concat()).map_err(|e| format!("{path}: {e}"))?;
+        eprintln!("Saved to {path}.");
+    }
+    let dumps: Vec<_> = messages
+        .iter()
+        .filter_map(|m| match Message::decode(m) {
+            Ok(Message::BulkDump(d)) => Some(d),
+            _ => None,
+        })
+        .collect();
+    let p = Performance::from_dumps(&dumps).map_err(|e| e.to_string())?;
+    println!("Performance: {}", p.name().unwrap_or_default());
+    for part in p.parts() {
+        println!(
+            "  Part {:2}: {}",
+            part + 1,
+            p.part_name(part).unwrap_or_default()
+        );
+    }
+    println!("{} blocks.", p.blocks.len());
     Ok(())
 }
