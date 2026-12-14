@@ -87,7 +87,9 @@ enum Command {
     /// (WM_DELETE_WINDOW). Only that window: refuses if the title matches
     /// more than one.
     Close,
-    /// Move the --window window to x y on the screen.
+    /// Move the --window window to x y on the screen. Wine doesn't notice a
+    /// move made this way when there's no window manager, and goes on
+    /// reading clicks against where the window was.
     Place { x: i16, y: i16 },
     /// Compare two screenshots of the same size: where they differ.
     Diff {

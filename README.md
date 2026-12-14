@@ -149,7 +149,7 @@ sudo dnf install -y xorg-x11-server-Xephyr
 ```
 
 ```bash
-Xephyr :5 -screen 1600x1200 &
+Xephyr :5 -screen 1920x1200 &
 ```
 
 Start `openmodx relay`, then the editor with `DISPLAY=:5`, and choose
