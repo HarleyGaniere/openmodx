@@ -10,6 +10,7 @@
 //! the mapped ones; where it calls a mapped byte "reserved" the mapping wins,
 //! since the editor was seen to send it.
 
+use crate::control;
 use crate::Address;
 
 /// How a parameter's bytes turn into what an editor shows.
@@ -42,13 +43,17 @@ pub enum Kind {
     Wide { zero: u16 },
     /// `count` bytes of 4 bits each, high first; `zero` as for `Wide`.
     Nibbles { count: u8, zero: u16 },
+    /// One byte naming an entry in a list (see `control`).
+    Names(&'static [&'static str]),
+    /// Two bytes, as for `Wide`, naming an entry in a list.
+    WideNames(&'static [&'static str]),
 }
 
 impl Kind {
     /// How many bytes the parameter takes.
     pub fn size(self) -> u8 {
         match self {
-            Kind::Wide { .. } => 2,
+            Kind::Wide { .. } | Kind::WideNames(_) => 2,
             Kind::Nibbles { count, .. } => count,
             _ => 1,
         }
@@ -86,7 +91,7 @@ impl Param {
                 let bytes = bytes.get(..count as usize)?;
                 Some(bytes.iter().fold(0, |v, b| (v << 4) | (*b as u16 & 0x0F)))
             }
-            Kind::Wide { .. } => match bytes {
+            Kind::Wide { .. } | Kind::WideNames(_) => match bytes {
                 [h, l, ..] => Some(((*h as u16) << 7) | *l as u16),
                 _ => None,
             },
@@ -118,6 +123,9 @@ impl Param {
                 format!("{low} {} {high} {}", on_off(v & 1 != 0), on_off(v & 2 != 0))
             }
             Kind::List => format!("#{v}"),
+            Kind::Names(names) | Kind::WideNames(names) => names
+                .get(v as usize)
+                .map_or_else(|| format!("#{v}"), |n| n.to_string()),
             Kind::Offset { zero } => signed(v as i32 - zero as i32),
             Kind::Wide { zero: 0 } | Kind::Nibbles { zero: 0, .. } => v.to_string(),
             Kind::Wide { zero } | Kind::Nibbles { zero, .. } => signed(v as i32 - zero as i32),
@@ -907,12 +915,17 @@ pub const PERFORMANCE: &[Param] = &[
     // 1..13 from 30 51 00 and 14..16 from 30 52 00, laid out like the Part
     // Control Sets. Source and Destination moved; the rest follows the Part
     // layout.
-    p("Control Set 1 Source", "Control", [0x30, 0x51, 0x00], L),
+    p(
+        "Control Set 1 Source",
+        "Control",
+        [0x30, 0x51, 0x00],
+        Kind::Names(control::SOURCES),
+    ),
     p(
         "Control Set 1 Destination",
         "Control",
         [0x30, 0x51, 0x01],
-        W,
+        Kind::WideNames(control::COMMON_DESTINATIONS),
     ),
     p("Control Set 1 Curve Bank", "Control", [0x30, 0x51, 0x03], L),
     p("Control Set 1 Curve Type", "Control", [0x30, 0x51, 0x04], L),
@@ -930,12 +943,17 @@ pub const PERFORMANCE: &[Param] = &[
     ),
     p("Control Set 1 Polarity", "Control", [0x30, 0x51, 0x07], L),
     p("Control Set 1 Ratio", "Control", [0x30, 0x51, 0x08], S),
-    p("Control Set 2 Source", "Control", [0x30, 0x51, 0x09], L),
+    p(
+        "Control Set 2 Source",
+        "Control",
+        [0x30, 0x51, 0x09],
+        Kind::Names(control::SOURCES),
+    ),
     p(
         "Control Set 2 Destination",
         "Control",
         [0x30, 0x51, 0x0A],
-        W,
+        Kind::WideNames(control::COMMON_DESTINATIONS),
     ),
     p("Control Set 2 Curve Bank", "Control", [0x30, 0x51, 0x0C], L),
     p("Control Set 2 Curve Type", "Control", [0x30, 0x51, 0x0D], L),
@@ -953,12 +971,17 @@ pub const PERFORMANCE: &[Param] = &[
     ),
     p("Control Set 2 Polarity", "Control", [0x30, 0x51, 0x10], L),
     p("Control Set 2 Ratio", "Control", [0x30, 0x51, 0x11], S),
-    p("Control Set 3 Source", "Control", [0x30, 0x51, 0x12], L),
+    p(
+        "Control Set 3 Source",
+        "Control",
+        [0x30, 0x51, 0x12],
+        Kind::Names(control::SOURCES),
+    ),
     p(
         "Control Set 3 Destination",
         "Control",
         [0x30, 0x51, 0x13],
-        W,
+        Kind::WideNames(control::COMMON_DESTINATIONS),
     ),
     p("Control Set 3 Curve Bank", "Control", [0x30, 0x51, 0x15], L),
     p("Control Set 3 Curve Type", "Control", [0x30, 0x51, 0x16], L),
@@ -976,12 +999,17 @@ pub const PERFORMANCE: &[Param] = &[
     ),
     p("Control Set 3 Polarity", "Control", [0x30, 0x51, 0x19], L),
     p("Control Set 3 Ratio", "Control", [0x30, 0x51, 0x1A], S),
-    p("Control Set 4 Source", "Control", [0x30, 0x51, 0x1B], L),
+    p(
+        "Control Set 4 Source",
+        "Control",
+        [0x30, 0x51, 0x1B],
+        Kind::Names(control::SOURCES),
+    ),
     p(
         "Control Set 4 Destination",
         "Control",
         [0x30, 0x51, 0x1C],
-        W,
+        Kind::WideNames(control::COMMON_DESTINATIONS),
     ),
     p("Control Set 4 Curve Bank", "Control", [0x30, 0x51, 0x1E], L),
     p("Control Set 4 Curve Type", "Control", [0x30, 0x51, 0x1F], L),
@@ -999,12 +1027,17 @@ pub const PERFORMANCE: &[Param] = &[
     ),
     p("Control Set 4 Polarity", "Control", [0x30, 0x51, 0x22], L),
     p("Control Set 4 Ratio", "Control", [0x30, 0x51, 0x23], S),
-    p("Control Set 5 Source", "Control", [0x30, 0x51, 0x24], L),
+    p(
+        "Control Set 5 Source",
+        "Control",
+        [0x30, 0x51, 0x24],
+        Kind::Names(control::SOURCES),
+    ),
     p(
         "Control Set 5 Destination",
         "Control",
         [0x30, 0x51, 0x25],
-        W,
+        Kind::WideNames(control::COMMON_DESTINATIONS),
     ),
     p("Control Set 5 Curve Bank", "Control", [0x30, 0x51, 0x27], L),
     p("Control Set 5 Curve Type", "Control", [0x30, 0x51, 0x28], L),
@@ -1022,12 +1055,17 @@ pub const PERFORMANCE: &[Param] = &[
     ),
     p("Control Set 5 Polarity", "Control", [0x30, 0x51, 0x2B], L),
     p("Control Set 5 Ratio", "Control", [0x30, 0x51, 0x2C], S),
-    p("Control Set 6 Source", "Control", [0x30, 0x51, 0x2D], L),
+    p(
+        "Control Set 6 Source",
+        "Control",
+        [0x30, 0x51, 0x2D],
+        Kind::Names(control::SOURCES),
+    ),
     p(
         "Control Set 6 Destination",
         "Control",
         [0x30, 0x51, 0x2E],
-        W,
+        Kind::WideNames(control::COMMON_DESTINATIONS),
     ),
     p("Control Set 6 Curve Bank", "Control", [0x30, 0x51, 0x30], L),
     p("Control Set 6 Curve Type", "Control", [0x30, 0x51, 0x31], L),
@@ -1045,12 +1083,17 @@ pub const PERFORMANCE: &[Param] = &[
     ),
     p("Control Set 6 Polarity", "Control", [0x30, 0x51, 0x34], L),
     p("Control Set 6 Ratio", "Control", [0x30, 0x51, 0x35], S),
-    p("Control Set 7 Source", "Control", [0x30, 0x51, 0x36], L),
+    p(
+        "Control Set 7 Source",
+        "Control",
+        [0x30, 0x51, 0x36],
+        Kind::Names(control::SOURCES),
+    ),
     p(
         "Control Set 7 Destination",
         "Control",
         [0x30, 0x51, 0x37],
-        W,
+        Kind::WideNames(control::COMMON_DESTINATIONS),
     ),
     p("Control Set 7 Curve Bank", "Control", [0x30, 0x51, 0x39], L),
     p("Control Set 7 Curve Type", "Control", [0x30, 0x51, 0x3A], L),
@@ -1068,12 +1111,17 @@ pub const PERFORMANCE: &[Param] = &[
     ),
     p("Control Set 7 Polarity", "Control", [0x30, 0x51, 0x3D], L),
     p("Control Set 7 Ratio", "Control", [0x30, 0x51, 0x3E], S),
-    p("Control Set 8 Source", "Control", [0x30, 0x51, 0x3F], L),
+    p(
+        "Control Set 8 Source",
+        "Control",
+        [0x30, 0x51, 0x3F],
+        Kind::Names(control::SOURCES),
+    ),
     p(
         "Control Set 8 Destination",
         "Control",
         [0x30, 0x51, 0x40],
-        W,
+        Kind::WideNames(control::COMMON_DESTINATIONS),
     ),
     p("Control Set 8 Curve Bank", "Control", [0x30, 0x51, 0x42], L),
     p("Control Set 8 Curve Type", "Control", [0x30, 0x51, 0x43], L),
@@ -1091,12 +1139,17 @@ pub const PERFORMANCE: &[Param] = &[
     ),
     p("Control Set 8 Polarity", "Control", [0x30, 0x51, 0x46], L),
     p("Control Set 8 Ratio", "Control", [0x30, 0x51, 0x47], S),
-    p("Control Set 9 Source", "Control", [0x30, 0x51, 0x48], L),
+    p(
+        "Control Set 9 Source",
+        "Control",
+        [0x30, 0x51, 0x48],
+        Kind::Names(control::SOURCES),
+    ),
     p(
         "Control Set 9 Destination",
         "Control",
         [0x30, 0x51, 0x49],
-        W,
+        Kind::WideNames(control::COMMON_DESTINATIONS),
     ),
     p("Control Set 9 Curve Bank", "Control", [0x30, 0x51, 0x4B], L),
     p("Control Set 9 Curve Type", "Control", [0x30, 0x51, 0x4C], L),
@@ -1114,12 +1167,17 @@ pub const PERFORMANCE: &[Param] = &[
     ),
     p("Control Set 9 Polarity", "Control", [0x30, 0x51, 0x4F], L),
     p("Control Set 9 Ratio", "Control", [0x30, 0x51, 0x50], S),
-    p("Control Set 10 Source", "Control", [0x30, 0x51, 0x51], L),
+    p(
+        "Control Set 10 Source",
+        "Control",
+        [0x30, 0x51, 0x51],
+        Kind::Names(control::SOURCES),
+    ),
     p(
         "Control Set 10 Destination",
         "Control",
         [0x30, 0x51, 0x52],
-        W,
+        Kind::WideNames(control::COMMON_DESTINATIONS),
     ),
     p(
         "Control Set 10 Curve Bank",
@@ -1147,12 +1205,17 @@ pub const PERFORMANCE: &[Param] = &[
     ),
     p("Control Set 10 Polarity", "Control", [0x30, 0x51, 0x58], L),
     p("Control Set 10 Ratio", "Control", [0x30, 0x51, 0x59], S),
-    p("Control Set 11 Source", "Control", [0x30, 0x51, 0x5A], L),
+    p(
+        "Control Set 11 Source",
+        "Control",
+        [0x30, 0x51, 0x5A],
+        Kind::Names(control::SOURCES),
+    ),
     p(
         "Control Set 11 Destination",
         "Control",
         [0x30, 0x51, 0x5B],
-        W,
+        Kind::WideNames(control::COMMON_DESTINATIONS),
     ),
     p(
         "Control Set 11 Curve Bank",
@@ -1180,12 +1243,17 @@ pub const PERFORMANCE: &[Param] = &[
     ),
     p("Control Set 11 Polarity", "Control", [0x30, 0x51, 0x61], L),
     p("Control Set 11 Ratio", "Control", [0x30, 0x51, 0x62], S),
-    p("Control Set 12 Source", "Control", [0x30, 0x51, 0x63], L),
+    p(
+        "Control Set 12 Source",
+        "Control",
+        [0x30, 0x51, 0x63],
+        Kind::Names(control::SOURCES),
+    ),
     p(
         "Control Set 12 Destination",
         "Control",
         [0x30, 0x51, 0x64],
-        W,
+        Kind::WideNames(control::COMMON_DESTINATIONS),
     ),
     p(
         "Control Set 12 Curve Bank",
@@ -1213,12 +1281,17 @@ pub const PERFORMANCE: &[Param] = &[
     ),
     p("Control Set 12 Polarity", "Control", [0x30, 0x51, 0x6A], L),
     p("Control Set 12 Ratio", "Control", [0x30, 0x51, 0x6B], S),
-    p("Control Set 13 Source", "Control", [0x30, 0x51, 0x6C], L),
+    p(
+        "Control Set 13 Source",
+        "Control",
+        [0x30, 0x51, 0x6C],
+        Kind::Names(control::SOURCES),
+    ),
     p(
         "Control Set 13 Destination",
         "Control",
         [0x30, 0x51, 0x6D],
-        W,
+        Kind::WideNames(control::COMMON_DESTINATIONS),
     ),
     p(
         "Control Set 13 Curve Bank",
@@ -1246,12 +1319,17 @@ pub const PERFORMANCE: &[Param] = &[
     ),
     p("Control Set 13 Polarity", "Control", [0x30, 0x51, 0x73], L),
     p("Control Set 13 Ratio", "Control", [0x30, 0x51, 0x74], S),
-    p("Control Set 14 Source", "Control", [0x30, 0x52, 0x00], L),
+    p(
+        "Control Set 14 Source",
+        "Control",
+        [0x30, 0x52, 0x00],
+        Kind::Names(control::SOURCES),
+    ),
     p(
         "Control Set 14 Destination",
         "Control",
         [0x30, 0x52, 0x01],
-        W,
+        Kind::WideNames(control::COMMON_DESTINATIONS),
     ),
     p(
         "Control Set 14 Curve Bank",
@@ -1279,12 +1357,17 @@ pub const PERFORMANCE: &[Param] = &[
     ),
     p("Control Set 14 Polarity", "Control", [0x30, 0x52, 0x07], L),
     p("Control Set 14 Ratio", "Control", [0x30, 0x52, 0x08], S),
-    p("Control Set 15 Source", "Control", [0x30, 0x52, 0x09], L),
+    p(
+        "Control Set 15 Source",
+        "Control",
+        [0x30, 0x52, 0x09],
+        Kind::Names(control::SOURCES),
+    ),
     p(
         "Control Set 15 Destination",
         "Control",
         [0x30, 0x52, 0x0A],
-        W,
+        Kind::WideNames(control::COMMON_DESTINATIONS),
     ),
     p(
         "Control Set 15 Curve Bank",
@@ -1312,12 +1395,17 @@ pub const PERFORMANCE: &[Param] = &[
     ),
     p("Control Set 15 Polarity", "Control", [0x30, 0x52, 0x10], L),
     p("Control Set 15 Ratio", "Control", [0x30, 0x52, 0x11], S),
-    p("Control Set 16 Source", "Control", [0x30, 0x52, 0x12], L),
+    p(
+        "Control Set 16 Source",
+        "Control",
+        [0x30, 0x52, 0x12],
+        Kind::Names(control::SOURCES),
+    ),
     p(
         "Control Set 16 Destination",
         "Control",
         [0x30, 0x52, 0x13],
-        W,
+        Kind::WideNames(control::COMMON_DESTINATIONS),
     ),
     p(
         "Control Set 16 Curve Bank",
@@ -2033,7 +2121,7 @@ pub const PART: &[Param] = &[
         "Part LFO Box 1 Destination",
         "Part LFO",
         [0x31, 0x40, 0x0B],
-        L,
+        Kind::Names(control::LFO_DESTINATIONS),
     ),
     p(
         "Part LFO Box 1 Depth",
@@ -2045,7 +2133,7 @@ pub const PART: &[Param] = &[
         "Part LFO Box 2 Destination",
         "Part LFO",
         [0x31, 0x40, 0x0E],
-        L,
+        Kind::Names(control::LFO_DESTINATIONS),
     ),
     p(
         "Part LFO Box 2 Depth",
@@ -2057,7 +2145,7 @@ pub const PART: &[Param] = &[
         "Part LFO Box 3 Destination",
         "Part LFO",
         [0x31, 0x40, 0x11],
-        L,
+        Kind::Names(control::LFO_DESTINATIONS),
     ),
     p(
         "Part LFO Box 3 Depth",
@@ -2071,13 +2159,13 @@ pub const PART: &[Param] = &[
         "Part Control Set 1 Source",
         "Part Control",
         [0x38, 0x00, 0x00],
-        L,
+        Kind::Names(control::SOURCES),
     ),
     p(
         "Part Control Set 1 Destination",
         "Part Control",
         [0x38, 0x00, 0x01],
-        W,
+        Kind::WideNames(control::PART_DESTINATIONS),
     ),
     p(
         "Part Control Set 1 Curve Bank",
@@ -2119,13 +2207,13 @@ pub const PART: &[Param] = &[
         "Part Control Set 2 Source",
         "Part Control",
         [0x38, 0x00, 0x09],
-        L,
+        Kind::Names(control::SOURCES),
     ),
     p(
         "Part Control Set 2 Destination",
         "Part Control",
         [0x38, 0x00, 0x0A],
-        W,
+        Kind::WideNames(control::PART_DESTINATIONS),
     ),
     p(
         "Part Control Set 2 Curve Bank",
@@ -2167,13 +2255,13 @@ pub const PART: &[Param] = &[
         "Part Control Set 3 Source",
         "Part Control",
         [0x38, 0x00, 0x12],
-        L,
+        Kind::Names(control::SOURCES),
     ),
     p(
         "Part Control Set 3 Destination",
         "Part Control",
         [0x38, 0x00, 0x13],
-        W,
+        Kind::WideNames(control::PART_DESTINATIONS),
     ),
     p(
         "Part Control Set 3 Curve Bank",
@@ -2215,13 +2303,13 @@ pub const PART: &[Param] = &[
         "Part Control Set 4 Source",
         "Part Control",
         [0x38, 0x00, 0x1B],
-        L,
+        Kind::Names(control::SOURCES),
     ),
     p(
         "Part Control Set 4 Destination",
         "Part Control",
         [0x38, 0x00, 0x1C],
-        W,
+        Kind::WideNames(control::PART_DESTINATIONS),
     ),
     p(
         "Part Control Set 4 Curve Bank",
@@ -2263,13 +2351,13 @@ pub const PART: &[Param] = &[
         "Part Control Set 5 Source",
         "Part Control",
         [0x38, 0x00, 0x24],
-        L,
+        Kind::Names(control::SOURCES),
     ),
     p(
         "Part Control Set 5 Destination",
         "Part Control",
         [0x38, 0x00, 0x25],
-        W,
+        Kind::WideNames(control::PART_DESTINATIONS),
     ),
     p(
         "Part Control Set 5 Curve Bank",
@@ -2311,13 +2399,13 @@ pub const PART: &[Param] = &[
         "Part Control Set 6 Source",
         "Part Control",
         [0x38, 0x00, 0x2D],
-        L,
+        Kind::Names(control::SOURCES),
     ),
     p(
         "Part Control Set 6 Destination",
         "Part Control",
         [0x38, 0x00, 0x2E],
-        W,
+        Kind::WideNames(control::PART_DESTINATIONS),
     ),
     p(
         "Part Control Set 6 Curve Bank",
@@ -2359,13 +2447,13 @@ pub const PART: &[Param] = &[
         "Part Control Set 7 Source",
         "Part Control",
         [0x38, 0x00, 0x36],
-        L,
+        Kind::Names(control::SOURCES),
     ),
     p(
         "Part Control Set 7 Destination",
         "Part Control",
         [0x38, 0x00, 0x37],
-        W,
+        Kind::WideNames(control::PART_DESTINATIONS),
     ),
     p(
         "Part Control Set 7 Curve Bank",
@@ -2407,13 +2495,13 @@ pub const PART: &[Param] = &[
         "Part Control Set 8 Source",
         "Part Control",
         [0x38, 0x00, 0x3F],
-        L,
+        Kind::Names(control::SOURCES),
     ),
     p(
         "Part Control Set 8 Destination",
         "Part Control",
         [0x38, 0x00, 0x40],
-        W,
+        Kind::WideNames(control::PART_DESTINATIONS),
     ),
     p(
         "Part Control Set 8 Curve Bank",
@@ -2455,13 +2543,13 @@ pub const PART: &[Param] = &[
         "Part Control Set 9 Source",
         "Part Control",
         [0x38, 0x00, 0x48],
-        L,
+        Kind::Names(control::SOURCES),
     ),
     p(
         "Part Control Set 9 Destination",
         "Part Control",
         [0x38, 0x00, 0x49],
-        W,
+        Kind::WideNames(control::PART_DESTINATIONS),
     ),
     p(
         "Part Control Set 9 Curve Bank",
@@ -2503,13 +2591,13 @@ pub const PART: &[Param] = &[
         "Part Control Set 10 Source",
         "Part Control",
         [0x38, 0x00, 0x51],
-        L,
+        Kind::Names(control::SOURCES),
     ),
     p(
         "Part Control Set 10 Destination",
         "Part Control",
         [0x38, 0x00, 0x52],
-        W,
+        Kind::WideNames(control::PART_DESTINATIONS),
     ),
     p(
         "Part Control Set 10 Curve Bank",
@@ -2551,13 +2639,13 @@ pub const PART: &[Param] = &[
         "Part Control Set 11 Source",
         "Part Control",
         [0x38, 0x00, 0x5A],
-        L,
+        Kind::Names(control::SOURCES),
     ),
     p(
         "Part Control Set 11 Destination",
         "Part Control",
         [0x38, 0x00, 0x5B],
-        W,
+        Kind::WideNames(control::PART_DESTINATIONS),
     ),
     p(
         "Part Control Set 11 Curve Bank",
@@ -2599,13 +2687,13 @@ pub const PART: &[Param] = &[
         "Part Control Set 12 Source",
         "Part Control",
         [0x38, 0x00, 0x63],
-        L,
+        Kind::Names(control::SOURCES),
     ),
     p(
         "Part Control Set 12 Destination",
         "Part Control",
         [0x38, 0x00, 0x64],
-        W,
+        Kind::WideNames(control::PART_DESTINATIONS),
     ),
     p(
         "Part Control Set 12 Curve Bank",
@@ -2647,13 +2735,13 @@ pub const PART: &[Param] = &[
         "Part Control Set 13 Source",
         "Part Control",
         [0x38, 0x00, 0x6C],
-        L,
+        Kind::Names(control::SOURCES),
     ),
     p(
         "Part Control Set 13 Destination",
         "Part Control",
         [0x38, 0x00, 0x6D],
-        W,
+        Kind::WideNames(control::PART_DESTINATIONS),
     ),
     p(
         "Part Control Set 13 Curve Bank",
@@ -2695,13 +2783,13 @@ pub const PART: &[Param] = &[
         "Part Control Set 14 Source",
         "Part Control",
         [0x38, 0x10, 0x00],
-        L,
+        Kind::Names(control::SOURCES),
     ),
     p(
         "Part Control Set 14 Destination",
         "Part Control",
         [0x38, 0x10, 0x01],
-        W,
+        Kind::WideNames(control::PART_DESTINATIONS),
     ),
     p(
         "Part Control Set 14 Curve Bank",
@@ -2743,13 +2831,13 @@ pub const PART: &[Param] = &[
         "Part Control Set 15 Source",
         "Part Control",
         [0x38, 0x10, 0x09],
-        L,
+        Kind::Names(control::SOURCES),
     ),
     p(
         "Part Control Set 15 Destination",
         "Part Control",
         [0x38, 0x10, 0x0A],
-        W,
+        Kind::WideNames(control::PART_DESTINATIONS),
     ),
     p(
         "Part Control Set 15 Curve Bank",
@@ -2791,13 +2879,13 @@ pub const PART: &[Param] = &[
         "Part Control Set 16 Source",
         "Part Control",
         [0x38, 0x10, 0x12],
-        L,
+        Kind::Names(control::SOURCES),
     ),
     p(
         "Part Control Set 16 Destination",
         "Part Control",
         [0x38, 0x10, 0x13],
-        W,
+        Kind::WideNames(control::PART_DESTINATIONS),
     ),
     p(
         "Part Control Set 16 Curve Bank",

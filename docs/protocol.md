@@ -330,6 +330,17 @@ dump.
 | `07` | Polarity | 0 uni, 1 bi |
 | `08` | Ratio | 64 = 0 |
 
+Source and Destination name entries in the Data List's Control List
+(`crates/modx-sysex/src/control.rs`). Sources are 0..41 and the same for
+both. A Part's Destinations are 0..116, with flags for which Part types (AWM2,
+Drum, FM-X) each works on. The Performance's sets work on the Audio Part and
+number their Destinations differently, 0..251: 1..48 the A/D Input Insertion
+Effects (inferred: the Data List calls them Insertion Effect A and B), 49..120
+the Reverb, Variation and Master Effect, 121..123 the A/D Part's Volume and
+sends, and 124..251 the eight Assignable Knobs of each Part. A Part LFO Box
+Destination (`31 4P 0B`, `0E`, `11`) is one byte naming an entry of a third
+list, 0..69, where 24..31 and 56..63 are reserved.
+
 ### Part
 
 | Page | Parameter | Address | Values |
