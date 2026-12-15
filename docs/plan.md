@@ -73,7 +73,10 @@ finds the MODX and shows the Performance being played.
    Sets.
 6. **Lane editor.** Lanes like openaxe-plugin's: audio takes on a
    timeline, laid out against the DAW's tempo, dragged onto the DAW's
-   tracks.
+   tracks. *Started:* the Lanes page shows each take in
+   `~/OpenMODX/Renders` as a waveform on a shared timeline, and opens the
+   folder to drag takes from. Dragging straight from the plugin, the
+   DAW's tempo and editing are still to do.
 7. **MIDI editor.** Open a MIDI file (or record one), edit notes, and
    assign its tracks to the Performance's Parts. *Started:* the MIDI page opens a
    file from `~/OpenMODX/MIDI` as a piano roll with its tracks, shows
@@ -83,7 +86,12 @@ finds the MODX and shows the Performance being played.
    still to do.
 8. **Render.** Play the MIDI into the MODX in time and record the MODX's
    USB audio back onto lanes, one take per run, through JACK/PipeWire as
-   openaxe-plugin renders through the Axe-Fx.
+   openaxe-plugin renders through the Axe-Fx. *Built:* "Render to a take"
+   on the MIDI page plays the file into the MODX from the start and
+   records the MODX's first two USB outputs, plus a two second tail, to a
+   32-bit float WAV in `~/OpenMODX/Renders`. Checked against a JACK server
+   with a stand-in MODX that sounds while a note is held; not yet with
+   the MODX.
 9. **Monitor.** Route the MODX's USB audio straight to the speakers
    through JACK/PipeWire, so it's heard directly rather than through the
    DAW, with a switch and a level. *Built:* the Monitor page opens a JACK
@@ -91,7 +99,7 @@ finds the MODX and shows the Performance being played.
    outputs to the first two system outputs, or to the pair picked, with a
    level, a mute and meters; it is kept with the project. Checked against
    a JACK server with a stand-in MODX (`cargo test -p openmodx-plugin --
-   --ignored` with `jackd -d dummy` running); not yet with the MODX.
+   --ignored --test-threads=1` with `jackd -d dummy` running); not yet with the MODX.
 10. **Settings.** The MIDI port and device number, and where the
     libraries are kept.
 

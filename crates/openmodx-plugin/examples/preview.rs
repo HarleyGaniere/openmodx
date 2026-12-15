@@ -71,6 +71,7 @@ fn demo() -> State {
         system: Arc::new(demo_system()),
         edit: Some(Arc::new(demo_edit())),
         playing: flag("--song").then_some(5.3),
+        takes: Arc::new(demo_takes()),
         ..State::default()
     }
 }
@@ -188,6 +189,36 @@ fn demo_song() -> openmodx_plugin::song::Song {
         beats: 4,
         length: 16.0,
     }
+}
+
+/// Made-up takes: decaying hits, and a pad.
+fn demo_takes() -> Vec<openmodx_plugin::render::Take> {
+    use openmodx_plugin::render::Take;
+    let take = |name: &str, seconds: f64, f: &dyn Fn(f64) -> f32| Take {
+        path: PathBuf::from(format!("/home/me/OpenMODX/Renders/{name}.wav")),
+        seconds,
+        peaks: (0..2000).map(|i| f(i as f64 / 2000.0 * seconds)).collect(),
+    };
+    vec![
+        take("Groove 92 bpm", 18.0, &|t| {
+            if t > 16.0 {
+                0.0
+            } else {
+                (0.9 * (-(t % 0.5) * 6.0).exp()) as f32
+            }
+        }),
+        take("Ballad sketch", 26.0, &|t| {
+            (0.35 + 0.25 * (t * 0.7).sin()).max(0.0) as f32
+                * if t > 24.0 {
+                    ((26.0 - t) / 2.0) as f32
+                } else {
+                    1.0
+                }
+        }),
+        take("Song intro", 9.5, &|t| {
+            (0.6 * (-(t % 2.0) * 1.5).exp()) as f32
+        }),
+    ]
 }
 
 /// The Data List's defaults.

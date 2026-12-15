@@ -12,6 +12,7 @@ use nih_plug_egui::{create_egui_editor, EguiState};
 
 mod desktop;
 pub mod editor;
+pub mod lanes_page;
 pub mod librarian;
 pub mod library;
 pub mod midi_page;
@@ -19,6 +20,7 @@ pub mod modx;
 pub mod monitor;
 pub mod monitor_page;
 pub mod performance_page;
+pub mod render;
 pub mod song;
 pub mod system_page;
 pub mod theme;

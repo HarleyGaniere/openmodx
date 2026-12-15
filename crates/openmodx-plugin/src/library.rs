@@ -240,10 +240,19 @@ impl Folders {
     pub fn backups(&self) -> PathBuf {
         self.root.join("Backups")
     }
+    /// Audio takes rendered from MIDI files through the MODX.
+    pub fn renders(&self) -> PathBuf {
+        self.root.join("Renders")
+    }
 
     /// Makes the folders if they aren't there yet.
     pub fn make(&self) -> std::io::Result<()> {
-        for d in [self.performances(), self.midi(), self.backups()] {
+        for d in [
+            self.performances(),
+            self.midi(),
+            self.backups(),
+            self.renders(),
+        ] {
             std::fs::create_dir_all(d)?;
         }
         Ok(())
@@ -351,6 +360,15 @@ pub fn performance_files(dir: &Path) -> Vec<PerformanceFile> {
                 modified: meta.modified().ok(),
             })
         })
+        .collect()
+}
+
+/// The takes in the Renders folder, newest last.
+pub fn takes(dir: &Path) -> Vec<crate::render::Take> {
+    let mut v: Vec<_> = files_in(dir, "wav");
+    v.sort_by_key(|(_, m)| m.modified().ok());
+    v.into_iter()
+        .filter_map(|(p, _)| crate::render::read_take(&p).ok())
         .collect()
 }
 

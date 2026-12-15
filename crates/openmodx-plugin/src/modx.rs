@@ -68,6 +68,10 @@ pub struct State {
     pub system: Arc<BTreeMap<Address, u16>>,
     /// Where a MIDI file being played into the MODX has got to, in seconds.
     pub playing: Option<f64>,
+    /// How a render is going.
+    pub render: crate::render::Progress,
+    /// The rendered takes in the Renders folder.
+    pub takes: Arc<Vec<crate::render::Take>>,
 }
 
 /// The parts of a Performance the editor shows.
@@ -131,7 +135,10 @@ pub enum Command {
     Refresh,
     /// Read the names in a bank; with `again`, the ones already read too.
     /// [`Command::Stop`] stops it between slots.
-    ReadBank { bank: Bank, again: bool },
+    ReadBank {
+        bank: Bank,
+        again: bool,
+    },
     /// Choose a Performance on the MODX, as its Bank Select and Program
     /// Change would.
     Choose(Slot),
@@ -161,8 +168,14 @@ pub enum Command {
     },
     /// Stop playing it, and silence every channel.
     StopSong,
+    /// Play a MIDI file into the MODX and record what it plays to a take.
+    Render(Arc<crate::song::Song>),
+    CancelRender,
     /// Change a System or Sequencer setting.
-    SetSystem { address: Address, value: u16 },
+    SetSystem {
+        address: Address,
+        value: u16,
+    },
     /// Change a parameter of the Performance being played, for Part
     /// `part` (0..15; ignored for Performance parameters). Nothing is
     /// stored.
@@ -173,12 +186,15 @@ pub enum Command {
     },
     /// Copy files the desktop's file chooser picks into the Performances
     /// or (with `midi`) the MIDI folder.
-    Import { midi: bool },
+    Import {
+        midi: bool,
+    },
 }
 
 pub struct Modx {
     state: Arc<Mutex<State>>,
     player: crate::song::Player,
+    renderer: crate::render::Renderer,
     stop: Arc<AtomicBool>,
     tx: Mutex<Option<Sender<Command>>>,
     thread: Mutex<Option<JoinHandle<()>>>,
@@ -189,6 +205,7 @@ impl Default for Modx {
         Modx {
             state: Arc::new(Mutex::new(State::default())),
             player: crate::song::Player::new(),
+            renderer: crate::render::Renderer::new(),
             stop: Arc::new(AtomicBool::new(false)),
             tx: Mutex::new(None),
             thread: Mutex::new(None),
@@ -219,6 +236,7 @@ impl Modx {
     pub fn state(&self) -> State {
         let mut s = self.state.lock().unwrap().clone();
         s.playing = self.player.position();
+        s.render = self.renderer.progress();
         s
     }
 
@@ -244,6 +262,28 @@ impl Modx {
             }
             Command::StopSong => {
                 self.player.stop();
+                return;
+            }
+            Command::Render(song) => {
+                let (port, dir) = {
+                    let s = self.state.lock().unwrap();
+                    (s.port.clone(), s.folders.renders())
+                };
+                let result = port
+                    .ok_or_else(|| "The MODX isn't connected.".to_string())
+                    .and_then(|p| output(&p));
+                match result {
+                    Ok(out) => {
+                        let state = self.state.clone();
+                        self.renderer
+                            .start(song, None, out, dir, Box::new(move || rescan(&state)));
+                    }
+                    Err(e) => self.state.lock().unwrap().done = Some(e),
+                }
+                return;
+            }
+            Command::CancelRender => {
+                self.renderer.cancel();
                 return;
             }
             _ => {}
@@ -518,7 +558,11 @@ impl Worker {
         match cmd {
             Command::Refresh => self.refresh(),
             Command::Rescan => rescan(&self.state),
-            Command::Stop | Command::PlaySong { .. } | Command::StopSong => {}
+            Command::Stop
+            | Command::PlaySong { .. }
+            | Command::StopSong
+            | Command::Render(_)
+            | Command::CancelRender => {}
             Command::Import { midi } => {
                 let state = self.state.clone();
                 // The file chooser waits for the user: not on this thread.
@@ -994,9 +1038,11 @@ fn rescan(state: &Arc<Mutex<State>>) {
     let folders = state.lock().unwrap().folders.clone();
     let files = library::performance_files(&folders.performances());
     let midi = library::midi_files(&folders.midi());
+    let takes = library::takes(&folders.renders());
     let mut s = state.lock().unwrap();
     s.files = Arc::new(files);
     s.midi = Arc::new(midi);
+    s.takes = Arc::new(takes);
 }
 
 fn import(state: &Arc<Mutex<State>>, midi: bool) {

@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use nih_plug_egui::egui::{self, Color32, RichText, Ui};
 
+use crate::lanes_page::LanesPage;
 use crate::librarian::Librarian;
 use crate::midi_page::MidiPage;
 use crate::modx::{Command, State};
@@ -46,25 +47,6 @@ impl Page {
             Page::Monitor => "Monitor",
         }
     }
-
-    /// What a page that isn't built yet will hold.
-    fn coming(self) -> &'static str {
-        match self {
-            Page::Performance => "",
-            Page::Librarian => {
-                "Performances in the Preset, User and Library banks, and Performance and MIDI \
-                 files on disk: browse, search, choose, load, save and store."
-            }
-            Page::System => "Every system setting of the MODX, read from it and changed in place.",
-            Page::Lanes => "Audio takes on lanes against the DAW's tempo, to drag onto its tracks.",
-            Page::Midi => {
-                "Open, record and edit MIDI files, and render them through the MODX onto the lanes."
-            }
-            Page::Monitor => {
-                "Hear the MODX directly through JACK or PipeWire, instead of through the DAW."
-            }
-        }
-    }
 }
 
 pub struct Editor {
@@ -76,6 +58,7 @@ pub struct Editor {
     performance: PerformancePage,
     monitor: MonitorPage,
     midi: MidiPage,
+    lanes: LanesPage,
 }
 
 impl Editor {
@@ -87,6 +70,7 @@ impl Editor {
         Editor {
             monitor: MonitorPage::new(monitor_settings, monitor),
             midi: MidiPage::default(),
+            lanes: LanesPage::default(),
             theme,
             page: Page::Performance,
             librarian: Librarian::default(),
@@ -148,7 +132,7 @@ impl Editor {
                 Page::System => self.system.ui(ui, state, send, &pal),
                 Page::Monitor => self.monitor.ui(ui, &pal),
                 Page::Midi => self.midi.ui(ui, state, send, &pal),
-                page => coming(ui, page, &pal),
+                Page::Lanes => self.lanes.ui(ui, state, send, &pal),
             });
     }
 
@@ -240,13 +224,4 @@ fn status(ui: &mut Ui, state: &State, pal: &Palette) {
 fn dot(ui: &mut Ui, color: Color32) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
     ui.painter().circle_filled(rect.center(), 5.0, color);
-}
-
-/// A page that isn't built yet, saying what it will hold.
-fn coming(ui: &mut Ui, page: Page, pal: &Palette) {
-    ui.label(RichText::new(page.name()).size(22.0).color(pal.text));
-    ui.add_space(6.0);
-    ui.label(RichText::new(page.coming()).color(pal.dim));
-    ui.add_space(4.0);
-    ui.label(RichText::new("Not built yet.").italics().color(pal.dim));
 }

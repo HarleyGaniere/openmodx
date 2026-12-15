@@ -155,7 +155,25 @@ impl MidiPage {
                 .color(pal.dim),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if playing.is_some() {
+                let rendering = state.render.done;
+                if let Some(f) = rendering {
+                    if ui.button("Cancel").clicked() {
+                        send(Command::CancelRender);
+                    }
+                    ui.add(egui::ProgressBar::new(f).desired_width(120.0).text("Rendering"));
+                } else if playing.is_none()
+                    && ui
+                        .add_enabled(state.port.is_some(), egui::Button::new("Render to a take"))
+                        .on_hover_text(
+                            "Plays it into the MODX from the start and records the MODX's USB audio \
+                             to a take on the Lanes page",
+                        )
+                        .clicked()
+                {
+                    send(Command::Render(song.clone()));
+                }
+                if rendering.is_some() {
+                } else if playing.is_some() {
                     if ui.button("Stop").clicked() {
                         send(Command::StopSong);
                     }
