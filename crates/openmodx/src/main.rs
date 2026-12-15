@@ -89,6 +89,22 @@ enum Command {
         #[arg(long)]
         all: bool,
     },
+    /// Send a Performance saved with `performance --save` back into the
+    /// MODX's edit buffer. Without --yes it only checks the file and says
+    /// what it would send. With --yes it saves the current edit buffer to
+    /// FILE.before.syx first, sends the file, then reads the edit buffer back
+    /// and compares it.
+    Write {
+        file: String,
+        /// Really send it: this replaces the Performance being edited.
+        #[arg(long)]
+        yes: bool,
+        /// Milliseconds between dumps.
+        #[arg(long, default_value = "20")]
+        gap_ms: u64,
+        #[arg(long, default_value = "5000")]
+        wait_ms: u64,
+    },
     /// Decode a .syx file, or with --hex a relay log or hex text.
     Decode {
         file: String,
@@ -129,6 +145,12 @@ fn run(cli: Cli) -> ports::Result<()> {
             None,
         ),
         Command::Monitor { all } => monitor(&cli.port, all),
+        Command::Write {
+            file,
+            yes,
+            gap_ms,
+            wait_ms,
+        } => write(&cli.port, cli.device, &file, yes, gap_ms, wait_ms),
         Command::Request {
             address,
             bulk,
@@ -274,6 +296,96 @@ fn decode(path: &str, text: bool) -> ports::Result<()> {
         print_message(m);
     }
     eprintln!("{} messages.", messages.len());
+    Ok(())
+}
+
+fn dumps_of(messages: &[Vec<u8>]) -> Vec<modx_sysex::BulkDump> {
+    messages
+        .iter()
+        .filter_map(|m| match Message::decode(m) {
+            Ok(Message::BulkDump(d)) => Some(d),
+            _ => None,
+        })
+        .collect()
+}
+
+fn write(
+    port: &str,
+    device: u8,
+    path: &str,
+    yes: bool,
+    gap_ms: u64,
+    wait_ms: u64,
+) -> ports::Result<()> {
+    let raw = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+    let dumps = dumps_of(&SysexAssembler::new().push(&raw));
+    let (Some(first), Some(last)) = (dumps.first(), dumps.last()) else {
+        return Err(format!("{path} holds no bulk dumps"));
+    };
+    if first.address != performance::EDIT_BUFFER || last.address != performance::EDIT_BUFFER_END {
+        return Err(format!(
+            "{path} is not a whole edit buffer: it must run from {} to {}",
+            performance::EDIT_BUFFER,
+            performance::EDIT_BUFFER_END
+        ));
+    }
+    let sent = Performance::from_dumps(&dumps).map_err(|e| e.to_string())?;
+    println!(
+        "{path}: \"{}\", {} dumps, {} Parts.",
+        sent.name().unwrap_or_default(),
+        dumps.len(),
+        sent.parts().len()
+    );
+    if !yes {
+        println!("Nothing sent. Add --yes to replace the MODX's edit buffer with it.");
+        return Ok(());
+    }
+
+    let backup = format!("{path}.before.syx");
+    let before = read_edit_buffer(port, device, wait_ms)?;
+    std::fs::write(&backup, before.concat()).map_err(|e| format!("{backup}: {e}"))?;
+    eprintln!("Saved the current edit buffer to {backup}.");
+
+    let mut out = ports::connect_out("openmodx", port)?;
+    for d in &dumps {
+        let m = Message::BulkDump(modx_sysex::BulkDump::new(device, d.address, d.data.clone()));
+        out.send(&m.encode()).map_err(|e| e.to_string())?;
+        std::thread::sleep(Duration::from_millis(gap_ms));
+    }
+    drop(out);
+    eprintln!("Sent {} dumps; reading the edit buffer back.", dumps.len());
+    std::thread::sleep(Duration::from_millis(200));
+
+    let back = Performance::from_dumps(&dumps_of(&read_edit_buffer(port, device, wait_ms)?))
+        .map_err(|e| e.to_string())?;
+    let mut differ = 0;
+    for (a, data) in &sent.blocks {
+        match back.blocks.get(a) {
+            Some(b) if b == data => {}
+            Some(b) => {
+                differ += 1;
+                let at: Vec<_> = data
+                    .iter()
+                    .zip(b)
+                    .enumerate()
+                    .filter(|(_, (x, y))| x != y)
+                    .map(|(i, (x, y))| format!("{i:02X}: {x:02X}->{y:02X}"))
+                    .take(8)
+                    .collect();
+                println!("  {a} differs: {}", at.join(", "));
+            }
+            None => {
+                differ += 1;
+                println!("  {a} did not come back");
+            }
+        }
+    }
+    println!(
+        "Read back \"{}\": {} of {} blocks the same.",
+        back.name().unwrap_or_default(),
+        sent.blocks.len() - differ,
+        sent.blocks.len()
+    );
     Ok(())
 }
 
