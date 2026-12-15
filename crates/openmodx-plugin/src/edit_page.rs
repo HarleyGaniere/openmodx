@@ -50,10 +50,14 @@ pub struct Opened {
     note: Option<String>,
 }
 
-/// A waveform as it was before its sound was changed.
+/// A zone as it was before its sound was changed.
 struct Undo {
     name: &'static str,
     wave: usize,
+    /// The zone's keybanks, by number in the waveform: one, or two for
+    /// stereo.
+    zone: Vec<usize>,
+    /// Their settings and sounds as they were.
     keybanks: Vec<Keybank>,
     sounds: Vec<Vec<i16>>,
 }
@@ -1101,6 +1105,8 @@ impl EditPage {
                         .map(|n| sounds[n].clone())
                         .collect();
                     op.file.set_waveform(i, &keybanks, &sounds);
+                    // The zones after it are numbered anew.
+                    op.undo.retain(|u| u.wave != i);
                     Ok(())
                 });
                 self.zone = zone_n.saturating_sub(1);
@@ -1401,15 +1407,43 @@ impl EditPage {
                     .speed(1.0)
                     .suffix(" ms"),
             );
-            if let Some(name) = op.undo.last().filter(|u| u.wave == i).map(|u| u.name) {
+            // Only this zone's own changes, the latest first.
+            let mine = |u: &Undo| u.wave == i && u.zone == zone.keybanks;
+            if let Some(name) = op.undo.iter().rev().find(|u| mine(u)).map(|u| u.name) {
                 ui.separator();
                 if ui
                     .add_enabled(free, egui::Button::new(format!("Undo {name}")))
+                    .on_hover_text("Puts this zone's sound back as it was")
                     .clicked()
                 {
-                    self.queue(|op| {
-                        let u = op.undo.pop().ok_or("Nothing to undo.")?;
-                        if !op.file.set_waveform(u.wave, &u.keybanks, &u.sounds) {
+                    let picked = zone.keybanks.clone();
+                    self.queue(move |op| {
+                        let at = op
+                            .undo
+                            .iter()
+                            .rposition(|u| u.wave == i && u.zone == picked)
+                            .ok_or("Nothing to undo.")?;
+                        let u = op.undo.remove(at);
+                        let mut keybanks = op
+                            .waves
+                            .get(i)
+                            .ok_or("That waveform is gone.")?
+                            .keybanks
+                            .clone();
+                        let mut sounds = op
+                            .samples(i)
+                            .ok_or("This waveform's sound can't be read.")?;
+                        for ((&n, old), sound) in u.zone.iter().zip(&u.keybanks).zip(u.sounds) {
+                            let k = keybanks.get_mut(n).ok_or("That zone is gone.")?;
+                            // The sound's length and points go back with it;
+                            // the zone's other settings stay as they are now.
+                            k.set_length(old.length());
+                            k.set_start(old.start());
+                            k.set_loop_start(old.loop_start());
+                            k.set_end(old.end());
+                            sounds[n] = sound;
+                        }
+                        if !op.file.set_waveform(i, &keybanks, &sounds) {
                             return Err("That couldn't be undone.".into());
                         }
                         op.note = Some(format!("Undid the {}.", u.name));
@@ -1456,8 +1490,9 @@ impl EditPage {
             op.undo.push(Undo {
                 name,
                 wave: i,
-                keybanks: old_keybanks,
-                sounds: old,
+                keybanks: picked.iter().map(|&n| old_keybanks[n]).collect(),
+                sounds: picked.iter().map(|&n| old[n].clone()).collect(),
+                zone: picked,
             });
             if op.undo.len() > UNDO_DEPTH {
                 op.undo.remove(0);
