@@ -29,6 +29,19 @@ pub fn run(o: Options) -> Result<(), String> {
         } else {
             return Err("written again, the file comes out different".into());
         }
+        let perfs = f.data(Kind::Performance);
+        let laid_out = perfs
+            .iter()
+            .filter(|d| ysfc::perf::Layout::of(d).is_some())
+            .count();
+        if laid_out == perfs.len() {
+            println!("Every Performance's settings read as expected ({laid_out}).");
+        } else {
+            println!(
+                "Only {laid_out} of {} Performances' settings read as expected.",
+                perfs.len()
+            );
+        }
     }
     for kind in f.kinds() {
         let entries = f.entries(kind);
@@ -42,12 +55,12 @@ pub fn run(o: Options) -> Result<(), String> {
             entries.len().min(10)
         };
         for e in &entries[..shown] {
-            let title = ysfc::text(&e.title);
             let at = place(e.program);
-            if title.trim().is_empty() {
-                println!("  {at:>7}  {}", e.label());
+            let (name, also) = names(kind, e);
+            if also.is_empty() {
+                println!("  {at:>7}  {name}");
             } else {
-                println!("  {at:>7}  {}  ({})", e.label(), title.trim());
+                println!("  {at:>7}  {name}  ({also})");
             }
         }
         if shown < entries.len() {
@@ -125,6 +138,23 @@ pub fn run(o: Options) -> Result<(), String> {
     Ok(())
 }
 
+/// An entry's name and what else it says: for a Performance its title is
+/// its name and the entry's name its main Part's.
+fn names(kind: Kind, e: &ysfc::Entry) -> (String, String) {
+    let title = ysfc::text(&e.title).trim().to_string();
+    if kind == Kind::Performance && !title.is_empty() {
+        let part = e.label();
+        let also = if part == title {
+            String::new()
+        } else {
+            format!("Part 1: {part}")
+        };
+        (title, also)
+    } else {
+        (e.label(), title)
+    }
+}
+
 /// Where an entry sits: a Performance's bank and number (bank 1 is the
 /// first User bank, or the first bank of a Library file), else its number.
 fn place(program: u32) -> String {
@@ -156,7 +186,13 @@ fn export(dir: &str, w: &ysfc::Waveform, sound: &[u8]) -> Result<(), String> {
 }
 
 /// `openmodx make`.
-pub fn make(out: &str, name: &str, add_to: Option<&str>, wavs: &[String]) -> Result<(), String> {
+pub fn make(
+    out: &str,
+    name: &str,
+    add_to: Option<&str>,
+    wavs: &[String],
+    performance: bool,
+) -> Result<(), String> {
     use ysfc::build::{MODX_VERSION, MONTAGE_VERSION, NO_CATEGORY};
     use ysfc::import::{spread, Take};
 
@@ -201,6 +237,7 @@ pub fn make(out: &str, name: &str, add_to: Option<&str>, wavs: &[String]) -> Res
         ));
     }
     let n = f.add_waveform(name, NO_CATEGORY, &keybanks, &sounds);
+    let perf = performance.then(|| f.add_performance(name, n));
     for t in &takes {
         println!(
             "  {}: {}..{}, velocity {}..{}, root {}, {} Hz",
@@ -220,5 +257,8 @@ pub fn make(out: &str, name: &str, add_to: Option<&str>, wavs: &[String]) -> Res
         "Made {out}: waveform User {n} \"{name}\", {} zones.",
         takes.len()
     );
+    if let Some((bank, slot)) = perf {
+        println!("With a Performance \"{name}\" playing it, at {bank}:{slot}.");
+    }
     Ok(())
 }

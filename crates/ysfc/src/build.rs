@@ -45,7 +45,7 @@ impl File {
         }
     }
 
-    fn next_id(&mut self) -> u32 {
+    pub(crate) fn next_id(&mut self) -> u32 {
         let mut id = crate::be32(&self.header[0x3C..]);
         if id == u32::MAX || id < FIRST_ID {
             id = FIRST_ID;
@@ -65,20 +65,36 @@ impl File {
         id
     }
 
-    /// The block `id`, made if missing: entry lists go after the other
-    /// entry lists, data blocks at the end.
-    fn block_or_new(&mut self, id: [u8; 4]) -> &mut Block {
+    /// The block `id`, made if missing. Entry lists come before data
+    /// blocks, and among each, Performances, then waveforms' keybanks,
+    /// then their sound, then the rest, as in the instruments' own files.
+    pub(crate) fn block_or_new(&mut self, id: [u8; 4]) -> &mut Block {
         if let Some(i) = self.blocks.iter().position(|b| b.id == id) {
             return &mut self.blocks[i];
         }
-        let at = if id[0] == b'E' {
-            self.blocks
-                .iter()
-                .rposition(|b| b.id[0] == b'E')
-                .map_or(0, |i| i + 1)
-        } else {
-            self.blocks.len()
+        let rank = |b: &[u8; 4]| {
+            let kind = match &b[1..] {
+                b"PFM" => 0,
+                b"WFM" => 1,
+                b"WIM" => 2,
+                _ => 3,
+            };
+            (b[0] != b'E', kind)
         };
+        let me = rank(&id);
+        let at = self
+            .blocks
+            .iter()
+            .position(|b| rank(&b.id) > me)
+            .unwrap_or(self.blocks.len());
+        // The catalogue lists it before the block it goes before, if that
+        // one's listed.
+        let cat_at = self
+            .blocks
+            .get(at)
+            .and_then(|next| self.catalogue.iter().position(|c| *c == next.id))
+            .unwrap_or(self.catalogue.len());
+        self.catalogue.insert(cat_at, id);
         self.blocks.insert(
             at,
             Block {
@@ -86,7 +102,6 @@ impl File {
                 items: Vec::new(),
             },
         );
-        self.catalogue.push(id);
         &mut self.blocks[at]
     }
 

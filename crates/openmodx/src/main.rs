@@ -146,7 +146,8 @@ enum Command {
     /// in a copy of another file. Each WAV becomes a zone: its root key
     /// comes from the WAV's own sampler data, else a note in its name
     /// ("Piano C3.wav", C3 = 60), else C3, and the keys are shared out
-    /// between the roots. Never overwrites a file.
+    /// between the roots. A Performance that plays it comes too. Never
+    /// overwrites a file.
     Make {
         /// The file to make.
         out: String,
@@ -156,6 +157,10 @@ enum Command {
         /// Put it in a copy of this file, after its own waveforms.
         #[arg(long)]
         add_to: Option<String>,
+        /// Leave out the Performance that plays it (one Part, the waveform
+        /// in Element 1, named like the waveform).
+        #[arg(long)]
+        no_performance: bool,
         /// The WAV files.
         #[arg(required = true)]
         wavs: Vec<String>,
@@ -267,8 +272,9 @@ fn run(cli: Cli) -> ports::Result<()> {
             out,
             name,
             add_to,
+            no_performance,
             wavs,
-        } => libfile::make(&out, &name, add_to.as_deref(), &wavs),
+        } => libfile::make(&out, &name, add_to.as_deref(), &wavs, !no_performance),
         Command::File {
             path,
             all,

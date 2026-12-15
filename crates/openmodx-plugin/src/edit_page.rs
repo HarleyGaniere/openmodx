@@ -184,6 +184,8 @@ pub struct EditPage {
     naming: Option<(usize, String)>,
     /// Changes asked for while drawing, made once the frame is drawn.
     queued: Vec<Change>,
+    /// Leave out the Performance a new waveform otherwise comes with.
+    no_performance: bool,
 }
 
 type Change = Box<dyn FnOnce(&mut Opened) -> Result<(), String> + Send>;
@@ -444,13 +446,18 @@ impl EditPage {
                     t.velocities = vel;
                 }
                 let name = common_name(&takes);
+                let with_performance = !self.no_performance;
                 let mut added = None;
+                let mut perf = None;
                 self.edit(|op| {
                     let (keybanks, sounds) = keybanks_of(&op.file, &takes);
                     if keybanks.len() > MAX_KEYBANKS {
                         return Err(too_many(keybanks.len()));
                     }
-                    op.file.add_waveform(&name, NO_CATEGORY, &keybanks, &sounds);
+                    let n = op.file.add_waveform(&name, NO_CATEGORY, &keybanks, &sounds);
+                    if with_performance {
+                        perf = Some(op.file.add_performance(&name, n));
+                    }
                     added = Some(op.file.waveforms().len() - 1);
                     Ok(())
                 });
@@ -459,8 +466,12 @@ impl EditPage {
                     self.zone = 0;
                     self.message = Some(format!(
                         "Made \"{name}\" from {count} WAV file{}, the keys shared out by their \
-                         root notes.",
-                        if count == 1 { "" } else { "s" }
+                         root notes.{}",
+                        if count == 1 { "" } else { "s" },
+                        match perf {
+                            Some((b, n)) => format!(" A Performance plays it, at {b}:{n}."),
+                            None => String::new(),
+                        }
                     ));
                 }
             }
@@ -706,6 +717,13 @@ impl EditPage {
                 {
                     self.choose_wavs(Into::NewWaveform);
                 }
+                let mut with = !self.no_performance;
+                ui.checkbox(&mut with, "Make a Performance too")
+                    .on_hover_text(
+                        "A one-Part Performance named like the waveform, playing it in Element 1, \
+                     so it shows in Category Search once the file is loaded",
+                    );
+                self.no_performance = !with;
             });
     }
 
@@ -775,6 +793,30 @@ impl EditPage {
                     op.file.set_keybanks(i, &ks);
                     Ok(())
                 });
+            }
+            if ui
+                .add_enabled(
+                    free && w.bank() == 1,
+                    egui::Button::new("Make a Performance that plays it"),
+                )
+                .on_hover_text(
+                    "A one-Part Performance named like the waveform, playing it in Element 1",
+                )
+                .clicked()
+            {
+                let name = w
+                    .name
+                    .trim()
+                    .trim_end_matches(".wav")
+                    .trim_end_matches(".WAV")
+                    .to_string();
+                let number = w.number();
+                self.queue(move |op| {
+                    op.file.add_performance(&name, number);
+                    Ok(())
+                });
+                self.message =
+                    Some("Added a Performance that plays it; it's under Performances.".into());
             }
             if ui
                 .add_enabled(free, egui::Button::new("Remove this waveform…"))
@@ -1297,9 +1339,24 @@ fn list(ui: &mut Ui, op: &Opened, kind: Kind, pal: &Palette) {
         .show(ui, |ui| {
             for e in entries {
                 ui.label(RichText::new(place(e.program)).color(pal.dim));
-                ui.label(e.label());
-                let title = ysfc::text(&e.title);
-                ui.label(RichText::new(title.trim()).color(pal.dim));
+                let title = ysfc::text(&e.title).trim().to_string();
+                if kind == Kind::Performance && !title.is_empty() {
+                    // A Performance's title is its name; the entry's name
+                    // is its first Part's.
+                    ui.label(&title);
+                    let part = e.label();
+                    ui.label(
+                        RichText::new(if part == title {
+                            String::new()
+                        } else {
+                            format!("Part 1: {part}")
+                        })
+                        .color(pal.dim),
+                    );
+                } else {
+                    ui.label(e.label());
+                    ui.label(RichText::new(title).color(pal.dim));
+                }
                 ui.end_row();
             }
         });

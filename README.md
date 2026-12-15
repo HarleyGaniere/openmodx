@@ -171,6 +171,9 @@ WAV's own sampler data, else from a note in its name (C3 is middle C, as
 the MODX names them), else C3. The keys are shared out between the roots,
 and WAVs on the same root split the velocities. Rates other than 44.1,
 48 or 22.05 kHz are converted to 44.1 kHz. It never overwrites a file.
+It also adds a one-Part Performance of the same name that plays the
+waveform, so the file shows up in Category Search once it's loaded;
+`--no-performance` leaves it out.
 
 ### Listening in on another editor
 
@@ -252,7 +255,8 @@ target/release/xdrive diff before.png after.png
    banks can be changed, with a backup first), Editor (opens MODX and
    Montage library files and shows what they hold: Performances, Live
    Sets and each waveform's zones drawn over the keys, with their sound;
-   makes new files, and waveforms in them from WAV files; sets each
+   makes new files, and waveforms in them from WAV files, with a
+   Performance that plays each; sets each
    zone's keys, velocities, root, level, pan, tuning and loop; saves
    zones as WAV and the whole as a new file), Librarian (the
    MIDI and audio takes, of this project or every project, above lanes

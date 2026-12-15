@@ -26,6 +26,7 @@
 
 pub mod build;
 pub mod import;
+pub mod perf;
 pub mod wav;
 pub mod wave;
 

@@ -107,3 +107,34 @@ numbered after the file's own, and its keybanks get sample numbers after
 the file's highest. Each channel of a WAV is a keybank of its own, as in
 the MODX's own files. This follows what ConvertWithMoss writes when it
 makes waveform-only files.
+
+## Performances
+
+A Performance's entry has the program `0x3F` `0x20+bank` `slot`, so 1:1
+is `3F 20 00`. Its name is the category and its first Part's name,
+padded to 20 characters (`256:My Bells            `); its title is the
+Performance's own name. Flag 3 is 2 for a one-Part Performance, flags 4
+and 5 hold the category bit (0 with no category), and the extra bytes
+list the waveforms it uses, a u32 BE each (`0x1_0000 | n` for User n).
+
+Its data item is a run of blocks, each a u32 BE length then its bytes:
+
+1. the common settings (512 bytes on the MODX), starting with the name in
+   21 bytes, zero-padded;
+2. four effect blocks (61, 63, 18 and 63 bytes);
+3. a u32 Part count, then a block per Part (763 bytes), starting with its
+   name in 20 bytes, space-padded, and a zero; then its type and
+   categories;
+4. the A/D Part (143) and the digital Part (7);
+5. for each Part, a u32 type (0 AWM2, 1 drum, 2 FM-X) and a u32 count n,
+   then n element blocks (149 bytes) for AWM2 and drum Parts, n+1 for
+   FM-X. Byte 0 of an element is its switch, byte 1 its waveform's bank
+   (0 Preset, 1 the file's own, 2 to 9 a Library) and its last two bytes
+   the waveform's number, u16 LE;
+6. the rest (Super Knob, arpeggios and so on).
+
+The values are those the SysEx parameters carry, but laid out and packed
+differently; the full map isn't done yet. A new Performance starts from
+an initial one (`crates/ysfc/templates`, from ConvertWithMoss), named and
+pointed at the waveform in Element 1.
+
