@@ -1041,7 +1041,10 @@ the same. Writing "CFX + FM EP" again brought all 5 Parts back.
 
 Every Performance has its own bulk header `0E mm nn` and footer `0F mm nn`:
 Preset banks 1..32 are `mm` = `00`..`1F`, User banks 1..5 `20`..`24`, the
-edit buffer `25 00`, GM `26`, GM Drum `27 00` and Library 1..40 `28`..`4F`;
+edit buffer `25 00`, GM `26`, GM Drum `27 00` and the Libraries `28`..`4F`:
+8 Libraries of 5 banks each (640 Performances), in order, so Library 1
+bank 1 is `28` and Library 7 bank 1 is `46` (confirmed: LIB7-1:1 read back
+as "FATAL PKS SOLO", where another editor shows it too);
 `nn` is the number less 1. A dump request for a header reads that slot
 (PRE1:1 came back as "CFX + FM EP"). An empty User slot gets no answer at
 all. `openmodx list USER1` lists a bank's names.

@@ -44,7 +44,8 @@ pub enum Slot {
     Preset(u8, u8),
     /// User bank 1..5, number 1..128.
     User(u8, u8),
-    /// Library 1..40, number 1..128.
+    /// Library bank 1..40 (Library 1..8, 5 banks each, in order: see
+    /// `library_bank`), number 1..128.
     Library(u8, u8),
     /// GM 1..128.
     Gm(u8),
@@ -118,13 +119,29 @@ impl Slot {
     }
 }
 
+/// The MODX holds 8 Libraries, each of up to 5 banks of 128 Performances
+/// (640). Their 40 banks are `mm` = `28`..`4F` in order: Library 1 bank 1
+/// is `28`, Library 7 bank 1 is `46`.
+pub const LIBRARIES: u8 = 8;
+pub const LIBRARY_BANKS: u8 = 5;
+
+/// Which Library (1..8) and which of its banks (1..5) a Library bank
+/// 1..40 is.
+pub fn library_bank(b: u8) -> (u8, u8) {
+    let i = b.max(1) - 1;
+    (i / LIBRARY_BANKS + 1, i % LIBRARY_BANKS + 1)
+}
+
 impl std::fmt::Display for Slot {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Slot::Edit => write!(f, "EDIT"),
             Slot::Preset(b, n) => write!(f, "PRE{b}:{n}"),
             Slot::User(b, n) => write!(f, "USER{b}:{n}"),
-            Slot::Library(b, n) => write!(f, "LIB{b}:{n}"),
+            Slot::Library(b, n) => {
+                let (l, k) = library_bank(*b);
+                write!(f, "LIB{l}-{k}:{n}")
+            }
             Slot::Gm(n) => write!(f, "GM:{n}"),
             Slot::GmDrum => write!(f, "GMDRUM"),
         }
@@ -134,12 +151,13 @@ impl std::fmt::Display for Slot {
 impl std::str::FromStr for Slot {
     type Err = String;
 
-    /// EDIT, PRE1:1 .. PRE32:128, USER1:1 .. USER5:128, LIB1:1 .. LIB40:128,
-    /// GM:1 .. GM:128 or GMDRUM.
+    /// EDIT, PRE1:1 .. PRE32:128, USER1:1 .. USER5:128, LIB1-1:1 ..
+    /// LIB8-5:128 (Library 1..8, bank 1..5; LIB7:1 is LIB7-1:1), GM:1 ..
+    /// GM:128 or GMDRUM.
     fn from_str(s: &str) -> Result<Self, String> {
         let u = s.trim().to_ascii_uppercase();
         let bad =
-            || format!("not a Performance slot: {s} (e.g. EDIT, PRE1:1, USER1:1, LIB1:1, GM:1)");
+            || format!("not a Performance slot: {s} (e.g. EDIT, PRE1:1, USER1:1, LIB7-1:1, GM:1)");
         if u == "EDIT" {
             return Ok(Slot::Edit);
         }
@@ -161,8 +179,14 @@ impl std::str::FromStr for Slot {
             Ok(Slot::Preset(b, num))
         } else if let Some(b) = n("USER", 5) {
             Ok(Slot::User(b, num))
-        } else if let Some(b) = n("LIB", 40) {
-            Ok(Slot::Library(b, num))
+        } else if let Some(rest) = bank.strip_prefix("LIB") {
+            let (l, k) = rest.split_once('-').unwrap_or((rest, "1"));
+            let l: u8 = l.parse().map_err(|_| bad())?;
+            let k: u8 = k.parse().map_err(|_| bad())?;
+            if !(1..=LIBRARIES).contains(&l) || !(1..=LIBRARY_BANKS).contains(&k) {
+                return Err(bad());
+            }
+            Ok(Slot::Library((l - 1) * LIBRARY_BANKS + k, num))
         } else {
             Err(bad())
         }
@@ -578,6 +602,14 @@ mod slot_tests {
             vec![Slot::User(1, 1).header(), a, b, Slot::User(1, 1).footer()]
         );
         assert!(d.iter().all(|d| d.checksum_ok()));
+        // Library 7 bank 1 is mm 46 ("FATAL PKS SOLO" on the MODX tried).
+        let s: Slot = "LIB7-1:1".parse().unwrap();
+        assert_eq!(s, Slot::Library(31, 1));
+        assert_eq!(s.header(), Address::new(0x0E, 0x46, 0x00));
+        assert_eq!(s.to_string(), "LIB7-1:1");
+        assert_eq!("lib7:2".parse::<Slot>().unwrap(), Slot::Library(31, 2));
+        assert!("LIB9-1:1".parse::<Slot>().is_err());
+        assert!("LIB1-6:1".parse::<Slot>().is_err());
         let s: Slot = "user2:5".parse().unwrap();
         assert_eq!(s, Slot::User(2, 5));
         assert_eq!(s.header(), Address::new(0x0E, 0x21, 0x04));
@@ -589,10 +621,17 @@ mod slot_tests {
             Address::new(0x0E, 0, 0)
         );
         assert_eq!(
-            "LIB40:128".parse::<Slot>().unwrap().header(),
+            "LIB8-5:128".parse::<Slot>().unwrap().header(),
             Address::new(0x0E, 0x4F, 0x7F)
         );
-        for t in ["EDIT", "PRE32:128", "USER5:1", "LIB3:7", "GM:12", "GMDRUM"] {
+        for t in [
+            "EDIT",
+            "PRE32:128",
+            "USER5:1",
+            "LIB3-2:7",
+            "GM:12",
+            "GMDRUM",
+        ] {
             let s: Slot = t.parse().unwrap();
             assert_eq!(s.to_string(), t);
             assert_eq!(Slot::of_header(s.header()), Some(s));

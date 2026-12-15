@@ -9,7 +9,7 @@
 
 use std::path::PathBuf;
 
-use modx_sysex::performance::{Slot, NAME_LEN};
+use modx_sysex::performance::{Slot, LIBRARY_BANKS, NAME_LEN};
 use nih_plug_egui::egui::{self, Color32, RichText, Ui};
 
 use crate::library::{Bank, Entry};
@@ -155,14 +155,60 @@ impl Browser {
                 .id_salt(("group", name))
                 .default_open(open)
                 .show(ui, |ui| {
-                    for bank in banks {
-                        self.bank(ui, bank, state, send, pal);
+                    if name == "Libraries" {
+                        // 8 Libraries, each of 5 banks, as the MODX has them.
+                        for (i, five) in banks.chunks(LIBRARY_BANKS as usize).enumerate() {
+                            self.library(ui, i as u8 + 1, five, state, send, pal);
+                        }
+                    } else {
+                        for bank in banks {
+                            self.bank(ui, bank, state, send, pal);
+                        }
                     }
                 });
         }
         egui::CollapsingHeader::new(RichText::new("Files").strong().color(pal.text))
             .id_salt("group-files")
             .show(ui, |ui| self.files(ui, state, send, pal));
+    }
+
+    /// One Library: its banks, and how many Performances were found in it.
+    fn library(
+        &mut self,
+        ui: &mut Ui,
+        number: u8,
+        banks: &[Bank],
+        state: &State,
+        send: &mut dyn FnMut(Command),
+        pal: &Palette,
+    ) {
+        let (read, filled) = banks.iter().fold((0, 0), |(r, f), b| {
+            let (br, bf) = state.banks.count(*b);
+            (r + br, f + bf)
+        });
+        let playing = state
+            .chosen
+            .and_then(Bank::of)
+            .is_some_and(|(b, _)| banks.contains(&b));
+        let id = ui.make_persistent_id(("library", number));
+        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, playing)
+            .show_header(ui, |ui| {
+                ui.label(RichText::new(format!("Library {number}")).color(pal.text));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_space(6.0);
+                    let count = if read == 0 {
+                        "–".to_string()
+                    } else {
+                        filled.to_string()
+                    };
+                    ui.label(RichText::new(count).color(pal.dim));
+                });
+            })
+            .body(|ui| {
+                for bank in banks {
+                    self.bank(ui, *bank, state, send, pal);
+                }
+            });
     }
 
     fn bank(

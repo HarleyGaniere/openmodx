@@ -82,7 +82,8 @@ enum Command {
         file: Option<String>,
         /// Which Performance to read: EDIT (the one being played, the
         /// default), PRE1:1 .. PRE32:128, USER1:1 .. USER5:128,
-        /// LIB1:1 .. LIB40:128, GM:1 .. GM:128 or GMDRUM.
+        /// LIB1-1:1 .. LIB8-5:128 (Library
+        /// 1..8, bank 1..5), GM:1 .. GM:128 or GMDRUM.
         #[arg(long, default_value = "EDIT")]
         slot: Slot,
         /// Save what the MODX sends to this .syx file.
@@ -118,7 +119,7 @@ enum Command {
         wait_ms: u64,
     },
     /// List the Performance names in a bank: PRE1 .. PRE32, USER1 .. USER5,
-    /// LIB1 .. LIB40 or GM. Read only.
+    /// LIB1-1 .. LIB8-5 (Library 1..8, bank 1..5) or GM. Read only.
     List {
         bank: String,
         #[arg(long, default_value = "3000")]

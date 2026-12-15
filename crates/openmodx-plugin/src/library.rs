@@ -28,6 +28,7 @@ pub enum Bank {
 impl Bank {
     pub const PRESETS: u8 = 32;
     pub const USERS: u8 = 5;
+    /// Library banks: 8 Libraries of 5 banks each.
     pub const LIBRARIES: u8 = 40;
 
     pub fn slot(self, number: u8) -> Slot {
@@ -51,7 +52,10 @@ impl Bank {
         match self {
             Bank::Preset(b) => format!("Preset {b}"),
             Bank::User(b) => format!("User {b}"),
-            Bank::Library(b) => format!("Library {b}"),
+            Bank::Library(b) => {
+                let (l, k) = modx_sysex::performance::library_bank(b);
+                format!("Library {l}-{k}")
+            }
         }
     }
 
