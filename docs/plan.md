@@ -75,7 +75,12 @@ finds the MODX and shows the Performance being played.
    timeline, laid out against the DAW's tempo, dragged onto the DAW's
    tracks.
 7. **MIDI editor.** Open a MIDI file (or record one), edit notes, and
-   assign its tracks to the Performance's Parts.
+   assign its tracks to the Performance's Parts. *Started:* the MIDI page opens a
+   file from `~/OpenMODX/MIDI` as a piano roll with its tracks, shows
+   which Part each channel plays in the Performance being played, and
+   plays it into the MODX from a marker (on a MIDI connection of its own,
+   silencing every channel when it stops). Editing and recording are
+   still to do.
 8. **Render.** Play the MIDI into the MODX in time and record the MODX's
    USB audio back onto lanes, one take per run, through JACK/PipeWire as
    openaxe-plugin renders through the Axe-Fx.

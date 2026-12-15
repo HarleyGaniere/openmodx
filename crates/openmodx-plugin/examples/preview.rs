@@ -70,6 +70,7 @@ fn demo() -> State {
         midi: Arc::new(demo_midi()),
         system: Arc::new(demo_system()),
         edit: Some(Arc::new(demo_edit())),
+        playing: flag("--song").then_some(5.3),
         ..State::default()
     }
 }
@@ -136,6 +137,57 @@ fn demo_edit() -> Performance {
     let bytes = include_bytes!("../../modx-sysex/tests/data/edit-buffer.syx");
     let dumps = openmodx_plugin::library::dumps_of(bytes);
     Performance::from_dumps(&dumps).expect("the test edit buffer")
+}
+
+/// A made-up song: chords, a bass line and a melody over eight bars.
+fn demo_song() -> openmodx_plugin::song::Song {
+    use openmodx_plugin::song::{Note, Song, Track};
+    let beat = 0.5;
+    let note = |start: f64, length: f64, key: u8, channel: u8| Note {
+        start,
+        length,
+        key,
+        velocity: 96,
+        channel,
+    };
+    let roots = [48u8, 45, 41, 43, 48, 45, 41, 43];
+    let mut chords = Vec::new();
+    let mut bass = Vec::new();
+    let mut lead = Vec::new();
+    for (bar, &r) in roots.iter().enumerate() {
+        let t = bar as f64 * 4.0 * beat;
+        for k in [r + 12, r + 16, r + 19] {
+            chords.push(note(t, 4.0 * beat, k, 0));
+        }
+        for b in 0..4 {
+            bass.push(note(
+                t + b as f64 * beat,
+                beat * 0.8,
+                r - 12 + if b == 2 { 7 } else { 0 },
+                1,
+            ));
+        }
+        for (i, d) in [0u8, 4, 7, 12, 7, 4].iter().enumerate() {
+            lead.push(note(t + i as f64 * beat * 0.66, beat * 0.5, r + 24 + d, 4));
+        }
+    }
+    let track = |name: &str, notes: Vec<Note>, ch: u8| Track {
+        name: name.into(),
+        notes,
+        channels: vec![ch],
+    };
+    Song {
+        name: "Groove 92 bpm".into(),
+        tracks: vec![
+            track("Keys", chords, 0),
+            track("Bass", bass, 1),
+            track("Lead", lead, 4),
+        ],
+        events: vec![],
+        bpm: 120.0,
+        beats: 4,
+        length: 16.0,
+    }
 }
 
 /// The Data List's defaults.
@@ -300,6 +352,11 @@ fn main() -> eframe::Result {
                 };
                 let page = arg("--param-page").map(|s| &*Box::leak(s.into_boxed_str()));
                 editor.performance().show(section, page);
+            }
+            if flag("--song") {
+                editor
+                    .midi()
+                    .open(PathBuf::from("Groove 92 bpm.mid"), Ok(demo_song()));
             }
             if let Some(s) = arg("--search") {
                 editor.librarian().set_search(&s);

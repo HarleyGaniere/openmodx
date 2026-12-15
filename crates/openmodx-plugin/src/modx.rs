@@ -66,6 +66,8 @@ pub struct State {
     pub midi: Arc<Vec<MidiFile>>,
     /// The System and Sequencer settings read, by address.
     pub system: Arc<BTreeMap<Address, u16>>,
+    /// Where a MIDI file being played into the MODX has got to, in seconds.
+    pub playing: Option<f64>,
 }
 
 /// The parts of a Performance the editor shows.
@@ -123,7 +125,7 @@ pub enum Source {
     File(PathBuf),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     /// Read the Performance being played again.
     Refresh,
@@ -152,6 +154,13 @@ pub enum Command {
     Stop,
     /// Read every System and Sequencer setting.
     ReadSystem,
+    /// Play a MIDI file into the MODX from `from` seconds.
+    PlaySong {
+        song: Arc<crate::song::Song>,
+        from: f64,
+    },
+    /// Stop playing it, and silence every channel.
+    StopSong,
     /// Change a System or Sequencer setting.
     SetSystem { address: Address, value: u16 },
     /// Change a parameter of the Performance being played, for Part
@@ -169,6 +178,7 @@ pub enum Command {
 
 pub struct Modx {
     state: Arc<Mutex<State>>,
+    player: crate::song::Player,
     stop: Arc<AtomicBool>,
     tx: Mutex<Option<Sender<Command>>>,
     thread: Mutex<Option<JoinHandle<()>>>,
@@ -178,6 +188,7 @@ impl Default for Modx {
     fn default() -> Self {
         Modx {
             state: Arc::new(Mutex::new(State::default())),
+            player: crate::song::Player::new(),
             stop: Arc::new(AtomicBool::new(false)),
             tx: Mutex::new(None),
             thread: Mutex::new(None),
@@ -206,14 +217,36 @@ impl Modx {
     }
 
     pub fn state(&self) -> State {
-        self.state.lock().unwrap().clone()
+        let mut s = self.state.lock().unwrap().clone();
+        s.playing = self.player.position();
+        s
     }
 
     pub fn send(&self, cmd: Command) {
         // A bank being read holds up the queue, so this goes round it.
-        if cmd == Command::Stop {
-            self.stop.store(true, Ordering::Relaxed);
-            return;
+        match cmd {
+            Command::Stop => {
+                self.stop.store(true, Ordering::Relaxed);
+                return;
+            }
+            // The player has its own connection, so its timing doesn't
+            // wait on the MIDI thread.
+            Command::PlaySong { song, from } => {
+                let port = self.state.lock().unwrap().port.clone();
+                let result = port
+                    .ok_or_else(|| "The MODX isn't connected.".to_string())
+                    .and_then(|p| output(&p));
+                match result {
+                    Ok(out) => self.player.play(song, from, out),
+                    Err(e) => self.state.lock().unwrap().done = Some(e),
+                }
+                return;
+            }
+            Command::StopSong => {
+                self.player.stop();
+                return;
+            }
+            _ => {}
         }
         if let Some(tx) = &*self.tx.lock().unwrap() {
             let _ = tx.send(cmd);
@@ -407,6 +440,22 @@ impl Link {
     }
 }
 
+/// A connection of its own to `port`, for the player.
+fn output(port: &str) -> Result<crate::song::Out, String> {
+    let output = MidiOutput::new(CLIENT).map_err(|e| format!("MIDI output: {e}"))?;
+    let p = output
+        .ports()
+        .into_iter()
+        .find(|p| output.port_name(p).ok().as_deref() == Some(port))
+        .ok_or_else(|| format!("{port} has no output"))?;
+    let mut conn = output
+        .connect(&p, "player")
+        .map_err(|e| format!("opening {port}: {e}"))?;
+    Ok(Box::new(move |m: &[u8]| {
+        let _ = conn.send(m);
+    }))
+}
+
 /// The System or Sequencer setting at `address`.
 pub fn system_param(address: Address) -> Option<&'static modx_sysex::params::Param> {
     system::SYSTEM
@@ -469,7 +518,7 @@ impl Worker {
         match cmd {
             Command::Refresh => self.refresh(),
             Command::Rescan => rescan(&self.state),
-            Command::Stop => {}
+            Command::Stop | Command::PlaySong { .. } | Command::StopSong => {}
             Command::Import { midi } => {
                 let state = self.state.clone();
                 // The file chooser waits for the user: not on this thread.

@@ -7,6 +7,7 @@ use std::time::Duration;
 use nih_plug_egui::egui::{self, Color32, RichText, Ui};
 
 use crate::librarian::Librarian;
+use crate::midi_page::MidiPage;
 use crate::modx::{Command, State};
 use crate::monitor::{Monitor, Settings};
 use crate::monitor_page::MonitorPage;
@@ -74,6 +75,7 @@ pub struct Editor {
     system: SystemPage,
     performance: PerformancePage,
     monitor: MonitorPage,
+    midi: MidiPage,
 }
 
 impl Editor {
@@ -84,6 +86,7 @@ impl Editor {
     ) -> Self {
         Editor {
             monitor: MonitorPage::new(monitor_settings, monitor),
+            midi: MidiPage::default(),
             theme,
             page: Page::Performance,
             librarian: Librarian::default(),
@@ -100,6 +103,11 @@ impl Editor {
     /// The Performance page, to open it on a section.
     pub fn performance(&mut self) -> &mut PerformancePage {
         &mut self.performance
+    }
+
+    /// The MIDI page, to open a song on it.
+    pub fn midi(&mut self) -> &mut MidiPage {
+        &mut self.midi
     }
 
     /// The Librarian page, to open it on a bank or folder.
@@ -139,6 +147,7 @@ impl Editor {
                 Page::Librarian => self.librarian.ui(ui, state, send, &pal),
                 Page::System => self.system.ui(ui, state, send, &pal),
                 Page::Monitor => self.monitor.ui(ui, &pal),
+                Page::Midi => self.midi.ui(ui, state, send, &pal),
                 page => coming(ui, page, &pal),
             });
     }

@@ -14,10 +14,12 @@ mod desktop;
 pub mod editor;
 pub mod librarian;
 pub mod library;
+pub mod midi_page;
 pub mod modx;
 pub mod monitor;
 pub mod monitor_page;
 pub mod performance_page;
+pub mod song;
 pub mod system_page;
 pub mod theme;
 
