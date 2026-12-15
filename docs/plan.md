@@ -59,7 +59,9 @@ finds the MODX and shows the Performance being played.
    stores the one playing or a file in a User slot (with a name, after
    saving what the slot held in `~/OpenMODX/Backups`, and reading it back
    to check), and lists `~/OpenMODX/MIDI`. Playing and storing ask first.
-   Still to do: saving with the DAW project.
+   The Performance page keeps the Performance being played with the DAW
+   project on request, and when what's playing differs, offers to send
+   the kept one back (asking first).
    - Save the Performance with the DAW project and offer to send it back
      when the project opens.
 5. **System page.** Every system parameter (the Data List's System

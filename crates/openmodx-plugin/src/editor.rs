@@ -67,6 +67,7 @@ impl Editor {
     pub fn new(
         theme: Arc<RwLock<Option<Theme>>>,
         port: Arc<RwLock<Option<String>>>,
+        kept: Arc<RwLock<Option<Vec<u8>>>>,
         monitor_settings: Arc<RwLock<Settings>>,
         monitor: Arc<Monitor>,
     ) -> Self {
@@ -79,7 +80,7 @@ impl Editor {
             page: Page::Performance,
             librarian: Librarian::default(),
             system: SystemPage::default(),
-            performance: PerformancePage::default(),
+            performance: PerformancePage::new(kept),
         }
     }
 

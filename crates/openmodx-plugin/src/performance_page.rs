@@ -5,9 +5,11 @@
 
 use modx_sysex::params::{self, Kind, Param};
 use modx_sysex::performance::Performance;
+use std::sync::{Arc, RwLock};
+
 use nih_plug_egui::egui::{self, Color32, RichText, Ui};
 
-use crate::modx::{Command, State};
+use crate::modx::{syx, syx_name, Command, State};
 use crate::theme::Palette;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,6 +94,13 @@ enum Choices {
 }
 
 pub struct PerformancePage {
+    /// The Performance kept with the DAW project, as `.syx` bytes.
+    kept: Arc<RwLock<Option<Vec<u8>>>>,
+    /// The Performance being played as `.syx` bytes, for comparing with
+    /// the kept one, and the read it came from.
+    playing: Option<(Arc<Performance>, Vec<u8>)>,
+    /// Asking before sending the kept one.
+    asking: bool,
     section: Section,
     table: &'static str,
     page: Option<&'static str>,
@@ -102,9 +111,12 @@ pub struct PerformancePage {
     dragging: Option<(&'static str, u16)>,
 }
 
-impl Default for PerformancePage {
-    fn default() -> Self {
+impl PerformancePage {
+    pub fn new(kept: Arc<RwLock<Option<Vec<u8>>>>) -> Self {
         PerformancePage {
+            kept,
+            playing: None,
+            asking: false,
             section: Section::Overview,
             table: "",
             page: None,
@@ -155,6 +167,7 @@ impl PerformancePage {
                 }
             });
         });
+        self.keeping(ui, state, send, pal);
         ui.add_space(8.0);
         let Some(p) = state.edit.clone() else {
             ui.label(RichText::new("No Performance read yet.").color(pal.dim));
@@ -182,6 +195,110 @@ impl PerformancePage {
                 Section::Overview => overview(ui, state, pal),
                 section => self.params(ui, section, &p, state, send, pal),
             });
+    }
+
+    /// The Performance kept with the project: keep the one playing, or
+    /// send the kept one back to the MODX.
+    fn keeping(
+        &mut self,
+        ui: &mut Ui,
+        state: &State,
+        send: &mut dyn FnMut(Command),
+        pal: &Palette,
+    ) {
+        if let Some(edit) = &state.edit {
+            if self
+                .playing
+                .as_ref()
+                .is_none_or(|(p, _)| !Arc::ptr_eq(p, edit))
+            {
+                self.playing = Some((edit.clone(), syx(edit)));
+            }
+        }
+        let kept = self.kept.read().unwrap().clone();
+        let playing = self.playing.as_ref().map(|(_, b)| b);
+        let free = state.port.is_some() && !state.busy && state.reading.is_none();
+        ui.horizontal(|ui| match (&kept, playing) {
+            (None, Some(now)) => {
+                ui.label(RichText::new("Nothing kept with the project.").color(pal.dim));
+                if ui
+                    .button("Keep this one with the project")
+                    .on_hover_text(
+                        "Saved with the DAW project, to send back to the MODX when it opens",
+                    )
+                    .clicked()
+                {
+                    *self.kept.write().unwrap() = Some(now.clone());
+                }
+            }
+            (Some(k), now) => {
+                let name = syx_name(k).unwrap_or_default();
+                if now == Some(k) {
+                    ui.label(
+                        RichText::new(format!(
+                            "Kept with the project: \"{name}\", as it's playing."
+                        ))
+                        .color(pal.dim),
+                    );
+                } else {
+                    ui.label(
+                        RichText::new(format!(
+                            "Kept with the project: \"{name}\", not what's playing."
+                        ))
+                        .color(crate::theme::NEUTRAL),
+                    );
+                    if ui
+                        .add_enabled(free, egui::Button::new("Send it to the MODX…"))
+                        .clicked()
+                    {
+                        self.asking = true;
+                    }
+                    if let Some(now) = now {
+                        if ui.button("Keep this one instead").clicked() {
+                            *self.kept.write().unwrap() = Some(now.clone());
+                        }
+                    }
+                }
+                if ui.small_button("Forget it").clicked() {
+                    *self.kept.write().unwrap() = None;
+                }
+            }
+            (None, None) => {}
+        });
+        if self.asking {
+            let mut answer = None;
+            let modal = egui::Modal::new(egui::Id::new("send-kept")).show(ui.ctx(), |ui| {
+                ui.set_width(400.0);
+                ui.label(
+                    RichText::new("Send the kept Performance?")
+                        .size(17.0)
+                        .color(pal.text),
+                );
+                ui.add_space(6.0);
+                ui.label(format!(
+                    "\"{}\" replaces the Performance being played. Nothing is stored.",
+                    kept.as_deref().and_then(syx_name).unwrap_or_default()
+                ));
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Send it").clicked() {
+                        answer = Some(true);
+                    }
+                    if ui.button("Cancel").clicked() {
+                        answer = Some(false);
+                    }
+                });
+            });
+            if modal.should_close() && answer.is_none() {
+                answer = Some(false);
+            }
+            if let Some(yes) = answer {
+                self.asking = false;
+                if let (true, Some(k)) = (yes, kept) {
+                    send(Command::PlayBytes(Arc::new(k)));
+                }
+            }
+        }
     }
 
     fn sections(&mut self, ui: &mut Ui, p: &Performance, pal: &Palette) {

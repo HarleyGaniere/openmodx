@@ -337,6 +337,11 @@ fn main() -> eframe::Result {
             let mut editor = Editor::new(
                 Arc::new(RwLock::new(choice)),
                 Arc::new(RwLock::new(None)),
+                Arc::new(RwLock::new(flag("--kept").then(|| {
+                    let mut p = demo_edit();
+                    p.set_name("Song Pad Layers").unwrap();
+                    openmodx_plugin::modx::syx(&p)
+                }))),
                 Arc::new(RwLock::new(Default::default())),
                 Arc::new(Default::default()),
             );

@@ -42,6 +42,9 @@ struct PluginParams {
     /// The MIDI port picked for the MODX; none finds it by itself.
     #[persist = "port"]
     port: Arc<RwLock<Option<String>>>,
+    /// The Performance kept with the project, as `.syx` bytes.
+    #[persist = "performance"]
+    kept: Arc<RwLock<Option<Vec<u8>>>>,
     #[persist = "monitor"]
     monitor: Arc<RwLock<monitor::Settings>>,
 }
@@ -54,6 +57,7 @@ impl Default for OpenModxPlugin {
                 theme: Arc::new(RwLock::new(None)),
                 monitor: Arc::new(RwLock::new(monitor::Settings::default())),
                 port: Arc::new(RwLock::new(None)),
+                kept: Arc::new(RwLock::new(None)),
             }),
             modx: Arc::new(modx::Modx::default()),
             monitor: Arc::new(monitor::Monitor::default()),
@@ -113,6 +117,7 @@ impl Plugin for OpenModxPlugin {
         let editor = Mutex::new(editor::Editor::new(
             self.params.theme.clone(),
             self.params.port.clone(),
+            self.params.kept.clone(),
             self.params.monitor.clone(),
             self.monitor.clone(),
         ));

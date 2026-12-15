@@ -152,6 +152,9 @@ pub enum Command {
     /// Send a Performance file to the MODX to play: it replaces the
     /// Performance being played, but stores nothing.
     Play(PathBuf),
+    /// Send a Performance, as the bytes of a `.syx` file, to the MODX to
+    /// play, as [`Command::Play`] does a file.
+    PlayBytes(Arc<Vec<u8>>),
     /// Store a Performance in a User slot, renamed if `name` is given.
     /// What the slot held is saved in the Backups folder first.
     Store {
@@ -491,6 +494,22 @@ impl Link {
     }
 }
 
+/// A Performance as the bytes of a `.syx` file, for keeping.
+pub fn syx(p: &Performance) -> Vec<u8> {
+    p.dumps(DEVICE, Slot::Edit, &[])
+        .into_iter()
+        .flat_map(|d| Message::BulkDump(d).encode())
+        .collect()
+}
+
+/// The name of the Performance in `.syx` bytes.
+pub fn syx_name(bytes: &[u8]) -> Option<String> {
+    Performance::from_dumps(&library::dumps_of(bytes))
+        .ok()?
+        .name()
+        .map(|n| n.trim_end().to_string())
+}
+
 /// A connection of its own to `port`, for the player.
 fn output(port: &str) -> Result<crate::song::Out, String> {
     let output = MidiOutput::new(CLIENT).map_err(|e| format!("MIDI output: {e}"))?;
@@ -604,6 +623,7 @@ impl Worker {
                     Command::Choose(slot) => self.choose(slot),
                     Command::Save(slot) => self.save(slot),
                     Command::Play(path) => self.play(&path),
+                    Command::PlayBytes(bytes) => self.play_bytes(&bytes),
                     Command::Store { from, to, name } => self.store(from, to, name.as_deref()),
                     _ => Ok(String::new()),
                 };
@@ -983,7 +1003,15 @@ impl Worker {
     }
 
     fn play(&mut self, path: &Path) -> Result<String, String> {
-        let (p, order) = library::read_file(path)?;
+        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        self.play_bytes(&bytes)
+    }
+
+    /// Sends a Performance, as the bytes of a `.syx` file, to be played.
+    fn play_bytes(&mut self, bytes: &[u8]) -> Result<String, String> {
+        let dumps = library::dumps_of(bytes);
+        let p = Performance::from_dumps(&dumps).map_err(|e| e.to_string())?;
+        let order: Vec<Address> = dumps.iter().map(|d| d.address).collect();
         self.set(|s| {
             s.doing = Some(format!(
                 "Sending \"{}\"…",
@@ -1122,6 +1150,16 @@ fn import(state: &Arc<Mutex<State>>, midi: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_a_performance_as_syx() {
+        let bytes = include_bytes!("../../modx-sysex/tests/data/edit-buffer.syx");
+        let p = Performance::from_dumps(&library::dumps_of(bytes)).unwrap();
+        let kept = syx(&p);
+        let back = Performance::from_dumps(&library::dumps_of(&kept)).unwrap();
+        assert_eq!(back.blocks, p.blocks);
+        assert_eq!(syx_name(&kept), p.name().map(|n| n.trim_end().to_string()));
+    }
 
     #[test]
     fn picks_the_first_modx_port() {
