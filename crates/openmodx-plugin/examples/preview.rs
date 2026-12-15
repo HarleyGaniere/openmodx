@@ -10,10 +10,12 @@
 
 use std::sync::{Arc, RwLock};
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use modx_sysex::performance::Slot;
+use modx_sysex::Address;
 use openmodx_plugin::editor::{Editor, Page};
 use openmodx_plugin::librarian::View;
 use openmodx_plugin::library::{Bank, Banks, Entry, MidiFile, PerformanceFile};
@@ -64,6 +66,7 @@ fn demo() -> State {
         banks: Arc::new(demo_banks()),
         files: Arc::new(demo_files()),
         midi: Arc::new(demo_midi()),
+        system: Arc::new(demo_system()),
         ..State::default()
     }
 }
@@ -123,6 +126,60 @@ fn demo_banks() -> Banks {
         );
     }
     b
+}
+
+/// The Data List's defaults.
+fn demo_system() -> BTreeMap<Address, u16> {
+    let defaults: &[(u8, u8, u16)] = &[
+        (0, 0x00, 127),
+        (0, 0x01, 64),
+        (0, 0x02, 1024),
+        (0, 0x06, 1),
+        (0, 0x07, 64),
+        (0, 0x08, 64),
+        (0, 0x09, 1),
+        (0, 0x0C, 1),
+        (0, 0x0D, 1),
+        (0, 0x0F, 1),
+        (0, 0x10, 1),
+        (0, 0x11, 0),
+        (0, 0x12, 64),
+        (0, 0x14, 1),
+        (0, 0x15, 1),
+        (0, 0x16, 0x60),
+        (0, 0x17, 0x5F),
+        (0, 0x18, 1),
+        (0, 0x19, 0x5E),
+        (0, 0x1D, 0),
+        (0, 0x1E, 1),
+        (0, 0x1F, 1),
+        (0, 0x20, 1),
+        (0, 0x21, 0),
+        (0, 0x22, 0),
+        (0, 0x24, 1),
+        (0, 0x26, 1),
+        (0, 0x27, 0),
+        (0, 0x28, 0),
+        (0, 0x29, 0),
+        (0, 0x30, 0),
+        (0, 0x31, 0),
+        (0, 0x3B, 0),
+        (5, 0x00, 1),
+        (5, 0x01, 0),
+        (5, 0x02, 64),
+        (5, 0x03, 0),
+        (5, 0x04, 2),
+        (5, 0x05, 1),
+        (5, 0x07, 1),
+        (5, 0x08, 0),
+        (5, 0x09, 0),
+        (5, 0x0B, 1),
+        (5, 0x0C, 1),
+    ];
+    defaults
+        .iter()
+        .map(|&(b, a, v)| (Address::new(0, b, a), v))
+        .collect()
 }
 
 fn demo_files() -> Vec<PerformanceFile> {

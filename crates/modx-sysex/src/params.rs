@@ -120,6 +120,20 @@ impl Param {
         }
     }
 
+    /// The bytes that set the value `v`, the other way from [`Param::value`].
+    pub fn bytes(&self, v: u16) -> Vec<u8> {
+        match self.kind {
+            Kind::Nibbles { count, .. } => (0..count)
+                .rev()
+                .map(|i| ((v >> (4 * i as u16)) & 0x0F) as u8)
+                .collect(),
+            Kind::Wide { .. } | Kind::WideNames(_) => {
+                vec![((v >> 7) & 0x7F) as u8, (v & 0x7F) as u8]
+            }
+            _ => vec![(v & 0x7F) as u8],
+        }
+    }
+
     /// The value as an editor would show it.
     pub fn show(&self, v: u16) -> String {
         let signed = |d: i32| {

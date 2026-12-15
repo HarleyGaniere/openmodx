@@ -30,7 +30,10 @@ finds the MODX and shows the Performance being played.
    dark. *Done.*
 2. **Follow the MODX.** Read the new Performance by itself when one is
    chosen on the MODX (it sends Bank Select and Program Change), and keep
-   up with edits made on its panel if it sends them.
+   up with edits made on its panel if it sends them. *Built, not yet tried
+   on the MODX:* a Program Change from the MODX reads the Performance
+   again, and System settings it reports are noted. Panel edits to the
+   Performance are still to do.
 3. **Performance page.** Parts with their names and categories; then the
    Part settings (volume, pan, note range, octave, arpeggio...), Elements
    and FM-X operators, effects, Motion Sequencer and control assignments,
@@ -55,7 +58,13 @@ finds the MODX and shows the Performance being played.
      when the project opens.
 5. **System page.** Every system parameter (the Data List's System
    block: tuning, MIDI, controllers, audio I/O, and so on), read from the
-   MODX and changed in place.
+   MODX and changed in place. *Built, not yet tried on the MODX:* the
+   System page reads all 33 System and 11 Sequencer settings by parameter
+   request, shows them by name in groups, and sends a change at once,
+   reading it back to check. Setting MIDI In/Out to MIDI asks first, since
+   it cuts the MODX off from USB. Choosing a Performance follows the MIDI
+   I/O Mode and Channel. Still to do: Micro Tuning, user Curves and Live
+   Sets.
 6. **Lane editor.** Lanes like openaxe-plugin's: audio takes on a
    timeline, laid out against the DAW's tempo, dragged onto the DAW's
    tracks.

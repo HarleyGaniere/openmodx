@@ -13,7 +13,6 @@ use crate::Address;
 pub const NAME_LEN: u8 = 20;
 
 const GAIN: Kind = Kind::Names(&["-6dB", "+0dB", "+6dB", "+12dB"]);
-const OFF_ON: Kind = SW;
 
 /// Bulk Interval, 0..900 ms in steps of 50.
 const BULK_INTERVAL: &[&str] = &[
@@ -357,6 +356,8 @@ mod tests {
         assert_eq!(tune.value(&[0, 4, 0, 0]), Some(1024));
         assert_eq!(tune.show(1024), "0");
         assert_eq!(tune.value(&[0, 3, 0x0F, 0x0F]), Some(1023));
+        assert_eq!(tune.bytes(1023), vec![0, 3, 0x0F, 0x0F]);
+        assert_eq!(SYSTEM[0].bytes(100), vec![100]);
     }
 
     #[test]

@@ -8,6 +8,7 @@ use nih_plug_egui::egui::{self, Color32, RichText, Ui};
 
 use crate::librarian::Librarian;
 use crate::modx::{Command, State};
+use crate::system_page::SystemPage;
 use crate::theme::{self, Palette, Theme};
 
 /// The window's pages, in the order of their tabs.
@@ -67,6 +68,7 @@ pub struct Editor {
     theme: Arc<RwLock<Option<Theme>>>,
     page: Page,
     librarian: Librarian,
+    system: SystemPage,
 }
 
 impl Editor {
@@ -75,6 +77,7 @@ impl Editor {
             theme,
             page: Page::Performance,
             librarian: Librarian::default(),
+            system: SystemPage::default(),
         }
     }
 
@@ -118,6 +121,7 @@ impl Editor {
             .show(ctx, |ui| match self.page {
                 Page::Performance => performance(ui, state, send, &pal),
                 Page::Librarian => self.librarian.ui(ui, state, send, &pal),
+                Page::System => self.system.ui(ui, state, send, &pal),
                 page => coming(ui, page, &pal),
             });
     }

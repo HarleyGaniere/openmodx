@@ -7,6 +7,7 @@
 //! thread. The editor reads [`State`] and sends [`Command`]s. The thread
 //! stops when the [`Modx`] is dropped.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -16,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 use modx_sysex::performance::{part_common, Performance, Slot};
-use modx_sysex::{values, BulkDump, Message, SysexAssembler};
+use modx_sysex::{system, values, Address, BulkDump, Message, SysexAssembler};
 
 use crate::library::{self, today, Bank, Banks, Entry, Folders, MidiFile, PerformanceFile};
 
@@ -60,6 +61,8 @@ pub struct State {
     pub folders: Folders,
     pub files: Arc<Vec<PerformanceFile>>,
     pub midi: Arc<Vec<MidiFile>>,
+    /// The System and Sequencer settings read, by address.
+    pub system: Arc<BTreeMap<Address, u16>>,
 }
 
 /// The parts of a Performance the editor shows.
@@ -144,6 +147,10 @@ pub enum Command {
     Rescan,
     /// Stop reading a bank, after the slot being read.
     Stop,
+    /// Read every System and Sequencer setting.
+    ReadSystem,
+    /// Change a System or Sequencer setting.
+    SetSystem { address: Address, value: u16 },
     /// Copy files the desktop's file chooser picks into the Performances
     /// or (with `midi`) the MIDI folder.
     Import { midi: bool },
@@ -219,6 +226,8 @@ struct Link {
     out: MidiOutputConnection,
     _in: MidiInputConnection<SysexAssembler>,
     rx: Receiver<Vec<u8>>,
+    /// The last Bank Select MSB and LSB the MODX sent.
+    bank: (u8, u8),
 }
 
 impl Link {
@@ -257,6 +266,7 @@ impl Link {
             out,
             _in: conn_in,
             rx,
+            bank: (0, 0),
         })
     }
 
@@ -339,6 +349,28 @@ impl Link {
         }
     }
 
+    /// A parameter's bytes, by parameter request; `None` if it doesn't
+    /// answer.
+    fn request(&mut self, address: Address) -> Result<Option<Vec<u8>>, String> {
+        self.drain();
+        self.send(&Message::parameter_request(DEVICE, address))?;
+        let deadline = Instant::now() + Duration::from_millis(400);
+        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+            let Ok(m) = self.rx.recv_timeout(left) else {
+                break;
+            };
+            if let Ok(Message::ParameterChange {
+                address: a, data, ..
+            }) = Message::decode(&m)
+            {
+                if a == address {
+                    return Ok(Some(data));
+                }
+            }
+        }
+        Ok(None)
+    }
+
     fn send_dumps(&mut self, dumps: Vec<BulkDump>) -> Result<(), String> {
         for d in dumps {
             self.send(&Message::BulkDump(d))?;
@@ -347,20 +379,29 @@ impl Link {
         Ok(())
     }
 
-    /// Bank Select MSB, LSB and Program Change on channel 1.
-    fn choose(&mut self, slot: Slot) -> Result<(), String> {
+    /// Bank Select MSB, LSB and Program Change on `channel` (0..15).
+    fn choose(&mut self, slot: Slot, channel: u8) -> Result<(), String> {
         let (msb, lsb, pc) = slot
             .bank_select()
             .ok_or_else(|| format!("{slot} can't be chosen by Bank Select"))?;
+        let ch = channel & 0x0F;
         for m in [
-            [0xB0, 0x00, msb].as_slice(),
-            &[0xB0, 0x20, lsb],
-            &[0xC0, pc],
+            [0xB0 | ch, 0x00, msb].as_slice(),
+            &[0xB0 | ch, 0x20, lsb],
+            &[0xC0 | ch, pc],
         ] {
             self.out.send(m).map_err(|e| e.to_string())?;
         }
         Ok(())
     }
+}
+
+/// The System or Sequencer setting at `address`.
+pub fn system_param(address: Address) -> Option<&'static modx_sysex::params::Param> {
+    system::SYSTEM
+        .iter()
+        .chain(system::SEQUENCER)
+        .find(|p| p.address == address)
 }
 
 /// The input port to use: the MODX's first port, or failing that the
@@ -404,7 +445,8 @@ impl Worker {
                     self.refresh();
                 }
             }
-            match rx.recv_timeout(Duration::from_millis(250)) {
+            self.follow();
+            match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(cmd) => self.handle(cmd),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => break,
@@ -425,6 +467,8 @@ impl Worker {
                     .spawn(move || import(&state, midi));
             }
             Command::ReadBank { bank, again } => self.read_bank(bank, again),
+            Command::ReadSystem => self.read_system(),
+            Command::SetSystem { address, value } => self.set_system(address, value),
             cmd => {
                 if self.link.is_none() {
                     self.set(|s| s.done = Some("The MODX isn't connected.".into()));
@@ -512,6 +556,115 @@ impl Worker {
         }
     }
 
+    /// Keeps up with the MODX between commands: a Performance chosen on
+    /// its panel (it sends Bank Select and Program Change, when its System
+    /// settings say to transmit them) is read, and settings it reports are
+    /// noted.
+    fn follow(&mut self) {
+        let Some(link) = self.link.as_mut() else {
+            return;
+        };
+        let mut chosen = None;
+        while let Ok(m) = link.rx.try_recv() {
+            match (m.as_slice(), Message::decode(&m)) {
+                ([s, 0x00, v], _) if s & 0xF0 == 0xB0 => link.bank.0 = *v,
+                ([s, 0x20, v], _) if s & 0xF0 == 0xB0 => link.bank.1 = *v,
+                ([s, pc], _) if s & 0xF0 == 0xC0 => {
+                    let (msb, lsb) = link.bank;
+                    chosen = Some(if msb == 64 {
+                        Slot::of_header(Address::new(0x0E, lsb, *pc))
+                    } else {
+                        None
+                    });
+                }
+                (_, Ok(Message::ParameterChange { address, data, .. })) => {
+                    if let Some(p) = system_param(address) {
+                        if let Some(v) = p.value(&data) {
+                            let mut s = self.state.lock().unwrap();
+                            Arc::make_mut(&mut s.system).insert(address, v);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(slot) = chosen {
+            // Let it settle before asking what it plays.
+            std::thread::sleep(Duration::from_millis(200));
+            self.refresh();
+            let playing = self.state.lock().unwrap().performance.clone();
+            self.set(|s| s.chosen = slot);
+            if let (Some(slot), Some(p)) = (slot, &playing) {
+                self.note(slot, Entry::of(p));
+            }
+        }
+    }
+
+    fn read_system(&mut self) {
+        self.set(|s| {
+            s.busy = true;
+            s.doing = Some("Reading the System settings…".into());
+        });
+        let mut values = BTreeMap::new();
+        let mut missing = 0;
+        for p in system::SYSTEM.iter().chain(system::SEQUENCER) {
+            match self.link().and_then(|l| l.request(p.address)) {
+                Ok(Some(data)) => {
+                    if let Some(v) = p.value(&data) {
+                        values.insert(p.address, v);
+                    }
+                }
+                Ok(None) => missing += 1,
+                Err(e) => {
+                    self.lost(&e);
+                    break;
+                }
+            }
+        }
+        let n = values.len();
+        self.set(|s| {
+            s.busy = false;
+            s.doing = None;
+            s.system = Arc::new(values);
+            s.done = Some(if missing == 0 {
+                format!("Read {n} settings.")
+            } else {
+                format!("Read {n} settings; {missing} didn't answer.")
+            });
+        });
+    }
+
+    fn set_system(&mut self, address: Address, value: u16) {
+        let Some(p) = system_param(address) else {
+            return;
+        };
+        let result = self.link().and_then(|l| {
+            l.send(&Message::parameter_change(DEVICE, address, p.bytes(value)))?;
+            std::thread::sleep(Duration::from_millis(50));
+            l.request(address)
+        });
+        let mut s = self.state.lock().unwrap();
+        match result {
+            Ok(Some(data)) => {
+                let now = p.value(&data);
+                if let Some(v) = now {
+                    Arc::make_mut(&mut s.system).insert(address, v);
+                }
+                s.done = Some(if now == Some(value) {
+                    format!("{} is now {}.", p.name, p.show(value))
+                } else {
+                    format!(
+                        "{} didn't change: the MODX says {}.",
+                        p.name,
+                        now.map_or("nothing".into(), |v| p.show(v))
+                    )
+                });
+            }
+            Ok(None) => s.done = Some(format!("{}: the MODX didn't answer.", p.name)),
+            Err(e) => s.done = Some(e),
+        }
+    }
+
     /// Notes what a slot holds, in the state and the cache on disk.
     fn note(&self, slot: Slot, entry: Entry) {
         if let Some((bank, n)) = Bank::of(slot) {
@@ -573,7 +726,23 @@ impl Worker {
     }
 
     fn choose(&mut self, slot: Slot) -> Result<String, String> {
-        self.link()?.choose(slot)?;
+        // In Single mode the MODX listens on its MIDI I/O Channel only;
+        // in Multi mode a Performance is chosen on channel 1.
+        let channel = {
+            let s = self.state.lock().unwrap();
+            let single = s.system.get(&Address::new(0, 0, 0x30)) == Some(&1);
+            let ch = s
+                .system
+                .get(&Address::new(0, 0, 0x31))
+                .copied()
+                .unwrap_or(0);
+            if single {
+                ch as u8
+            } else {
+                0
+            }
+        };
+        self.link()?.choose(slot, channel)?;
         // Give it a moment to change over before reading what it plays.
         std::thread::sleep(Duration::from_millis(300));
         self.refresh();
