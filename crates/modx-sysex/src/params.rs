@@ -13095,6 +13095,8 @@ mod tests {
         assert_eq!(awm("AWM2 El 1 Filter Type").show(21), "Thru");
         assert_eq!(awm("AWM2 El 1 Filter Type").show(18), "#18");
         assert_eq!(awm("AWM2 El 1 Filter Type").show(13), "BEF6");
+        assert_eq!(awm("AWM2 El 1 Filter Type").show(10), "BPFw");
+        assert_eq!(awm("AWM2 El 1 Filter Type").show(9), "#9");
         assert_eq!(awm("AWM2 El 1 Filter Type").show(17), "DualBEF");
         assert_eq!(part("Output").show(0x42), "USB1");
         assert_eq!(part("Output").show(0x7F), "Drum");

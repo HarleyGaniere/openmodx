@@ -237,10 +237,10 @@ pub fn curve_type(bank: u8, v: u16) -> String {
     }
 }
 
-/// AWM2 and FM-X Filter Type, in the MODX's own list order (checked on the
-/// screen; the Data List misses one type, so from BPF6 on it is one behind).
-/// 18 and 20 are ignored by the MODX. 9 and 10 are not checked yet: one is
-/// BPFw and one is the type the Data List lacks, so both show as numbers.
+/// AWM2 and FM-X Filter Type. The names are the Data List's, in the same
+/// order as the MODX's own list, but the numbers skip 9, 18 and 20 (the
+/// MODX ignores those). Checked on the screen by setting 0, 4..8, 10..17,
+/// 19 and 21.
 pub const FILTER_TYPE: &[(u8, &str)] = &[
     (0, "LPF24D"),
     (1, "LPF24A"),
@@ -251,6 +251,7 @@ pub const FILTER_TYPE: &[(u8, &str)] = &[
     (6, "HPF24D"),
     (7, "HPF12"),
     (8, "BPF12D"),
+    (10, "BPFw"),
     (11, "BPF6"),
     (12, "BEF12"),
     (13, "BEF6"),
