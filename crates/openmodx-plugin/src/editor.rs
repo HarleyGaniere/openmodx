@@ -52,6 +52,8 @@ impl Page {
 pub struct Editor {
     /// Light, dark, or `None` to follow the desktop; kept with the project.
     theme: Arc<RwLock<Option<Theme>>>,
+    /// The MIDI port picked for the MODX; kept with the project.
+    port: Arc<RwLock<Option<String>>>,
     page: Page,
     librarian: Librarian,
     system: SystemPage,
@@ -64,10 +66,12 @@ pub struct Editor {
 impl Editor {
     pub fn new(
         theme: Arc<RwLock<Option<Theme>>>,
+        port: Arc<RwLock<Option<String>>>,
         monitor_settings: Arc<RwLock<Settings>>,
         monitor: Arc<Monitor>,
     ) -> Self {
         Editor {
+            port,
             monitor: MonitorPage::new(monitor_settings, monitor),
             midi: MidiPage::default(),
             lanes: LanesPage::default(),
@@ -118,7 +122,7 @@ impl Editor {
                     .fill(pal.header)
                     .inner_margin(egui::Margin::symmetric(10, 6)),
             )
-            .show(ctx, |ui| self.toolbar(ui, state, &pal));
+            .show(ctx, |ui| self.toolbar(ui, state, send, &pal));
 
         egui::CentralPanel::default()
             .frame(
@@ -136,7 +140,13 @@ impl Editor {
             });
     }
 
-    fn toolbar(&mut self, ui: &mut Ui, state: &State, pal: &Palette) {
+    fn toolbar(
+        &mut self,
+        ui: &mut Ui,
+        state: &State,
+        send: &mut dyn FnMut(Command),
+        pal: &Palette,
+    ) {
         ui.horizontal(|ui| {
             ui.label(RichText::new("OpenMODX").size(17.0).color(pal.text));
             ui.add_space(12.0);
@@ -147,6 +157,7 @@ impl Editor {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 self.theme_menu(ui);
+                self.settings_menu(ui, state, send, pal);
                 ui.add_space(8.0);
                 status(ui, state, pal);
             });
@@ -154,6 +165,49 @@ impl Editor {
         if let Some(m) = &state.message {
             ui.label(RichText::new(m).color(theme::NEUTRAL));
         }
+    }
+
+    fn settings_menu(
+        &mut self,
+        ui: &mut Ui,
+        state: &State,
+        send: &mut dyn FnMut(Command),
+        pal: &Palette,
+    ) {
+        ui.menu_button("Settings", |ui| {
+            ui.label(RichText::new("The MODX's MIDI port").strong());
+            let current = self.port.read().unwrap().clone();
+            let mut choice = current.clone();
+            ui.radio_value(&mut choice, None, "Find the MODX by itself");
+            let mut ports = state.ports.clone();
+            if let Some(c) = &current {
+                if !ports.contains(c) {
+                    ports.push(c.clone());
+                }
+            }
+            for p in ports {
+                ui.radio_value(&mut choice, Some(p.clone()), p);
+            }
+            if choice != current {
+                *self.port.write().unwrap() = choice.clone();
+                send(Command::UsePort(choice));
+                ui.close_menu();
+            }
+            ui.separator();
+            ui.label(
+                RichText::new(
+                    "Device number 1 and MIDI channel 1 are used, as the MODX comes set.",
+                )
+                .color(pal.dim),
+            );
+            ui.label(
+                RichText::new(format!(
+                    "Files are kept in {}.",
+                    crate::library::short(&state.folders.root)
+                ))
+                .color(pal.dim),
+            );
+        });
     }
 
     fn theme_menu(&mut self, ui: &mut Ui) {
@@ -203,14 +257,12 @@ fn tab(ui: &mut Ui, text: &str, selected: bool, pal: &Palette) -> egui::Response
 /// Whether the MODX is connected, as a coloured dot and a line of text.
 fn status(ui: &mut Ui, state: &State, pal: &Palette) {
     match (&state.port, state.version) {
-        (Some(_), Some(v)) => {
-            ui.label(
-                RichText::new(format!(
-                    "MODX connected · firmware {:02X} {:02X} {:02X} {:02X}",
+        (Some(port), Some(v)) => {
+            ui.label(RichText::new("MODX connected").color(pal.dim))
+                .on_hover_text(format!(
+                    "{port}, firmware {:02X} {:02X} {:02X} {:02X}",
                     v[0], v[1], v[2], v[3]
-                ))
-                .color(pal.dim),
-            );
+                ));
             dot(ui, theme::POSITIVE);
         }
         _ => {

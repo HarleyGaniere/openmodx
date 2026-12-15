@@ -336,6 +336,7 @@ fn main() -> eframe::Result {
             };
             let mut editor = Editor::new(
                 Arc::new(RwLock::new(choice)),
+                Arc::new(RwLock::new(None)),
                 Arc::new(RwLock::new(Default::default())),
                 Arc::new(Default::default()),
             );

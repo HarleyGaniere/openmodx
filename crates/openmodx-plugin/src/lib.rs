@@ -39,6 +39,9 @@ struct PluginParams {
     #[persist = "theme"]
     theme: Arc<RwLock<Option<theme::Theme>>>,
     /// Hearing the MODX directly through JACK or PipeWire.
+    /// The MIDI port picked for the MODX; none finds it by itself.
+    #[persist = "port"]
+    port: Arc<RwLock<Option<String>>>,
     #[persist = "monitor"]
     monitor: Arc<RwLock<monitor::Settings>>,
 }
@@ -50,9 +53,23 @@ impl Default for OpenModxPlugin {
                 editor_state: EguiState::from_size(900, 600),
                 theme: Arc::new(RwLock::new(None)),
                 monitor: Arc::new(RwLock::new(monitor::Settings::default())),
+                port: Arc::new(RwLock::new(None)),
             }),
             modx: Arc::new(modx::Modx::default()),
             monitor: Arc::new(monitor::Monitor::default()),
+        }
+    }
+}
+
+impl OpenModxPlugin {
+    /// Starts the MIDI thread, on the port the project picked if it did.
+    fn start_modx(&self) {
+        let fresh = !self.modx.started();
+        self.modx.start();
+        if fresh {
+            if let Some(p) = self.params.port.read().unwrap().clone() {
+                self.modx.send(modx::Command::UsePort(Some(p)));
+            }
         }
     }
 }
@@ -83,7 +100,7 @@ impl Plugin for OpenModxPlugin {
         _config: &BufferConfig,
         _context: &mut impl InitContext<Self>,
     ) -> bool {
-        self.modx.start();
+        self.start_modx();
         // The project may have had the monitor on.
         let settings = self.params.monitor.read().unwrap().clone();
         self.monitor.apply(&settings);
@@ -91,10 +108,11 @@ impl Plugin for OpenModxPlugin {
     }
 
     fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
-        self.modx.start();
+        self.start_modx();
         let modx = self.modx.clone();
         let editor = Mutex::new(editor::Editor::new(
             self.params.theme.clone(),
+            self.params.port.clone(),
             self.params.monitor.clone(),
             self.monitor.clone(),
         ));

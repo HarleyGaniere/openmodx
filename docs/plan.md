@@ -101,7 +101,9 @@ finds the MODX and shows the Performance being played.
    a JACK server with a stand-in MODX (`cargo test -p openmodx-plugin --
    --ignored --test-threads=1` with `jackd -d dummy` running); not yet with the MODX.
 10. **Settings.** The MIDI port and device number, and where the
-    libraries are kept.
+    libraries are kept. *Started:* a Settings menu in the toolbar picks the
+    MIDI port (or finds the MODX by itself), kept with the project. The
+    device number and the folder are fixed for now.
 
 Not possible over MIDI, so left out: Songs and Patterns, and user
 waveforms and arpeggios.

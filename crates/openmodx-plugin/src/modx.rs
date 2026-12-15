@@ -72,6 +72,10 @@ pub struct State {
     pub render: crate::render::Progress,
     /// The rendered takes in the Renders folder.
     pub takes: Arc<Vec<crate::render::Take>>,
+    /// The MIDI input ports seen when last looking for the MODX.
+    pub ports: Vec<String>,
+    /// The port picked in Settings; `None` finds the MODX by itself.
+    pub wanted: Option<String>,
 }
 
 /// The parts of a Performance the editor shows.
@@ -171,6 +175,8 @@ pub enum Command {
     /// Play a MIDI file into the MODX and record what it plays to a take.
     Render(Arc<crate::song::Song>),
     CancelRender,
+    /// Use this MIDI port for the MODX, or with `None` find it by itself.
+    UsePort(Option<String>),
     /// Change a System or Sequencer setting.
     SetSystem {
         address: Address,
@@ -231,6 +237,11 @@ impl Modx {
             .expect("start the MIDI thread");
         *tx = Some(t);
         *self.thread.lock().unwrap() = Some(handle);
+    }
+
+    /// Whether [`Modx::start`] has been called.
+    pub fn started(&self) -> bool {
+        self.tx.lock().unwrap().is_some()
     }
 
     pub fn state(&self) -> State {
@@ -558,6 +569,15 @@ impl Worker {
         match cmd {
             Command::Refresh => self.refresh(),
             Command::Rescan => rescan(&self.state),
+            Command::UsePort(port) => {
+                self.set(|s| {
+                    s.wanted = port;
+                    s.port = None;
+                    s.version = None;
+                });
+                self.link = None;
+                self.last_look = None;
+            }
             Command::Stop
             | Command::PlaySong { .. }
             | Command::StopSong
@@ -610,7 +630,21 @@ impl Worker {
     /// Looks for the MODX; true once one has answered.
     fn connect(&mut self) -> bool {
         let ports = Self::input_ports();
-        let Some(port) = pick(&ports).cloned() else {
+        let wanted = self.state.lock().unwrap().wanted.clone();
+        self.set(|s| s.ports = ports.clone());
+        let found = match &wanted {
+            Some(w) => ports.iter().find(|p| *p == w),
+            None => pick(&ports),
+        };
+        let Some(port) = found.cloned() else {
+            if let Some(w) = wanted {
+                self.set(|s| {
+                    s.message = Some(format!(
+                        "{w} isn't there: is the MODX on? (Settings picks another port.)"
+                    ))
+                });
+                return false;
+            }
             self.set(|s| {
                 s.message = Some("Looking for the MODX: is it on and plugged in by USB?".into())
             });
