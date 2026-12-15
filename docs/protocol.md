@@ -1016,6 +1016,15 @@ Not in a Performance dump; from the Data List only. Tables in
 | `04 ps 00`, `05 ps 00` | 26 | Live Set slot s + 1 of page p + 1 (`05` for pages 9..16): name, colour, bank, Performance, volume, switch |
 | `5P kk 00` | 47 | Drum Part P key kk: wave, pan, sends, level, AEG, tune, filters, EQ |
 
+## Writing a Performance back (confirmed)
+
+Sending the edit buffer's dumps back, header `0E 25 00` to footer
+`0F 25 00`, with the device number in each, replaces the edit buffer
+(`openmodx write FILE --yes`, 20 ms between dumps). Checked with
+"CFX + FM EP" written over itself: 387 dumps sent, and all 385 blocks read
+back the same. Writing a Performance with fewer Parts over one with more is
+not yet checked: whether the extra Parts stay is unknown.
+
 ## Choosing a Performance (confirmed)
 
 Plain MIDI on channel 1: Bank Select MSB (CC 0) 64, Bank Select LSB
