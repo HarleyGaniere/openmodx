@@ -501,23 +501,6 @@ fn read_slot(port: &str, device: u8, slot: Slot, wait_ms: u64) -> ports::Result<
     ))
 }
 
-/// A parameter's value, with the effect Type's name or slot meaning when it has one.
-fn show(p: &Performance, param: &params::Param, part: u8, v: u16) -> String {
-    if let Some(t) = p.effect_type(param, part) {
-        return format!("{} ({})", param.show(v), t.name);
-    }
-    if let Some(name) = p.sub_category(param, part) {
-        return name.to_string();
-    }
-    if let Some(name) = p.catalog_name(param, part) {
-        return format!("{} ({name})", param.show(v));
-    }
-    match p.effect_slot(param, part) {
-        Some(s) => format!("{:8} {}  ({}: {})", s.format(v), s.name, v, s.range),
-        None => param.show(v),
-    }
-}
-
 fn performance(
     port: &str,
     device: u8,
@@ -553,7 +536,7 @@ fn performance(
     if all {
         for param in params::PERFORMANCE.iter().chain(params::EFFECTS) {
             if let Some(v) = p.param(param, 0) {
-                println!("  {:32} {}", param.name, show(&p, param, 0, v));
+                println!("  {:32} {}", param.name, p.show(param, 0, v));
             }
         }
     }
@@ -572,7 +555,7 @@ fn performance(
                 .chain(params::SCENE_MIXING)
             {
                 if let Some(v) = p.param(param, part) {
-                    println!("      {:28} {}", param.name, show(&p, param, part, v));
+                    println!("      {:28} {}", param.name, p.show(param, part, v));
                 }
             }
         }

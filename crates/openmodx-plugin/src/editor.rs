@@ -8,6 +8,7 @@ use nih_plug_egui::egui::{self, Color32, RichText, Ui};
 
 use crate::librarian::Librarian;
 use crate::modx::{Command, State};
+use crate::performance_page::PerformancePage;
 use crate::system_page::SystemPage;
 use crate::theme::{self, Palette, Theme};
 
@@ -69,6 +70,7 @@ pub struct Editor {
     page: Page,
     librarian: Librarian,
     system: SystemPage,
+    performance: PerformancePage,
 }
 
 impl Editor {
@@ -78,12 +80,18 @@ impl Editor {
             page: Page::Performance,
             librarian: Librarian::default(),
             system: SystemPage::default(),
+            performance: PerformancePage::default(),
         }
     }
 
     /// Shows `page`.
     pub fn show_page(&mut self, page: Page) {
         self.page = page;
+    }
+
+    /// The Performance page, to open it on a section.
+    pub fn performance(&mut self) -> &mut PerformancePage {
+        &mut self.performance
     }
 
     /// The Librarian page, to open it on a bank or folder.
@@ -119,7 +127,7 @@ impl Editor {
                     .inner_margin(egui::Margin::same(14)),
             )
             .show(ctx, |ui| match self.page {
-                Page::Performance => performance(ui, state, send, &pal),
+                Page::Performance => self.performance.ui(ui, state, send, &pal),
                 Page::Librarian => self.librarian.ui(ui, state, send, &pal),
                 Page::System => self.system.ui(ui, state, send, &pal),
                 page => coming(ui, page, &pal),
@@ -214,81 +222,6 @@ fn status(ui: &mut Ui, state: &State, pal: &Palette) {
 fn dot(ui: &mut Ui, color: Color32) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
     ui.painter().circle_filled(rect.center(), 5.0, color);
-}
-
-fn performance(ui: &mut Ui, state: &State, send: &mut dyn FnMut(Command), pal: &Palette) {
-    ui.horizontal(|ui| {
-        let can = state.port.is_some() && !state.busy;
-        if ui
-            .add_enabled(can, egui::Button::new("Read Performance"))
-            .clicked()
-        {
-            send(Command::Refresh);
-        }
-        if state.busy {
-            ui.spinner();
-        }
-    });
-    ui.add_space(10.0);
-
-    let Some(p) = &state.performance else {
-        ui.label(RichText::new("No Performance read yet.").color(pal.dim));
-        return;
-    };
-    ui.label(RichText::new(&p.name).size(26.0).color(pal.text));
-    ui.add_space(10.0);
-
-    // The Parts as a Breeze list: a view-coloured box with alternate rows.
-    egui::Frame::NONE
-        .fill(pal.view)
-        .stroke(egui::Stroke::new(1.0_f32, pal.line))
-        .corner_radius(3.0)
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            let row = |ui: &mut Ui, fill: Color32, cells: [RichText; 3]| {
-                egui::Frame::NONE
-                    .fill(fill)
-                    .inner_margin(egui::Margin::symmetric(10, 5))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            let [a, b, c] = cells;
-                            for (text, width) in [(a, 48.0), (b, 220.0)] {
-                                ui.allocate_ui_with_layout(
-                                    egui::vec2(width, 18.0),
-                                    egui::Layout::left_to_right(egui::Align::Center),
-                                    |ui| {
-                                        ui.set_min_width(width);
-                                        ui.label(text);
-                                    },
-                                );
-                            }
-                            ui.label(c);
-                        });
-                    });
-            };
-            row(
-                ui,
-                pal.header,
-                [
-                    RichText::new("Part").strong(),
-                    RichText::new("Name").strong(),
-                    RichText::new("Category").strong(),
-                ],
-            );
-            for (i, part) in p.parts.iter().enumerate() {
-                let fill = if i % 2 == 1 { pal.alternate } else { pal.view };
-                row(
-                    ui,
-                    fill,
-                    [
-                        RichText::new(part.number.to_string()).color(pal.dim),
-                        RichText::new(&part.name),
-                        RichText::new(&part.category).color(pal.dim),
-                    ],
-                );
-            }
-        });
 }
 
 /// A page that isn't built yet, saying what it will hold.

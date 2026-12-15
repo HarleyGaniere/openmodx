@@ -15,6 +15,7 @@ pub mod editor;
 pub mod librarian;
 pub mod library;
 pub mod modx;
+pub mod performance_page;
 pub mod system_page;
 pub mod theme;
 

@@ -4,7 +4,8 @@
 //! `--light` and `--dark` pick a theme instead of following the desktop's.
 //! `--page NAME` opens on another page; `--view files`, `--view midi`,
 //! `--view PRE1` or `--search TEXT` picks what the Librarian shows, and
-//! `--ask` opens its store question.
+//! `--ask` opens its store question. `--section common|effects|N` and
+//! `--param-page NAME` open the Performance page on a Part and page.
 //!
 //!     cargo run -p openmodx-plugin --example preview
 
@@ -14,12 +15,13 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-use modx_sysex::performance::Slot;
+use modx_sysex::performance::{Performance, Slot};
 use modx_sysex::Address;
 use openmodx_plugin::editor::{Editor, Page};
 use openmodx_plugin::librarian::View;
 use openmodx_plugin::library::{Bank, Banks, Entry, MidiFile, PerformanceFile};
 use openmodx_plugin::modx::{PartSummary, State, Summary};
+use openmodx_plugin::performance_page::Section;
 use openmodx_plugin::theme::{self, Theme};
 
 struct App {
@@ -67,6 +69,7 @@ fn demo() -> State {
         files: Arc::new(demo_files()),
         midi: Arc::new(demo_midi()),
         system: Arc::new(demo_system()),
+        edit: Some(Arc::new(demo_edit())),
         ..State::default()
     }
 }
@@ -126,6 +129,13 @@ fn demo_banks() -> Banks {
         );
     }
     b
+}
+
+/// A real edit buffer, "CFX + FM EP", from the tests.
+fn demo_edit() -> Performance {
+    let bytes = include_bytes!("../../modx-sysex/tests/data/edit-buffer.syx");
+    let dumps = openmodx_plugin::library::dumps_of(bytes);
+    Performance::from_dumps(&dumps).expect("the test edit buffer")
 }
 
 /// The Data List's defaults.
@@ -277,6 +287,15 @@ fn main() -> eframe::Result {
                         None => View::Bank(Bank::User(1)),
                     },
                 };
+            }
+            if let Some(sec) = arg("--section") {
+                let section = match sec.as_str() {
+                    "common" => Section::Common,
+                    "effects" => Section::Effects,
+                    n => Section::Part(n.parse::<u8>().map_or(0, |n| n.saturating_sub(1))),
+                };
+                let page = arg("--param-page").map(|s| &*Box::leak(s.into_boxed_str()));
+                editor.performance().show(section, page);
             }
             if let Some(s) = arg("--search") {
                 editor.librarian().set_search(&s);

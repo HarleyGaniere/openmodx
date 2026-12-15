@@ -16,6 +16,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
+use modx_sysex::params::{Kind, Param};
 use modx_sysex::performance::{part_common, Performance, Slot};
 use modx_sysex::{system, values, Address, BulkDump, Message, SysexAssembler};
 
@@ -46,6 +47,8 @@ pub struct State {
     /// The firmware bytes from the identity reply.
     pub version: Option<[u8; 4]>,
     pub performance: Option<Summary>,
+    /// The whole Performance being played, as last read.
+    pub edit: Option<Arc<Performance>>,
     /// A read is under way.
     pub busy: bool,
     pub message: Option<String>,
@@ -151,6 +154,14 @@ pub enum Command {
     ReadSystem,
     /// Change a System or Sequencer setting.
     SetSystem { address: Address, value: u16 },
+    /// Change a parameter of the Performance being played, for Part
+    /// `part` (0..15; ignored for Performance parameters). Nothing is
+    /// stored.
+    SetParam {
+        param: &'static Param,
+        part: u8,
+        value: u16,
+    },
     /// Copy files the desktop's file chooser picks into the Performances
     /// or (with `midi`) the MIDI folder.
     Import { midi: bool },
@@ -469,6 +480,7 @@ impl Worker {
             Command::ReadBank { bank, again } => self.read_bank(bank, again),
             Command::ReadSystem => self.read_system(),
             Command::SetSystem { address, value } => self.set_system(address, value),
+            Command::SetParam { param, part, value } => self.set_param(param, part, value),
             cmd => {
                 if self.link.is_none() {
                     self.set(|s| s.done = Some("The MODX isn't connected.".into()));
@@ -549,6 +561,7 @@ impl Worker {
         match result {
             Ok(p) => self.set(|s| {
                 s.performance = Some(Summary::of(&p));
+                s.edit = Some(Arc::new(p));
                 s.message = None;
             }),
             // It may have been unplugged or switched off: look again.
@@ -661,6 +674,65 @@ impl Worker {
                 });
             }
             Ok(None) => s.done = Some(format!("{}: the MODX didn't answer.", p.name)),
+            Err(e) => s.done = Some(e),
+        }
+    }
+
+    fn set_param(&mut self, param: &'static Param, part: u8, value: u16) {
+        let Some(edit) = self.state.lock().unwrap().edit.clone() else {
+            return;
+        };
+        let address = param.address(part);
+        let block = Address::new(address.high(), address.mid(), 0);
+        let at = address.low() as usize;
+        // A switch that is one bit of a byte is set by sending the byte.
+        let bytes = match param.kind {
+            Kind::Bit(b) => {
+                let Some(&byte) = edit.blocks.get(&block).and_then(|d| d.get(at)) else {
+                    return;
+                };
+                let byte = if value != 0 {
+                    byte | (1 << b)
+                } else {
+                    byte & !(1 << b)
+                };
+                vec![byte]
+            }
+            _ => param.bytes(value),
+        };
+        let result = self.link().and_then(|l| {
+            l.send(&Message::parameter_change(DEVICE, address, bytes.clone()))?;
+            std::thread::sleep(Duration::from_millis(30));
+            l.request(address)
+        });
+        let mut s = self.state.lock().unwrap();
+        match result {
+            Ok(Some(back)) => {
+                let mut p = (*edit).clone();
+                if let Some(d) = p.blocks.get_mut(&block) {
+                    for (i, b) in back.iter().enumerate() {
+                        if let Some(x) = d.get_mut(at + i) {
+                            *x = *b;
+                        }
+                    }
+                }
+                let now = p.param(param, part);
+                s.done = Some(if back == bytes {
+                    format!(
+                        "{} is now {}.",
+                        param.name,
+                        now.map_or_else(String::new, |v| p.show(param, part, v))
+                    )
+                } else {
+                    format!(
+                        "{} didn't change as asked: the MODX says {}.",
+                        param.name,
+                        now.map_or_else(|| "nothing".into(), |v| p.show(param, part, v))
+                    )
+                });
+                s.edit = Some(Arc::new(p));
+            }
+            Ok(None) => s.done = Some(format!("{}: the MODX didn't answer.", param.name)),
             Err(e) => s.done = Some(e),
         }
     }

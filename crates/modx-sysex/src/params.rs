@@ -82,7 +82,7 @@ impl Kind {
 }
 
 /// A parameter: where it is and how to show it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Param {
     pub name: &'static str,
     /// The editor page it's on.

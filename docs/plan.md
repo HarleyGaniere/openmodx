@@ -37,7 +37,13 @@ finds the MODX and shows the Performance being played.
 3. **Performance page.** Parts with their names and categories; then the
    Part settings (volume, pan, note range, octave, arpeggio...), Elements
    and FM-X operators, effects, Motion Sequencer and control assignments,
-   from the tables in `modx-sysex`.
+   from the tables in `modx-sysex`. *Built, not yet tried on the MODX:*
+   the Performance page shows an overview of the Parts, then Common,
+   Effects and each Part's parameters (Part, Insertion Effects, Scenes,
+   AWM2 Elements, FM-X) by the editor's pages, element by element. One-byte
+   values can be changed: the change goes to the Performance being played
+   and is read back; nothing is stored. Two-byte values, effect
+   parameters, categories and catalog entries are only shown so far.
 4. **Librarian.**
    - Performances: the Preset, User and Library banks by name and
      category, with search; choose one on the MODX; save a Performance to

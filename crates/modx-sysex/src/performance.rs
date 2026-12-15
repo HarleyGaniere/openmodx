@@ -378,6 +378,25 @@ impl Performance {
         }
     }
 
+    /// A parameter's value as an editor would show it, with the effect
+    /// Type's name, the effect parameter's meaning, the sub category's or
+    /// the catalog entry's name when it has one.
+    pub fn show(&self, param: &crate::params::Param, part: u8, v: u16) -> String {
+        if let Some(t) = self.effect_type(param, part) {
+            return format!("{} ({})", param.show(v), t.name);
+        }
+        if let Some(name) = self.sub_category(param, part) {
+            return name.to_string();
+        }
+        if let Some(name) = self.catalog_name(param, part) {
+            return format!("{} ({name})", param.show(v));
+        }
+        match self.effect_slot(param, part) {
+            Some(s) => format!("{:8} {}  ({}: {})", s.format(v), s.name, v, s.range),
+            None => param.show(v),
+        }
+    }
+
     pub fn part_name(&self, part: u8) -> Option<String> {
         self.blocks.get(&part_common(part)).map(|d| text(d))
     }
