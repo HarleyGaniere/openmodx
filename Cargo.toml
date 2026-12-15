@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/modx-sysex", "crates/openmodx", "crates/openmodx-plugin", "tools/xdrive", "xtask"]
+exclude = ["vendor"]
 
 [workspace.package]
 edition = "2021"
@@ -10,3 +11,8 @@ authors = ["Harley Ganiere"]
 [profile.release]
 lto = "thin"
 strip = "symbols"
+
+# nih-plug with host-driven editor resizing (see vendor/nih-plug/PATCHES.md).
+[patch."https://github.com/robbert-vdh/nih-plug.git"]
+nih_plug = { path = "vendor/nih-plug" }
+nih_plug_egui = { path = "vendor/nih-plug/nih_plug_egui" }

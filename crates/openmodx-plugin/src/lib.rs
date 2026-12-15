@@ -53,7 +53,7 @@ impl Default for OpenModxPlugin {
     fn default() -> Self {
         Self {
             params: Arc::new(PluginParams {
-                editor_state: EguiState::from_size(900, 600),
+                editor_state: EguiState::from_size_resizable(1100, 720, 760, 480),
                 theme: Arc::new(RwLock::new(None)),
                 monitor: Arc::new(RwLock::new(monitor::Settings::default())),
                 port: Arc::new(RwLock::new(None)),
