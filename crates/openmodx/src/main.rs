@@ -369,13 +369,18 @@ fn write(
     }
 
     let backup = format!("{path}.before.syx");
-    let before = read_slot(port, device, slot, wait_ms)?;
-    std::fs::write(&backup, before.concat()).map_err(|e| format!("{backup}: {e}"))?;
-    let old = Performance::from_dumps(&dumps_of(&before)).ok();
-    eprintln!(
-        "Saved what {slot} held (\"{}\") to {backup}.",
-        old.and_then(|p| p.name()).unwrap_or_default()
-    );
+    match read_slot(port, device, slot, wait_ms) {
+        Ok(before) => {
+            std::fs::write(&backup, before.concat()).map_err(|e| format!("{backup}: {e}"))?;
+            let old = Performance::from_dumps(&dumps_of(&before)).ok();
+            eprintln!(
+                "Saved what {slot} held (\"{}\") to {backup}.",
+                old.and_then(|p| p.name()).unwrap_or_default()
+            );
+        }
+        Err(e) if e == EMPTY => eprintln!("{slot} is empty: nothing to save first."),
+        Err(e) => return Err(e),
+    }
 
     let mut out = ports::connect_out("openmodx", port)?;
     for d in out_dumps {
@@ -432,11 +437,16 @@ fn list(port: &str, device: u8, bank: &str, wait_ms: u64) -> ports::Result<()> {
                     p.parts().len()
                 );
             }
+            Err(e) if e == EMPTY => println!("{slot:12} (empty)"),
             Err(e) => println!("{slot:12} ({e})"),
         }
     }
     Ok(())
 }
+
+/// What `read_slot` says when nothing at all came back: the MODX
+/// doesn't answer for an empty User or Library slot.
+const EMPTY: &str = "the slot is empty";
 
 /// Ask for the Performance in `slot` and wait for its footer.
 fn read_slot(port: &str, device: u8, slot: Slot, wait_ms: u64) -> ports::Result<Vec<Vec<u8>>> {
@@ -446,8 +456,16 @@ fn read_slot(port: &str, device: u8, slot: Slot, wait_ms: u64) -> ports::Result<
     out.send(&request).map_err(|e| e.to_string())?;
 
     let mut got = Vec::new();
-    let deadline = Instant::now() + Duration::from_millis(wait_ms);
-    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+    let start = Instant::now();
+    let deadline = start + Duration::from_millis(wait_ms);
+    // An empty slot gets no answer at all, so don't wait the whole time
+    // for its first block.
+    let first = start + Duration::from_millis(wait_ms.min(1000));
+    loop {
+        let until = if got.is_empty() { first } else { deadline };
+        let Some(left) = until.checked_duration_since(Instant::now()) else {
+            break;
+        };
         let Ok(msg) = rx.recv_timeout(left) else {
             break;
         };
@@ -458,6 +476,9 @@ fn read_slot(port: &str, device: u8, slot: Slot, wait_ms: u64) -> ports::Result<
                 return Ok(got);
             }
         }
+    }
+    if got.is_empty() {
+        return Err(EMPTY.to_string());
     }
     Err(format!(
         "the Performance didn't arrive whole in {wait_ms} ms ({} blocks came)",

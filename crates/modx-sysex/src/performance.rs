@@ -320,10 +320,11 @@ impl Performance {
     }
 }
 
-/// A name: the first 20 bytes as ASCII, trailing spaces trimmed.
+/// A name: the first 20 bytes as ASCII, up to a 00 byte, trailing spaces trimmed.
 fn text(data: &[u8]) -> String {
     data.iter()
         .take(NAME_LEN)
+        .take_while(|&&c| c != 0)
         .map(|&c| {
             if (0x20..0x7F).contains(&c) {
                 c as char
@@ -342,6 +343,7 @@ mod slot_tests {
 
     #[test]
     fn slots_and_headers() {
+        assert_eq!(text(b"HG Choir\0\0\0\0\0\0\0\0\0\0\0\0"), "HG Choir");
         let s: Slot = "user2:5".parse().unwrap();
         assert_eq!(s, Slot::User(2, 5));
         assert_eq!(s.header(), Address::new(0x0E, 0x21, 0x04));
