@@ -96,3 +96,14 @@ samples.
 One Library file seen has a waveform whose `DWIM` item is damaged (its
 sizes don't add up). It is kept as it is, and its sound shows as
 damaged.
+
+## New files
+
+A new file (`File::new`) is the header with its sizes, an empty
+catalogue, and a library info area of 80 bytes of FF and a zero count.
+Blocks are added as needed. Entries get numbers counting up from 10001,
+and the header keeps the next free one at 0x3C. A new User waveform is
+numbered after the file's own, and its keybanks get sample numbers after
+the file's highest. Each channel of a WAV is a keybank of its own, as in
+the MODX's own files. This follows what ConvertWithMoss writes when it
+makes waveform-only files.

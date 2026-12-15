@@ -20,6 +20,57 @@ impl Sound {
         self.channels.first().map_or(0, Vec::len)
     }
 
+    /// The sound at another sample rate, through a windowed sinc filter;
+    /// the root stays, the loop moves with it.
+    pub fn resample(&self, to: u32) -> Sound {
+        if self.rate == to || self.rate == 0 || to == 0 {
+            return self.clone();
+        }
+        let ratio = to as f64 / self.rate as f64;
+        let frames = self.frames();
+        let out_frames = ((frames as f64) * ratio).round() as usize;
+        // Below the lower Nyquist frequency when going down.
+        let cutoff = ratio.min(1.0) * 0.97;
+        const HALF: isize = 24;
+        let scale = |p: u32| ((p as f64) * ratio).round() as u32;
+        let channels = self
+            .channels
+            .iter()
+            .map(|c| {
+                (0..out_frames)
+                    .map(|i| {
+                        let x = i as f64 / ratio;
+                        let centre = x.floor() as isize;
+                        let mut sum = 0.0;
+                        for n in centre - HALF + 1..=centre + HALF {
+                            if n < 0 || n as usize >= c.len() {
+                                continue;
+                            }
+                            let t = x - n as f64;
+                            let w = 0.5 + 0.5 * (std::f64::consts::PI * t / HALF as f64).cos();
+                            let s = if t.abs() < 1e-9 {
+                                cutoff
+                            } else {
+                                (std::f64::consts::PI * t * cutoff).sin()
+                                    / (std::f64::consts::PI * t)
+                            };
+                            sum += c[n as usize] as f64 * s * w;
+                        }
+                        sum.round().clamp(-32768.0, 32767.0) as i16
+                    })
+                    .collect()
+            })
+            .collect();
+        Sound {
+            rate: to,
+            channels,
+            root: self.root,
+            looped: self
+                .looped
+                .map(|(a, b)| (scale(a), scale(b).min(out_frames.saturating_sub(1) as u32))),
+        }
+    }
+
     pub fn write(&self) -> Vec<u8> {
         let ch = self.channels.len().max(1) as u16;
         let frames = self.frames();

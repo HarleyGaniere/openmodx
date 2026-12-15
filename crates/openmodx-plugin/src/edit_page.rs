@@ -1,27 +1,47 @@
-//! The Editor page: open a MODX or Montage library file (.X8U, .X8L, .X8A,
-//! .X7U, .X7L, .X7A), look through what it holds, see each waveform's key
-//! and velocity zones and their sound, and save the sounds as WAV files.
+//! The Editor page: MODX and Montage library files (.X8U, .X8L, .X8A,
+//! .X7U, .X7L, .X7A). Open one and look through what it holds, or start a
+//! new one; make waveforms from WAV files, set each zone's keys,
+//! velocities, root, level, pan, tuning and loop, and save the result as a
+//! new file to load on the MODX from a USB stick. Zones can be saved as WAV
+//! too.
 //!
-//! Files are only read here; nothing is written to them or to the MODX.
+//! Nothing is written anywhere until Save as, and nothing is sent to the
+//! MODX.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 
 use nih_plug_egui::egui::{self, pos2, vec2, Color32, Rect, RichText, Sense, Stroke, Ui};
+use ysfc::build::{MAX_KEYBANKS, MODX_VERSION, MONTAGE_VERSION, NO_CATEGORY};
+use ysfc::import::{ranges, root_from_name, Take};
+use ysfc::wav::Sound;
 use ysfc::wave::{key_name, Loop, Zone};
-use ysfc::{File, Kind, Waveform};
+use ysfc::{File, Keybank, Kind, Waveform};
 
 use crate::theme::Palette;
 
 /// The extensions of the files this page opens.
 const EXTS: [&str; 6] = ["X8U", "X8L", "X8A", "X7U", "X7L", "X7A"];
 
-/// A file read in.
+/// The kinds of new file.
+const NEW_FILES: [(&str, &str); 4] = [
+    ("MODX User file (.X8U)", "X8U"),
+    ("MODX Library file (.X8L)", "X8L"),
+    ("Montage User file (.X7U)", "X7U"),
+    ("Montage Library file (.X7L)", "X7L"),
+];
+
+/// A file being looked at or changed.
 pub struct Opened {
-    pub path: PathBuf,
+    /// Where it was read from or last saved; `None` for a new file.
+    pub path: Option<PathBuf>,
+    /// Its extension, upper case.
+    pub ext: String,
     pub file: File,
     pub waves: Vec<Waveform>,
+    /// Changed since it was read or saved.
+    pub changed: bool,
 }
 
 impl Opened {
@@ -29,15 +49,84 @@ impl Opened {
         let raw = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let file = File::read(&raw).map_err(|e| format!("{}: {e}", path.display()))?;
         Ok(Opened {
-            path: path.to_path_buf(),
+            path: Some(path.to_path_buf()),
+            ext: ext_of(path),
             waves: file.waveforms(),
             file,
+            changed: false,
         })
+    }
+
+    /// A new, empty file.
+    pub fn new(ext: &str) -> Opened {
+        let version = if ext.starts_with("X8") {
+            MODX_VERSION
+        } else {
+            MONTAGE_VERSION
+        };
+        Opened {
+            path: None,
+            ext: ext.to_string(),
+            file: File::new(version),
+            waves: Vec::new(),
+            changed: false,
+        }
+    }
+
+    pub fn name(&self) -> String {
+        match &self.path {
+            Some(p) => p
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            None => format!("New file.{}", self.ext),
+        }
+    }
+
+    fn instrument(&self) -> &'static str {
+        if self.ext.starts_with("X8") {
+            "MODX"
+        } else if self.ext.starts_with("X7") {
+            "Montage"
+        } else {
+            self.file.instrument()
+        }
     }
 
     fn sound(&self, wave: usize) -> Option<&[u8]> {
         self.file.data(Kind::Sound).get(wave).copied()
     }
+
+    /// Every keybank's samples of a waveform, if they can all be read.
+    fn samples(&self, wave: usize) -> Option<Vec<Vec<i16>>> {
+        let w = self.waves.get(wave)?;
+        let sound = self.sound(wave)?;
+        (0..w.keybanks.len()).map(|k| w.samples(sound, k)).collect()
+    }
+
+    /// The name offered when saving.
+    fn save_name(&self) -> String {
+        match &self.path {
+            Some(p) if !self.changed => p
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            Some(p) => format!(
+                "{} edited.{}",
+                p.file_stem()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                self.ext
+            ),
+            None => format!("New waveforms.{}", self.ext),
+        }
+    }
+}
+
+fn ext_of(path: &Path) -> String {
+    path.extension()
+        .map(|e| e.to_string_lossy().to_ascii_uppercase())
+        .unwrap_or_default()
 }
 
 /// What the left side has picked.
@@ -47,12 +136,30 @@ enum Show {
     Wave(usize),
 }
 
+/// Where WAV files go once read.
+#[derive(Clone, Copy)]
+enum Into {
+    NewWaveform,
+    Zones(usize),
+}
+
 enum Job {
     Choose(Receiver<Option<PathBuf>>),
     Open(Receiver<Result<Opened, String>>),
     /// Saving WAVs: which zones, once a folder is chosen.
     ChooseFolder(Receiver<Option<PathBuf>>, usize, Option<usize>),
     Export(Receiver<String>),
+    ChooseWavs(Receiver<Vec<PathBuf>>, Into),
+    Import(Receiver<Result<Vec<Take>, String>>, Into),
+    ChooseSave(Receiver<Option<PathBuf>>),
+    Save(Receiver<Result<PathBuf, String>>),
+}
+
+/// Something that would drop unsaved changes, waiting for a yes.
+enum Pending {
+    Open,
+    New(&'static str),
+    RemoveWave(usize),
 }
 
 /// A zone's sound drawn small: per column, each channel's lowest and
@@ -72,19 +179,28 @@ pub struct EditPage {
     show: Option<Show>,
     zone: usize,
     peaks: Option<Peaks>,
+    pending: Option<Pending>,
+    /// The waveform name being typed, and for which waveform.
+    naming: Option<(usize, String)>,
+    /// Changes asked for while drawing, made once the frame is drawn.
+    queued: Vec<Change>,
 }
+
+type Change = Box<dyn FnOnce(&mut Opened) -> Result<(), String> + Send>;
 
 impl EditPage {
     pub fn ui(&mut self, ui: &mut Ui, pal: &Palette) {
         self.poll(ui.ctx());
         self.top(ui, pal);
+        self.confirm(ui, pal);
         let Some(op) = self.opened.clone() else {
             ui.add_space(24.0);
             ui.label(
                 RichText::new(
                     "Open a MODX or Montage file (.X8U, .X8L, .X8A, .X7U, .X7L or .X7A) \
-                     to see what it holds: its Performances, Live Sets and waveforms. \
-                     Opening a file changes nothing.",
+                     to see what it holds, or start a new file and make waveforms in it \
+                     from WAV files. Nothing is written until you save, and then only \
+                     to the file you choose.",
                 )
                 .color(pal.dim),
             );
@@ -107,13 +223,61 @@ impl EditPage {
                 Some(Show::Wave(i)) if i < op.waves.len() => self.wave(ui, &op, i, pal),
                 Some(Show::Kind(k)) => list(ui, &op, k, pal),
                 _ => {
-                    ui.label(RichText::new("Pick something on the left.").color(pal.dim));
+                    ui.label(
+                        RichText::new(if op.file.blocks.is_empty() {
+                            "An empty file. Add a waveform from WAV files on the left."
+                        } else {
+                            "Pick something on the left."
+                        })
+                        .color(pal.dim),
+                    );
                 }
             });
+        drop(op);
+        for change in std::mem::take(&mut self.queued) {
+            self.edit(change);
+        }
+    }
+
+    /// Asks for a change while drawing; it's made once the frame is drawn.
+    fn queue(&mut self, f: impl FnOnce(&mut Opened) -> Result<(), String> + Send + 'static) {
+        self.queued.push(Box::new(f));
     }
 
     fn busy(&self) -> bool {
         self.job.is_some()
+    }
+
+    fn changed(&self) -> bool {
+        self.opened.as_ref().is_some_and(|o| o.changed)
+    }
+
+    /// Changes the file, if no save or export is reading it just now.
+    fn edit(&mut self, f: impl FnOnce(&mut Opened) -> Result<(), String>) {
+        let Some(arc) = self.opened.as_mut() else {
+            return;
+        };
+        let Some(op) = Arc::get_mut(arc) else {
+            self.message = Some("The file is being saved; try again in a moment.".into());
+            return;
+        };
+        match f(op) {
+            Ok(()) => {
+                op.waves = op.file.waveforms();
+                op.changed = true;
+            }
+            Err(e) => self.message = Some(e),
+        }
+    }
+
+    fn spawn<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Receiver<T> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = std::thread::Builder::new()
+            .name("openmodx-editor".into())
+            .spawn(move || {
+                let _ = tx.send(f());
+            });
+        rx
     }
 
     fn poll(&mut self, ctx: &egui::Context) {
@@ -130,7 +294,9 @@ impl EditPage {
                 Err(Empty) => self.job = Some(Job::Open(rx)),
                 Ok(Ok(op)) => {
                     self.message = None;
-                    self.path_text = op.path.display().to_string();
+                    if let Some(p) = &op.path {
+                        self.path_text = p.display().to_string();
+                    }
                     self.show = op
                         .file
                         .kinds()
@@ -142,6 +308,7 @@ impl EditPage {
                     }
                     self.zone = 0;
                     self.peaks = None;
+                    self.naming = None;
                     self.opened = Some(Arc::new(op));
                 }
                 Ok(Err(e)) => self.message = Some(e),
@@ -151,13 +318,9 @@ impl EditPage {
                 Err(Empty) => self.job = Some(Job::ChooseFolder(rx, wave, zone)),
                 Ok(Some(dir)) => {
                     if let Some(op) = self.opened.clone() {
-                        let (tx, rx) = std::sync::mpsc::channel();
-                        let _ = std::thread::Builder::new()
-                            .name("openmodx-export".into())
-                            .spawn(move || {
-                                let _ = tx.send(export(&op, wave, zone, &dir));
-                            });
-                        self.job = Some(Job::Export(rx));
+                        self.job = Some(Job::Export(Self::spawn(move || {
+                            export(&op, wave, zone, &dir)
+                        })));
                     }
                 }
                 _ => {}
@@ -167,51 +330,226 @@ impl EditPage {
                 Ok(m) => self.message = Some(m),
                 Err(_) => {}
             },
+            Job::ChooseWavs(rx, into) => match rx.try_recv() {
+                Err(Empty) => self.job = Some(Job::ChooseWavs(rx, into)),
+                Ok(paths) if !paths.is_empty() => {
+                    self.job = Some(Job::Import(Self::spawn(move || read_wavs(&paths)), into));
+                }
+                _ => {}
+            },
+            Job::Import(rx, into) => match rx.try_recv() {
+                Err(Empty) => self.job = Some(Job::Import(rx, into)),
+                Ok(Ok(takes)) => self.add(takes, into),
+                Ok(Err(e)) => self.message = Some(e),
+                Err(_) => {}
+            },
+            Job::ChooseSave(rx) => match rx.try_recv() {
+                Err(Empty) => self.job = Some(Job::ChooseSave(rx)),
+                Ok(Some(path)) => {
+                    if let Some(op) = self.opened.clone() {
+                        self.job = Some(Job::Save(Self::spawn(move || save(&op, path))));
+                    }
+                }
+                _ => {}
+            },
+            Job::Save(rx) => match rx.try_recv() {
+                Err(Empty) => self.job = Some(Job::Save(rx)),
+                Ok(Ok(path)) => {
+                    self.message = Some(format!(
+                        "Saved {}. Copy it to a USB stick and load it on the MODX with \
+                         [UTILITY] > Contents > Load.",
+                        path.display()
+                    ));
+                    self.path_text = path.display().to_string();
+                    if let Some(op) = self.opened.as_mut().and_then(Arc::get_mut) {
+                        op.ext = ext_of(&path);
+                        op.path = Some(path);
+                        op.changed = false;
+                    }
+                }
+                Ok(Err(e)) => self.message = Some(e),
+                Err(_) => {}
+            },
         }
     }
 
     /// Starts reading `path`.
     pub fn open(&mut self, path: PathBuf) {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let _ = std::thread::Builder::new()
-            .name("openmodx-open".into())
-            .spawn(move || {
-                let _ = tx.send(Opened::read(&path));
-            });
-        self.job = Some(Job::Open(rx));
+        self.job = Some(Job::Open(Self::spawn(move || Opened::read(&path))));
+    }
+
+    fn choose_open(&mut self) {
+        self.job = Some(Job::Choose(Self::spawn(|| {
+            crate::desktop::choose_any(
+                "Open a MODX or Montage file",
+                "MODX and Montage files",
+                &EXTS,
+            )
+            .ok()
+            .flatten()
+        })));
+    }
+
+    fn start_new(&mut self, ext: &str) {
+        self.opened = Some(Arc::new(Opened::new(ext)));
+        self.path_text.clear();
+        self.show = None;
+        self.zone = 0;
+        self.peaks = None;
+        self.naming = None;
+        self.message =
+            Some("A new, empty file. Add a waveform from WAV files, then Save as.".into());
+    }
+
+    fn choose_wavs(&mut self, into: Into) {
+        let title = match into {
+            Into::NewWaveform => "WAV files for a new waveform",
+            Into::Zones(_) => "WAV files to add as zones",
+        };
+        self.job = Some(Job::ChooseWavs(
+            Self::spawn(move || {
+                crate::desktop::choose_many(title, "WAV files", &["wav"]).unwrap_or_default()
+            }),
+            into,
+        ));
+    }
+
+    fn choose_save(&mut self) {
+        let Some(op) = &self.opened else { return };
+        let name = op.save_name();
+        let ext = op.ext.clone();
+        self.job = Some(Job::ChooseSave(Self::spawn(move || {
+            crate::desktop::choose_save(
+                "Save the file as",
+                "MODX and Montage files",
+                &[ext.as_str()],
+                &name,
+            )
+            .ok()
+            .flatten()
+        })));
+    }
+
+    /// Puts WAV files read in into the file.
+    fn add(&mut self, mut takes: Vec<Take>, into: Into) {
+        if takes.is_empty() {
+            return;
+        }
+        let count = takes.len();
+        match into {
+            Into::NewWaveform => {
+                let roots: Vec<u8> = takes.iter().map(|t| t.root).collect();
+                for (t, (keys, vel)) in takes.iter_mut().zip(ranges(&roots)) {
+                    t.keys = keys;
+                    t.velocities = vel;
+                }
+                let name = common_name(&takes);
+                let mut added = None;
+                self.edit(|op| {
+                    let (keybanks, sounds) = keybanks_of(&op.file, &takes);
+                    if keybanks.len() > MAX_KEYBANKS {
+                        return Err(too_many(keybanks.len()));
+                    }
+                    op.file.add_waveform(&name, NO_CATEGORY, &keybanks, &sounds);
+                    added = Some(op.file.waveforms().len() - 1);
+                    Ok(())
+                });
+                if let Some(i) = added {
+                    self.show = Some(Show::Wave(i));
+                    self.zone = 0;
+                    self.message = Some(format!(
+                        "Made \"{name}\" from {count} WAV file{}, the keys shared out by their \
+                         root notes.",
+                        if count == 1 { "" } else { "s" }
+                    ));
+                }
+            }
+            Into::Zones(i) => {
+                for t in &mut takes {
+                    t.keys = (t.root, t.root);
+                }
+                let mut done = false;
+                self.edit(|op| {
+                    let w = op.waves.get(i).ok_or("That waveform is gone.")?.clone();
+                    let mut sounds = op.samples(i).ok_or(
+                        "This waveform's sound can't be read, so nothing can be added to it.",
+                    )?;
+                    let (new_k, new_s) = keybanks_of(&op.file, &takes);
+                    let mut keybanks = w.keybanks.clone();
+                    keybanks.extend(new_k);
+                    sounds.extend(new_s);
+                    if keybanks.len() > MAX_KEYBANKS {
+                        return Err(too_many(keybanks.len()));
+                    }
+                    op.file.set_waveform(i, &keybanks, &sounds);
+                    done = true;
+                    Ok(())
+                });
+                self.peaks = None;
+                if done {
+                    self.message =
+                        Some(format!(
+                        "Added {count} zone{} on {} only. \"Share the keys out\" spreads every \
+                         zone over the keys by its root.",
+                        if count == 1 { "" } else { "s" },
+                        if count == 1 { "its root key" } else { "their root keys" }
+                    ));
+                }
+            }
+        }
     }
 
     fn top(&mut self, ui: &mut Ui, pal: &Palette) {
         ui.horizontal(|ui| {
+            let free = !self.busy();
             if ui
-                .add_enabled(!self.busy(), egui::Button::new("Open a file…"))
+                .add_enabled(free, egui::Button::new("Open a file…"))
                 .on_hover_text("A MODX or Montage file: .X8U, .X8L, .X8A, .X7U, .X7L or .X7A")
                 .clicked()
             {
-                let (tx, rx) = std::sync::mpsc::channel();
-                let _ = std::thread::Builder::new()
-                    .name("openmodx-choose".into())
-                    .spawn(move || {
-                        let chosen = crate::desktop::choose_any(
-                            "Open a MODX or Montage file",
-                            "MODX and Montage files",
-                            &EXTS,
-                        );
-                        let _ = tx.send(chosen.ok().flatten());
-                    });
-                self.job = Some(Job::Choose(rx));
+                if self.changed() {
+                    self.pending = Some(Pending::Open);
+                } else {
+                    self.choose_open();
+                }
+            }
+            ui.add_enabled_ui(free, |ui| {
+                ui.menu_button("New file", |ui| {
+                    for (label, ext) in NEW_FILES {
+                        if ui.button(label).clicked() {
+                            if self.changed() {
+                                self.pending = Some(Pending::New(ext));
+                            } else {
+                                self.start_new(ext);
+                            }
+                            ui.close_menu();
+                        }
+                    }
+                });
+            });
+            let can_save = free && self.opened.as_ref().is_some_and(|o| !o.file.blocks.is_empty());
+            if ui
+                .add_enabled(can_save, egui::Button::new("Save as…"))
+                .on_hover_text("Saves it as a new file; the file it came from is left as it was unless you pick it")
+                .clicked()
+            {
+                self.choose_save();
             }
             let field = ui.add(
                 egui::TextEdit::singleline(&mut self.path_text)
-                    .hint_text("or type its path and press Enter")
+                    .hint_text("or type a file's path and press Enter")
                     .desired_width((ui.available_width() - 40.0).max(120.0)),
             );
             if field.lost_focus()
                 && ui.input(|i| i.key_pressed(egui::Key::Enter))
                 && !self.path_text.trim().is_empty()
-                && !self.busy()
+                && free
             {
-                self.open(PathBuf::from(self.path_text.trim()));
+                if self.changed() {
+                    self.pending = Some(Pending::Open);
+                } else {
+                    self.open(PathBuf::from(self.path_text.trim()));
+                }
             }
             if self.busy() {
                 ui.spinner();
@@ -223,17 +561,112 @@ impl EditPage {
         }
     }
 
+    fn confirm(&mut self, ui: &mut Ui, pal: &Palette) {
+        let Some(pending) = &self.pending else { return };
+        let (title, text, yes) = match pending {
+            Pending::Open | Pending::New(_) => (
+                "Drop the changes?".to_string(),
+                format!(
+                    "The changes to {} aren't saved. Drop them?",
+                    self.opened.as_ref().map(|o| o.name()).unwrap_or_default()
+                ),
+                "Drop them",
+            ),
+            Pending::RemoveWave(i) => {
+                let name = self
+                    .opened
+                    .as_ref()
+                    .and_then(|o| o.waves.get(*i))
+                    .map(|w| w.name.trim().to_string())
+                    .unwrap_or_default();
+                let perfs = self
+                    .opened
+                    .as_ref()
+                    .map_or(0, |o| o.file.entries(Kind::Performance).len());
+                (
+                    format!("Remove \"{name}\"?"),
+                    if perfs > 0 {
+                        "It goes from this copy of the file only. Performances in the file that \
+                         play it will be missing it."
+                            .to_string()
+                    } else {
+                        "It goes from this copy of the file only.".to_string()
+                    },
+                    "Remove it",
+                )
+            }
+        };
+        let mut answer = None;
+        egui::Modal::new(egui::Id::new("edit-confirm")).show(ui.ctx(), |ui| {
+            ui.set_width(420.0);
+            ui.label(RichText::new(title).size(17.0).color(pal.text));
+            ui.add_space(6.0);
+            ui.label(text);
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if ui.button(yes).clicked() {
+                    answer = Some(true);
+                }
+                if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    answer = Some(false);
+                }
+            });
+        });
+        match answer {
+            Some(true) => match self.pending.take() {
+                Some(Pending::Open) => {
+                    if let Some(op) = self.opened.as_mut().and_then(Arc::get_mut) {
+                        op.changed = false;
+                    }
+                    if self.path_text.trim().is_empty()
+                        || self
+                            .opened
+                            .as_ref()
+                            .and_then(|o| o.path.as_ref())
+                            .map(|p| p.display().to_string())
+                            == Some(self.path_text.trim().to_string())
+                    {
+                        self.choose_open();
+                    } else {
+                        self.open(PathBuf::from(self.path_text.trim()));
+                    }
+                }
+                Some(Pending::New(ext)) => self.start_new(ext),
+                Some(Pending::RemoveWave(i)) => {
+                    self.peaks = None;
+                    self.edit(|op| {
+                        op.file.remove_waveform(i);
+                        Ok(())
+                    });
+                    let left = self.opened.as_ref().map_or(0, |o| o.waves.len());
+                    self.show = (left > 0).then(|| Show::Wave(i.min(left - 1)));
+                    self.zone = 0;
+                }
+                None => {}
+            },
+            Some(false) => self.pending = None,
+            None => {}
+        }
+    }
+
     fn contents(&mut self, ui: &mut Ui, op: &Opened, pal: &Palette) {
-        let name = op
-            .path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        ui.label(RichText::new(name).strong());
+        ui.label(
+            RichText::new(format!(
+                "{}{}",
+                op.name(),
+                if op.changed { " •" } else { "" }
+            ))
+            .strong(),
+        )
+        .on_hover_text(if op.changed {
+            "Changed, not saved yet"
+        } else {
+            ""
+        });
         ui.label(
             RichText::new(format!(
                 "{} file, version {}",
-                ysfc::instrument_of(&op.path).unwrap_or(op.file.instrument()),
+                op.instrument(),
                 op.file.version()
             ))
             .color(pal.dim),
@@ -253,9 +686,6 @@ impl EditPage {
                         self.show = Some(Show::Kind(kind));
                     }
                 }
-                if op.waves.is_empty() {
-                    return;
-                }
                 ui.add_space(10.0);
                 ui.label(RichText::new(format!("Waveforms ({})", op.waves.len())).strong());
                 for (i, w) in op.waves.iter().enumerate() {
@@ -264,6 +694,17 @@ impl EditPage {
                         self.show = Some(Show::Wave(i));
                         self.zone = 0;
                     }
+                }
+                ui.add_space(6.0);
+                if ui
+                    .add_enabled(!self.busy(), egui::Button::new("Add a waveform from WAVs…"))
+                    .on_hover_text(
+                        "Each WAV file becomes a zone. Its root note comes from the WAV itself, \
+                         else from a note in its name (\"Piano C3.wav\"; C3 is middle C), else C3.",
+                    )
+                    .clicked()
+                {
+                    self.choose_wavs(Into::NewWaveform);
                 }
             });
     }
@@ -274,17 +715,19 @@ impl EditPage {
         if self.zone >= zones.len() {
             self.zone = 0;
         }
-        ui.heading(w.name.trim());
+        self.name_field(ui, w, i);
         let bank = match w.bank() {
             1 => "User".to_string(),
             b => format!("Library {}", b.saturating_sub(1)),
         };
         ui.label(
             RichText::new(format!(
-                "{bank} {} · {} keybanks in {} zones",
+                "{bank} {} · {} keybank{} in {} zone{}",
                 w.number(),
                 w.keybanks.len(),
-                zones.len()
+                if w.keybanks.len() == 1 { "" } else { "s" },
+                zones.len(),
+                if zones.len() == 1 { "" } else { "s" }
             ))
             .color(pal.dim),
         );
@@ -294,40 +737,81 @@ impl EditPage {
                     .color(crate::theme::NEUTRAL),
             );
         }
+        let free = !self.busy();
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(
+                    free && w.sounds.is_some(),
+                    egui::Button::new("Add zones from WAVs…"),
+                )
+                .clicked()
+            {
+                self.choose_wavs(Into::Zones(i));
+            }
+            if ui
+                .add_enabled(
+                    free && zones.len() > 1,
+                    egui::Button::new("Share the keys out"),
+                )
+                .on_hover_text(
+                    "Spreads the zones over the keys by their root notes: each up to halfway to \
+                     the next. Zones on the same root split the velocities.",
+                )
+                .clicked()
+            {
+                let roots: Vec<u8> = zones
+                    .iter()
+                    .map(|z| w.keybanks[z.keybanks[0]].root())
+                    .collect();
+                let mut ks = w.keybanks.clone();
+                for (z, (keys, vel)) in zones.iter().zip(ranges(&roots)) {
+                    for &k in &z.keybanks {
+                        ks[k].set_keys(keys.0, keys.1);
+                        ks[k].set_velocities(vel.0, vel.1);
+                    }
+                }
+                self.queue(move |op| {
+                    op.file.set_keybanks(i, &ks);
+                    Ok(())
+                });
+            }
+            if ui
+                .add_enabled(free, egui::Button::new("Remove this waveform…"))
+                .clicked()
+            {
+                self.pending = Some(Pending::RemoveWave(i));
+            }
+        });
         ui.add_space(8.0);
         if let Some(z) = keymap(ui, w, &zones, self.zone, pal) {
             self.zone = z;
         }
         ui.add_space(10.0);
         self.zone_table(ui, w, &zones, pal);
-        let Some(zone) = zones.get(self.zone) else {
+        let Some(zone) = zones.get(self.zone).cloned() else {
             return;
         };
         ui.add_space(10.0);
         let k = w.keybanks[zone.keybanks[0]];
-        ui.label(RichText::new(format!("Zone {}", self.zone + 1)).strong());
-        let loop_text = match k.looping() {
-            Loop::Off => "no loop".to_string(),
-            Loop::Forward => format!("loops {} .. {}", k.loop_start(), k.end()),
-            Loop::Backward => format!("loops backward {} .. {}", k.loop_start(), k.end()),
-            Loop::Other(v) => format!("loop mode {v}"),
-        };
-        ui.label(
-            RichText::new(format!(
-                "{} samples at {} Hz ({:.2} s), starts at {}, {loop_text}",
-                k.length(),
-                k.rate(),
-                k.length() as f32 / k.rate().max(1) as f32,
-                k.start()
-            ))
-            .color(pal.dim),
-        );
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(format!("Zone {}", self.zone + 1)).strong());
+            ui.label(
+                RichText::new(format!(
+                    "{} samples at {} Hz ({:.2} s)",
+                    k.length(),
+                    k.rate(),
+                    k.length() as f32 / k.rate().max(1) as f32,
+                ))
+                .color(pal.dim),
+            );
+        });
         ui.add_space(4.0);
         let fresh = matches!(&self.peaks, Some(p) if p.wave == i && p.zone == self.zone);
         if !fresh {
             self.peaks = op
                 .sound(i)
-                .and_then(|s| peaks(w, s, zone, 1200))
+                .and_then(|s| peaks(w, s, &zone, 1200))
                 .map(|channels| Peaks {
                     wave: i,
                     zone: self.zone,
@@ -348,6 +832,8 @@ impl EditPage {
             }
         }
         ui.add_space(8.0);
+        self.zone_editor(ui, w, i, &zone);
+        ui.add_space(8.0);
         ui.horizontal(|ui| {
             let free = !self.busy() && w.sounds.is_some();
             if ui
@@ -364,18 +850,269 @@ impl EditPage {
             {
                 self.choose_folder(i, None);
             }
+            if ui
+                .add_enabled(
+                    free && zones.len() > 1,
+                    egui::Button::new("Remove this zone"),
+                )
+                .clicked()
+            {
+                let gone = zone.keybanks.clone();
+                let zone_n = self.zone;
+                self.queue(move |op| {
+                    let w = op.waves.get(i).ok_or("That waveform is gone.")?.clone();
+                    let sounds = op
+                        .samples(i)
+                        .ok_or("This waveform's sound can't be read.")?;
+                    let keep = |n: &usize| !gone.contains(n);
+                    let keybanks: Vec<Keybank> = (0..w.keybanks.len())
+                        .filter(keep)
+                        .map(|n| w.keybanks[n])
+                        .collect();
+                    let sounds: Vec<Vec<i16>> = (0..sounds.len())
+                        .filter(keep)
+                        .map(|n| sounds[n].clone())
+                        .collect();
+                    op.file.set_waveform(i, &keybanks, &sounds);
+                    Ok(())
+                });
+                self.zone = zone_n.saturating_sub(1);
+                self.peaks = None;
+            }
         });
     }
 
-    fn choose_folder(&mut self, wave: usize, zone: Option<usize>) {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let _ = std::thread::Builder::new()
-            .name("openmodx-choose".into())
-            .spawn(move || {
-                let chosen = crate::desktop::choose_folder("Where to save the WAV files");
-                let _ = tx.send(chosen.ok().flatten());
+    fn name_field(&mut self, ui: &mut Ui, w: &Waveform, i: usize) {
+        let mut text = match &self.naming {
+            Some((n, t)) if *n == i => t.clone(),
+            _ => w.name.trim().to_string(),
+        };
+        let r = ui.add(
+            egui::TextEdit::singleline(&mut text)
+                .font(egui::TextStyle::Heading)
+                .char_limit(ysfc::build::NAME_LENGTH.max(w.name.len()))
+                .frame(false)
+                .desired_width(ui.available_width().min(420.0)),
+        );
+        let r = r.on_hover_text("The waveform's name; click to change it");
+        if r.changed() {
+            self.naming = Some((i, text.clone()));
+        }
+        if r.lost_focus() {
+            if let Some((n, t)) = self.naming.take() {
+                let t = t.trim().to_string();
+                if n == i && !t.is_empty() && t != w.name.trim() {
+                    self.queue(move |op| {
+                        op.file.rename_waveform(i, &t);
+                        Ok(())
+                    });
+                }
+            }
+        }
+    }
+
+    /// The picked zone's settings. A setting is only written when its
+    /// control is moved, so looking changes nothing.
+    fn zone_editor(&mut self, ui: &mut Ui, w: &Waveform, i: usize, zone: &Zone) {
+        let first = w.keybanks[zone.keybanks[0]];
+        let mut k = first;
+        let mut moved = false;
+        let last = k.length().saturating_sub(1);
+        let mut pans: Vec<i8> = zone.keybanks.iter().map(|&n| w.keybanks[n].pan()).collect();
+        let mut pan_moved = false;
+        egui::Grid::new("edit-zone-editor")
+            .num_columns(4)
+            .spacing(vec2(12.0, 6.0))
+            .show(ui, |ui| {
+                let (mut lo, mut hi) = k.keys();
+                ui.label("Keys");
+                ui.horizontal(|ui| {
+                    let a = ui.add(key_drag(&mut lo)).changed();
+                    ui.label("to");
+                    let b = ui.add(key_drag(&mut hi)).changed();
+                    if a || b {
+                        k.set_keys(lo.min(hi), hi.max(lo));
+                        moved = true;
+                    }
+                });
+                let (mut vlo, mut vhi) = k.velocities();
+                ui.label("Velocity");
+                ui.horizontal(|ui| {
+                    let a = ui
+                        .add(egui::DragValue::new(&mut vlo).range(1..=127).speed(0.3))
+                        .changed();
+                    ui.label("to");
+                    let b = ui
+                        .add(egui::DragValue::new(&mut vhi).range(1..=127).speed(0.3))
+                        .changed();
+                    if a || b {
+                        k.set_velocities(vlo.min(vhi), vhi.max(vlo));
+                        moved = true;
+                    }
+                });
+                ui.end_row();
+
+                let mut root = k.root();
+                ui.label("Root");
+                if ui
+                    .add(key_drag(&mut root))
+                    .on_hover_text("The key that plays the sound at its own pitch")
+                    .changed()
+                {
+                    k.set_root(root);
+                    moved = true;
+                }
+                let mut level = k.level_db();
+                ui.label("Level");
+                if ui
+                    .add(
+                        egui::Slider::new(&mut level, -95.25..=0.0)
+                            .step_by(0.375)
+                            .suffix(" dB"),
+                    )
+                    .changed()
+                {
+                    k.set_level_db(level);
+                    moved = true;
+                }
+                ui.end_row();
+
+                let mut coarse = k.coarse();
+                let mut fine = k.fine();
+                ui.label("Tune");
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(
+                            egui::DragValue::new(&mut coarse)
+                                .range(-64..=63)
+                                .speed(0.2)
+                                .suffix(" st"),
+                        )
+                        .changed()
+                    {
+                        k.set_coarse(coarse);
+                        moved = true;
+                    }
+                    if ui
+                        .add(
+                            egui::DragValue::new(&mut fine)
+                                .range(-64..=63)
+                                .speed(0.2)
+                                .suffix(" fine"),
+                        )
+                        .changed()
+                    {
+                        k.set_fine(fine);
+                        moved = true;
+                    }
+                });
+                ui.label(if pans.len() == 2 { "Pan L / R" } else { "Pan" });
+                ui.horizontal(|ui| {
+                    for p in pans.iter_mut() {
+                        pan_moved |= ui
+                            .add(
+                                egui::DragValue::new(p)
+                                    .range(-63..=63)
+                                    .speed(0.3)
+                                    .custom_formatter(|n, _| pan_text(n as i8)),
+                            )
+                            .changed();
+                    }
+                });
+                ui.end_row();
+
+                let mut looping = k.looping();
+                ui.label("Loop");
+                egui::ComboBox::from_id_salt("edit-loop")
+                    .selected_text(loop_name(looping))
+                    .show_ui(ui, |ui| {
+                        for l in [Loop::Off, Loop::Forward, Loop::Backward] {
+                            if ui.selectable_value(&mut looping, l, loop_name(l)).changed() {
+                                k.set_looping(l);
+                                if l != Loop::Off && k.loop_start() > k.end() {
+                                    k.set_loop_start(k.start());
+                                }
+                                moved = true;
+                            }
+                        }
+                    });
+                let speed = (last as f64 / 400.0).max(1.0);
+                let (mut start, mut loop_start, mut end) = (k.start(), k.loop_start(), k.end());
+                ui.label("Start · loop · end");
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(
+                            egui::DragValue::new(&mut start)
+                                .range(0..=last)
+                                .speed(speed),
+                        )
+                        .on_hover_text("Where it starts playing, in samples")
+                        .changed()
+                    {
+                        k.set_start(start.min(k.end()));
+                        moved = true;
+                    }
+                    if ui
+                        .add_enabled(
+                            k.looping() != Loop::Off,
+                            egui::DragValue::new(&mut loop_start)
+                                .range(0..=last)
+                                .speed(speed),
+                        )
+                        .on_hover_text("Where the loop starts")
+                        .changed()
+                    {
+                        k.set_loop_start(loop_start.min(k.end()));
+                        moved = true;
+                    }
+                    if ui
+                        .add(egui::DragValue::new(&mut end).range(0..=last).speed(speed))
+                        .on_hover_text("The last sample played: the loop's end")
+                        .changed()
+                    {
+                        let floor = if k.looping() == Loop::Off {
+                            k.start()
+                        } else {
+                            k.start().max(k.loop_start())
+                        };
+                        k.set_end(end.max(floor));
+                        moved = true;
+                    }
+                });
+                ui.end_row();
             });
-        self.job = Some(Job::ChooseFolder(rx, wave, zone));
+        if !moved && !pan_moved {
+            return;
+        }
+        let mut ks = w.keybanks.clone();
+        for (p, &n) in pans.iter().zip(&zone.keybanks) {
+            let own = w.keybanks[n];
+            let mut kb = if moved { k } else { own };
+            // Each keybank keeps its own sound's numbers.
+            kb.set_sample_number(own.sample_number());
+            kb.set_length(own.length());
+            kb.0[11] = own.channels();
+            kb.0[5] = own.0[5];
+            if pan_moved && *p != own.pan() {
+                kb.set_pan(*p);
+            }
+            ks[n] = kb;
+        }
+        self.queue(move |op| {
+            op.file.set_keybanks(i, &ks);
+            Ok(())
+        });
+    }
+    fn choose_folder(&mut self, wave: usize, zone: Option<usize>) {
+        self.job = Some(Job::ChooseFolder(
+            Self::spawn(|| {
+                crate::desktop::choose_folder("Where to save the WAV files")
+                    .ok()
+                    .flatten()
+            }),
+            wave,
+            zone,
+        ));
     }
 
     fn zone_table(&mut self, ui: &mut Ui, w: &Waveform, zones: &[Zone], pal: &Palette) {
@@ -419,17 +1156,122 @@ impl EditPage {
                                     .join(" / "),
                             );
                             ui.label(format!("{:+} {:+}", k.coarse(), k.fine()));
-                            ui.label(match k.looping() {
-                                Loop::Off => "off",
-                                Loop::Forward => "forward",
-                                Loop::Backward => "backward",
-                                Loop::Other(_) => "?",
-                            });
+                            ui.label(loop_name(k.looping()));
                             ui.end_row();
                         }
                     });
             });
     }
+}
+
+/// A key, shown and typed as a note name (C3 = 60) or a number.
+fn key_drag(v: &mut u8) -> egui::DragValue<'_> {
+    egui::DragValue::new(v)
+        .range(0..=127)
+        .speed(0.2)
+        .custom_formatter(|n, _| key_name(n as u8))
+        .custom_parser(|s| {
+            root_from_name(s)
+                .map(|n| n as f64)
+                .or_else(|| s.parse().ok())
+        })
+}
+
+fn loop_name(l: Loop) -> &'static str {
+    match l {
+        Loop::Off => "off",
+        Loop::Forward => "forward",
+        Loop::Backward => "backward",
+        Loop::Other(_) => "?",
+    }
+}
+
+fn too_many(n: usize) -> String {
+    format!(
+        "That makes {n} keybanks (one a channel, so two a stereo zone); a waveform holds \
+         {MAX_KEYBANKS}."
+    )
+}
+
+/// The keybanks and samples for WAV files brought in, numbered after the
+/// file's own.
+fn keybanks_of(file: &File, takes: &[Take]) -> (Vec<Keybank>, Vec<Vec<i16>>) {
+    let first = file.next_sample_number();
+    let mut keybanks = Vec::new();
+    let mut sounds = Vec::new();
+    for t in takes {
+        keybanks.extend(t.keybanks(first + keybanks.len() as u32));
+        sounds.extend(t.sound.channels.iter().cloned());
+    }
+    (keybanks, sounds)
+}
+
+/// A name for a waveform made from these WAVs: their file names' common
+/// start, else the first one's name.
+fn common_name(takes: &[Take]) -> String {
+    let stems: Vec<String> = takes
+        .iter()
+        .map(|t| {
+            t.name
+                .rsplit_once('.')
+                .map_or(t.name.clone(), |(s, _)| s.to_string())
+        })
+        .collect();
+    let first = stems.first().cloned().unwrap_or_default();
+    let common: String = first
+        .chars()
+        .enumerate()
+        .take_while(|(n, c)| stems.iter().all(|s| s.chars().nth(*n) == Some(*c)))
+        .map(|(_, c)| c)
+        .collect();
+    let common = common
+        .trim_matches(|c: char| c == ' ' || c == '_' || c == '-')
+        .to_string();
+    if common.len() >= 3 {
+        common
+    } else {
+        first
+    }
+}
+
+/// Reads WAV files (off the window's thread: big ones take a moment).
+fn read_wavs(paths: &[PathBuf]) -> Result<Vec<Take>, String> {
+    let mut takes = Vec::new();
+    for p in paths {
+        let raw = std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?;
+        let sound = Sound::read(&raw).map_err(|e| format!("{}: {e}", p.display()))?;
+        if sound.frames() == 0 {
+            return Err(format!("{} has no sound in it.", p.display()));
+        }
+        let name = p
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        takes.push(Take::new(&name, sound));
+    }
+    takes.sort_by(|a, b| a.root.cmp(&b.root).then_with(|| a.name.cmp(&b.name)));
+    Ok(takes)
+}
+
+/// Writes the file to `path` (adding the extension if it's missing),
+/// checking it reads back first.
+fn save(op: &Opened, mut path: PathBuf) -> Result<PathBuf, String> {
+    if ext_of(&path) != op.ext {
+        let name = format!(
+            "{}.{}",
+            path.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            op.ext
+        );
+        path.set_file_name(name);
+    }
+    let bytes = op.file.write();
+    File::read(&bytes).map_err(|e| format!("The file came out wrong, so it wasn't saved: {e}"))?;
+    let temp = path.with_extension(format!("{}.part", op.ext));
+    std::fs::write(&temp, &bytes).map_err(|e| format!("{}: {e}", temp.display()))?;
+    std::fs::rename(&temp, &path).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(path)
 }
 
 fn pan_text(p: i8) -> String {
@@ -533,7 +1375,7 @@ fn keymap(
             p.rect(
                 r.shrink(0.5),
                 1.0,
-                fill(35),
+                fill(if pal.dark { 35 } else { 30 }),
                 Stroke::new(1.0_f32, fill(160)),
                 egui::StrokeKind::Inside,
             );
@@ -543,7 +1385,7 @@ fn keymap(
         p.rect(
             r.shrink(0.5),
             1.0,
-            fill(120),
+            fill(if pal.dark { 110 } else { 70 }),
             Stroke::new(1.5_f32, pal.accent),
             egui::StrokeKind::Inside,
         );

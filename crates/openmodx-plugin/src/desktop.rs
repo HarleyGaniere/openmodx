@@ -114,6 +114,18 @@ mod portal {
         kind: &str,
         exts: &[&str],
     ) -> zbus::Result<Option<std::path::PathBuf>> {
+        Ok(ask(title, kind, exts, false, None)?.into_iter().next())
+    }
+
+    /// The file chooser: `OpenFile`, for one file or with `multiple` any
+    /// number, or with `save` (the name offered) `SaveFile`.
+    pub fn ask(
+        title: &str,
+        kind: &str,
+        exts: &[&str],
+        multiple: bool,
+        save: Option<&str>,
+    ) -> zbus::Result<Vec<std::path::PathBuf>> {
         use std::collections::HashMap;
         use zbus::zvariant::ObjectPath;
 
@@ -164,23 +176,34 @@ mod portal {
         } else {
             options.insert("filters", Value::from(filter));
         }
+        if multiple {
+            options.insert("multiple", Value::from(true));
+        }
+        if let Some(name) = save {
+            options.insert("current_name", Value::from(name));
+        }
+        let method = if save.is_some() {
+            "SaveFile"
+        } else {
+            "OpenFile"
+        };
         let _handle: zbus::zvariant::OwnedObjectPath =
-            chooser.call("OpenFile", &("", title, options))?;
+            chooser.call(method, &("", title, options))?;
 
         let Some(msg) = answers.next() else {
-            return Ok(None);
+            return Ok(Vec::new());
         };
         let (code, results) = msg
             .body()
             .deserialize::<(u32, HashMap<String, OwnedValue>)>()?;
         if code != 0 {
-            return Ok(None);
+            return Ok(Vec::new());
         }
-        let uri = results
+        let uris = results
             .get("uris")
             .and_then(|v| <Vec<String>>::try_from(v.clone()).ok())
-            .and_then(|u| u.into_iter().next());
-        Ok(uri.and_then(|u| from_uri(&u)))
+            .unwrap_or_default();
+        Ok(uris.iter().filter_map(|u| from_uri(u)).collect())
     }
 
     /// A local path from a `file://` URI.
@@ -260,6 +283,44 @@ pub fn choose_any(
 ) -> Result<Option<std::path::PathBuf>, String> {
     let exts: Vec<&str> = exts.iter().copied().filter(|e| !e.is_empty()).collect();
     portal::choose_file(title, kind, &exts).map_err(|e| e.to_string())
+}
+
+/// Asks the desktop for any number of files ending in `exts`.
+#[cfg(target_os = "linux")]
+pub fn choose_many(
+    title: &str,
+    kind: &str,
+    exts: &[&str],
+) -> Result<Vec<std::path::PathBuf>, String> {
+    portal::ask(title, kind, exts, true, None).map_err(|e| e.to_string())
+}
+
+/// Asks the desktop where to save a file, offering `name`.
+#[cfg(target_os = "linux")]
+pub fn choose_save(
+    title: &str,
+    kind: &str,
+    exts: &[&str],
+    name: &str,
+) -> Result<Option<std::path::PathBuf>, String> {
+    portal::ask(title, kind, exts, false, Some(name))
+        .map(|v| v.into_iter().next())
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn choose_many(_: &str, _: &str, _: &[&str]) -> Result<Vec<std::path::PathBuf>, String> {
+    Err("No file chooser here yet.".into())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn choose_save(
+    _: &str,
+    _: &str,
+    _: &[&str],
+    _: &str,
+) -> Result<Option<std::path::PathBuf>, String> {
+    Err("No file chooser here yet.".into())
 }
 
 /// Drags `path` from the window to wherever the pointer lets go of it,

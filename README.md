@@ -160,6 +160,18 @@ saves each waveform's zones as WAV files with their root key and loop,
 and `--all` lists everything. The layout is in
 [docs/files.md](docs/files.md).
 
+```bash
+openmodx make "My Bells.X8U" --name "My Bells" "Bell C3.wav" "Bell C4.wav"
+```
+
+`make` turns WAV files into a waveform in a new file to load on the MODX
+(`.X8U`, `.X8L`) or Montage (`.X7U`, `.X7L`), or with `--add-to` in a copy
+of another file. Each WAV becomes a zone. Its root note comes from the
+WAV's own sampler data, else from a note in its name (C3 is middle C, as
+the MODX names them), else C3. The keys are shared out between the roots,
+and WAVs on the same root split the velocities. Rates other than 44.1,
+48 or 22.05 kHz are converted to 44.1 kHz. It never overwrites a file.
+
 ### Listening in on another editor
 
 `openmodx relay` opens a virtual port called **OpenMODX Relay** and passes
@@ -239,8 +251,10 @@ target/release/xdrive diff before.png after.png
    Preset, User and Library Live Set banks, their pages and slots; the User
    banks can be changed, with a backup first), Editor (opens MODX and
    Montage library files and shows what they hold: Performances, Live
-   Sets and each waveform's zones drawn over the keys, with their sound,
-   saved as WAV on request), Librarian (the
+   Sets and each waveform's zones drawn over the keys, with their sound;
+   makes new files, and waveforms in them from WAV files; sets each
+   zone's keys, velocities, root, level, pan, tuning and loop; saves
+   zones as WAV and the whole as a new file), Librarian (the
    MIDI and audio takes, of this project or every project, above lanes
    that record from the MODX and play back into it in time with the DAW)
    and Utility (the MODX's UTILITY settings). A hamburger menu holds the

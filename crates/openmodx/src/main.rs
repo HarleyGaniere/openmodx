@@ -141,6 +141,25 @@ enum Command {
         #[arg(long)]
         export: Option<String>,
     },
+    /// Make a waveform from WAV files and save it in a new file to load on
+    /// the MODX (.X8U or .X8L) or Montage (.X7U or .X7L), or with --add-to
+    /// in a copy of another file. Each WAV becomes a zone: its root key
+    /// comes from the WAV's own sampler data, else a note in its name
+    /// ("Piano C3.wav", C3 = 60), else C3, and the keys are shared out
+    /// between the roots. Never overwrites a file.
+    Make {
+        /// The file to make.
+        out: String,
+        /// The waveform's name (up to 20 characters).
+        #[arg(long)]
+        name: String,
+        /// Put it in a copy of this file, after its own waveforms.
+        #[arg(long)]
+        add_to: Option<String>,
+        /// The WAV files.
+        #[arg(required = true)]
+        wavs: Vec<String>,
+    },
     /// Decode a .syx file, or with --hex a relay log or hex text.
     Decode {
         file: String,
@@ -244,6 +263,12 @@ fn run(cli: Cli) -> ports::Result<()> {
             all,
         ),
         Command::Decode { file, hex } => decode(&file, hex),
+        Command::Make {
+            out,
+            name,
+            add_to,
+            wavs,
+        } => libfile::make(&out, &name, add_to.as_deref(), &wavs),
         Command::File {
             path,
             all,

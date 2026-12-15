@@ -24,6 +24,8 @@
 //! [`File::read`] keeps every byte, and [`File::write`] gives back the very
 //! same file when nothing was changed.
 
+pub mod build;
+pub mod import;
 pub mod wav;
 pub mod wave;
 
@@ -57,10 +59,10 @@ const HEADER: usize = 0x40;
 pub struct File {
     /// The first 0x40 bytes. The two sizes in it are worked out again on
     /// writing.
-    header: [u8; HEADER],
+    pub(crate) header: [u8; HEADER],
     /// The order the catalogue lists the blocks in, which need not be the
     /// order they are in.
-    catalogue: Vec<[u8; 4]>,
+    pub(crate) catalogue: Vec<[u8; 4]>,
     /// The library info area, kept as it is.
     pub info: Vec<u8>,
     /// The blocks, in the order they are in the file.
@@ -93,7 +95,9 @@ pub struct Entry {
     /// bank (1 User, 2..9 Library 1..8) << 16 | number.
     pub program: u32,
     pub flags: [u8; 6],
-    pub time: [u8; 4],
+    /// The entry's own number, unique in the file; the header keeps the
+    /// next free one.
+    pub id: u32,
     /// "category:name", e.g. "81:Seattle Cellos" or "256:Gong.wav".
     pub name: Vec<u8>,
     pub title: Vec<u8>,
@@ -128,7 +132,7 @@ impl Entry {
             body.extend(v.to_be_bytes());
         }
         body.extend(self.flags);
-        body.extend(self.time);
+        body.extend(self.id.to_be_bytes());
         body.extend(&self.name);
         body.push(0);
         body.extend(&self.title);
@@ -152,7 +156,7 @@ impl Entry {
             offset: be32(&b[4..]),
             program: be32(&b[8..]),
             flags: b[12..18].try_into().ok()?,
-            time: b[18..22].try_into().ok()?,
+            id: be32(&b[18..]),
             name: rest[..n].to_vec(),
             title: after[..t].to_vec(),
             extra: after[t + 1..].to_vec(),

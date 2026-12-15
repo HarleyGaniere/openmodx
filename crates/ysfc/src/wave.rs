@@ -191,6 +191,15 @@ impl Keybank {
         self.set32(48, v);
     }
 
+    /// The keybank's sample number, unique in the file.
+    pub fn sample_number(&self) -> u32 {
+        self.get32(56)
+    }
+
+    pub fn set_sample_number(&mut self, v: u32) {
+        self.set32(56, v);
+    }
+
     pub fn length(&self) -> u32 {
         self.get32(60)
     }

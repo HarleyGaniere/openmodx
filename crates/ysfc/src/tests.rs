@@ -8,7 +8,7 @@ fn entry(name: &str, program: u32) -> Item {
         offset: 0,
         program,
         flags: [0; 6],
-        time: [0; 4],
+        id: 0,
         name: name.as_bytes().to_vec(),
         title: Vec::new(),
         extra: Vec::new(),
@@ -183,4 +183,73 @@ fn wav_round_trip() {
         ..s
     };
     assert_eq!(Sound::read(&plain.write()).unwrap(), plain);
+}
+
+#[test]
+fn builds_a_new_file() {
+    use crate::build::MODX_VERSION;
+    use crate::import::{spread, Take};
+    let mut f = File::new(MODX_VERSION);
+    let wav = |root| Sound {
+        rate: 44100,
+        channels: vec![vec![1, 2, 3], vec![4, 5, 6]],
+        root: Some(root),
+        looped: None,
+    };
+    let mut takes = vec![
+        Take::new("Low.wav", wav(48)),
+        Take::new("High.wav", wav(72)),
+    ];
+    spread(&mut takes);
+    let mut keybanks = Vec::new();
+    let mut sounds = Vec::new();
+    for t in &takes {
+        keybanks.extend(t.keybanks(f.next_sample_number() + keybanks.len() as u32));
+        sounds.extend(t.sound.channels.clone());
+    }
+    assert_eq!(
+        f.add_waveform("A really long waveform name", 256, &keybanks, &sounds),
+        1
+    );
+    assert_eq!(
+        f.add_waveform("Second", 256, &keybanks[..2], &sounds[..2]),
+        2
+    );
+
+    let bytes = f.write();
+    let g = File::read(&bytes).unwrap();
+    assert_eq!(g.write(), bytes);
+    assert_eq!(g.version(), "5.0.1");
+    assert_eq!(g.info.len(), 81);
+    let w = g.waveforms();
+    assert_eq!(w.len(), 2);
+    assert_eq!(w[0].name, "A really long wavefo");
+    assert_eq!((w[0].bank(), w[0].number(), w[1].number()), (1, 1, 2));
+    assert_eq!(w[0].zones().len(), 2);
+    assert_eq!(w[0].keybanks[2].keys(), (61, 127));
+    assert_eq!(
+        w[0].samples(g.data(Kind::Sound)[0], 3).unwrap(),
+        vec![4, 5, 6]
+    );
+    let ids: Vec<u32> = g
+        .entries(Kind::Waveform)
+        .iter()
+        .chain(g.entries(Kind::Sound).iter())
+        .map(|e| e.id)
+        .collect();
+    assert_eq!(ids, vec![10001, 10003, 10002, 10004]);
+    assert_eq!(g.next_sample_number(), 5);
+
+    let mut h = g.clone();
+    h.rename_waveform(1, "Two");
+    let mut k = h.waveforms()[0].keybanks.clone();
+    k[0].set_root(30);
+    assert!(h.set_keybanks(0, &k));
+    h.remove_waveform(0);
+    let h = File::read(&h.write()).unwrap();
+    let w = h.waveforms();
+    assert_eq!(w.len(), 1);
+    assert_eq!(w[0].name, "Two");
+    assert_eq!(h.data(Kind::Sound)[0].len(), 4 + 2 * (4 + 6));
+    assert_eq!(h.entries(Kind::Waveform)[0].offset, 12);
 }

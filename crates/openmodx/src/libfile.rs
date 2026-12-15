@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use ysfc::wav::Sound;
 use ysfc::wave::{key_name, Loop};
 use ysfc::{File, Kind};
 
@@ -151,5 +152,73 @@ fn export(dir: &str, w: &ysfc::Waveform, sound: &[u8]) -> Result<(), String> {
         std::fs::write(&file, s.write()).map_err(|e| format!("{}: {e}", file.display()))?;
         println!("  wrote {}", file.display());
     }
+    Ok(())
+}
+
+/// `openmodx make`.
+pub fn make(out: &str, name: &str, add_to: Option<&str>, wavs: &[String]) -> Result<(), String> {
+    use ysfc::build::{MODX_VERSION, MONTAGE_VERSION, NO_CATEGORY};
+    use ysfc::import::{spread, Take};
+
+    let out_path = Path::new(out);
+    if out_path.exists() {
+        return Err(format!("{out} is there already: pick another name"));
+    }
+    let mut f = match add_to {
+        Some(p) => {
+            let raw = std::fs::read(p).map_err(|e| format!("{p}: {e}"))?;
+            File::read(&raw).map_err(|e| format!("{p}: {e}"))?
+        }
+        None => File::new(match ysfc::instrument_of(out_path) {
+            Some("MODX") => MODX_VERSION,
+            Some(_) => MONTAGE_VERSION,
+            None => return Err("the file should end in .X8U, .X8L, .X7U or .X7L".into()),
+        }),
+    };
+    let mut takes = Vec::new();
+    for w in wavs {
+        let raw = std::fs::read(w).map_err(|e| format!("{w}: {e}"))?;
+        let sound = Sound::read(&raw).map_err(|e| format!("{w}: {e}"))?;
+        let file_name = Path::new(w)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        takes.push(Take::new(&file_name, sound));
+    }
+    spread(&mut takes);
+    let mut keybanks = Vec::new();
+    let mut sounds = Vec::new();
+    let first = f.next_sample_number();
+    for t in &takes {
+        keybanks.extend(t.keybanks(first + keybanks.len() as u32));
+        sounds.extend(t.sound.channels.iter().cloned());
+    }
+    if keybanks.len() > ysfc::build::MAX_KEYBANKS {
+        return Err(format!(
+            "{} keybanks (one a channel) is more than a waveform holds ({})",
+            keybanks.len(),
+            ysfc::build::MAX_KEYBANKS
+        ));
+    }
+    let n = f.add_waveform(name, NO_CATEGORY, &keybanks, &sounds);
+    for t in &takes {
+        println!(
+            "  {}: {}..{}, velocity {}..{}, root {}, {} Hz",
+            t.name,
+            key_name(t.keys.0),
+            key_name(t.keys.1),
+            t.velocities.0,
+            t.velocities.1,
+            key_name(t.root),
+            t.sound.rate
+        );
+    }
+    let bytes = f.write();
+    File::read(&bytes).map_err(|e| format!("the new file doesn't read back: {e}"))?;
+    std::fs::write(out_path, &bytes).map_err(|e| format!("{out}: {e}"))?;
+    println!(
+        "Made {out}: waveform User {n} \"{name}\", {} zones.",
+        takes.len()
+    );
     Ok(())
 }
