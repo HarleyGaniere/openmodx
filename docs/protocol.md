@@ -969,7 +969,9 @@ columns split apart and its rows compared with the tables in `modx-sysex`:
   named from the Main Category's row. Bass and Drum/Perc have seven, so
   their 7 is unused. No Assign is taken to be 8 for every row, although the
   Data List gives the range as 0..7, which has no room for it after eight
-  names. Not yet checked on the MODX.
+  names. Checked on the MODX with "CFX + FM EP": the PIANO Parts read
+  Piano / Acoustic (0 / 0) and the KEYBOARD Part Keyboard / FM Piano
+  (1 / 1). No Assign as 8 is not yet checked.
 
 ### Disagreements
 
