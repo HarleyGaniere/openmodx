@@ -51,6 +51,9 @@ pub struct Editor {
     lanes: LanesView,
     /// A folder chooser asked for, for the project's takes.
     choosing: Option<std::sync::mpsc::Receiver<Option<std::path::PathBuf>>>,
+    /// The part of the menu opened, by its name: parts open on a click,
+    /// not on hovering.
+    menu_open: Option<&'static str>,
 }
 
 impl Editor {
@@ -68,6 +71,7 @@ impl Editor {
             monitor_open: false,
             lanes: LanesView::new(lanes),
             choosing: None,
+            menu_open: None,
             theme,
             page: Page::Performance,
             librarian: Librarian::default(),
@@ -208,14 +212,23 @@ impl Editor {
                 let _ = std::process::Command::new("xdg-open").arg(root).spawn();
                 ui.close_menu();
             }
-            ui.menu_button("About OpenMODX", |ui| {
-                ui.label(RichText::new(format!("OpenMODX {}", env!("CARGO_PKG_VERSION"))).strong());
-                ui.label(
-                    RichText::new("Edit and keep the Yamaha MODX's Performances.").color(pal.dim),
-                );
-                ui.label(RichText::new("GPL-3.0-or-later").color(pal.dim));
-            });
+            if fold(ui, &mut self.menu_open, "About OpenMODX") {
+                ui.indent("about", |ui| {
+                    ui.label(
+                        RichText::new(format!("OpenMODX {}", env!("CARGO_PKG_VERSION"))).strong(),
+                    );
+                    ui.label(
+                        RichText::new("Edit and keep the Yamaha MODX's Performances.")
+                            .color(pal.dim),
+                    );
+                    ui.label(RichText::new("GPL-3.0-or-later").color(pal.dim));
+                });
+            }
         });
+        // The menu opens with its parts closed.
+        if r.response.clicked() {
+            self.menu_open = None;
+        }
         // Three lines, as Breeze draws the menu icon.
         let r = r.response.on_hover_text("Menu");
         let c = r.rect.center();
@@ -241,7 +254,10 @@ impl Editor {
                 }
             }
         }
-        ui.menu_button("Project", |ui| {
+        if !fold(ui, &mut self.menu_open, "Project") {
+            return;
+        }
+        ui.indent("project", |ui| {
             let lanes = self.lanes.lanes().clone();
             let mut arr = lanes.arrangement();
             ui.label(RichText::new("The project's name").strong());
@@ -295,7 +311,10 @@ impl Editor {
         send: &mut dyn FnMut(Command),
         pal: &Palette,
     ) {
-        ui.menu_button("MIDI port", |ui| {
+        if !fold(ui, &mut self.menu_open, "MIDI port") {
+            return;
+        }
+        ui.indent("port", |ui| {
             ui.label(RichText::new("The MODX's MIDI port").strong());
             let current = self.port.read().unwrap().clone();
             let mut choice = current.clone();
@@ -326,7 +345,10 @@ impl Editor {
 
     fn theme_menu(&mut self, ui: &mut Ui) {
         let current = *self.theme.read().unwrap();
-        ui.menu_button("Theme", |ui| {
+        if !fold(ui, &mut self.menu_open, "Theme") {
+            return;
+        }
+        ui.indent("theme", |ui| {
             for (choice, name) in [
                 (None, "Follow the desktop"),
                 (Some(Theme::Light), "Breeze Light"),
@@ -339,6 +361,42 @@ impl Editor {
             }
         });
     }
+}
+
+/// A part of the menu that opens in place when clicked, with an arrow
+/// showing whether it's open. Returns whether it's open.
+fn fold(ui: &mut Ui, open: &mut Option<&'static str>, name: &'static str) -> bool {
+    let is = *open == Some(name);
+    let r = ui.add(
+        egui::Button::new(name)
+            .frame(false)
+            .min_size(egui::vec2(ui.available_width(), 22.0)),
+    );
+    if r.clicked() {
+        *open = if is { None } else { Some(name) };
+    }
+    let is = *open == Some(name);
+    let c = egui::pos2(r.rect.right() - 10.0, r.rect.center().y);
+    let color = ui.visuals().widgets.inactive.fg_stroke.color;
+    let points = if is {
+        vec![
+            egui::pos2(c.x - 4.0, c.y - 2.0),
+            egui::pos2(c.x + 4.0, c.y - 2.0),
+            egui::pos2(c.x, c.y + 3.0),
+        ]
+    } else {
+        vec![
+            egui::pos2(c.x - 2.0, c.y - 4.0),
+            egui::pos2(c.x + 3.0, c.y),
+            egui::pos2(c.x - 2.0, c.y + 4.0),
+        ]
+    };
+    ui.painter().add(egui::Shape::convex_polygon(
+        points,
+        color,
+        egui::Stroke::NONE,
+    ));
+    is
 }
 
 /// A page tab: text, with the highlight colour and an underline when it's

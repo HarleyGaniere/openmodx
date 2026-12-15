@@ -1,6 +1,9 @@
 //! The MODX's Performances, for the Performance page: the Preset banks,
 //! then the Libraries, then the User banks, as a tree whose banks open on
-//! their slots; and the Performance files on this computer.
+//! their slots; and the Performance files on this computer. A bank is read
+//! only when asked (Read, or its right-click menu). Banks and the 8
+//! Libraries can be renamed from that menu: the MODX doesn't tell a
+//! Library's name.
 //!
 //! Choosing a Performance only changes what the MODX plays. Playing a file
 //! replaces the Performance being played, and storing writes over a User
@@ -12,7 +15,7 @@ use std::path::PathBuf;
 use modx_sysex::performance::{Slot, LIBRARY_BANKS, NAME_LEN};
 use nih_plug_egui::egui::{self, Color32, RichText, Ui};
 
-use crate::library::{Bank, Entry};
+use crate::library::{Bank, Entry, Labels};
 use crate::modx::{Command, Source, State};
 use crate::theme::{self, Palette};
 
@@ -44,6 +47,10 @@ pub struct Browser {
     /// The Preset banks to list. The MODX has 16 unless a firmware adds
     /// more, which show once read.
     presets: u8,
+    /// Names given to banks and Libraries.
+    labels: Labels,
+    /// The bank or Library being renamed, by key, and the name so far.
+    renaming: Option<(String, String)>,
 }
 
 impl Default for Browser {
@@ -54,6 +61,8 @@ impl Default for Browser {
             file: None,
             ask: None,
             presets: 16,
+            labels: Labels::load(),
+            renaming: None,
         }
     }
 }
@@ -108,7 +117,8 @@ impl Browser {
             ui.horizontal(|ui| {
                 ui.spinner();
                 ui.label(
-                    RichText::new(format!("Reading {} · {n} of 128", b.name())).color(pal.dim),
+                    RichText::new(format!("Reading {} · {n} of 128", self.labels.bank(b)))
+                        .color(pal.dim),
                 );
                 if ui.small_button("Stop").clicked() {
                     send(Command::Stop);
@@ -191,24 +201,93 @@ impl Browser {
             .and_then(Bank::of)
             .is_some_and(|(b, _)| banks.contains(&b));
         let id = ui.make_persistent_id(("library", number));
-        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, playing)
-            .show_header(ui, |ui| {
-                ui.label(RichText::new(format!("Library {number}")).color(pal.text));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.add_space(6.0);
-                    let count = if read == 0 {
-                        "–".to_string()
-                    } else {
-                        filled.to_string()
-                    };
-                    ui.label(RichText::new(count).color(pal.dim));
-                });
-            })
-            .body(|ui| {
-                for bank in banks {
-                    self.bank(ui, *bank, state, send, pal);
+        let key = Labels::library_key(number);
+        let mut cs =
+            egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, playing);
+        let header = cs.show_header(ui, |ui| {
+            let r = self.head_label(ui, &key, format!("Library {number}"), pal);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(6.0);
+                let count = if read == 0 {
+                    "–".to_string()
+                } else {
+                    filled.to_string()
+                };
+                ui.label(RichText::new(count).color(pal.dim));
+            });
+            r
+        });
+        let (_, head, _) = header.body(|ui| {
+            for bank in banks {
+                self.bank(ui, *bank, state, send, pal);
+            }
+        });
+        if let Some(label) = head.inner {
+            if label.clicked() {
+                cs = egui::collapsing_header::CollapsingState::load_with_default_open(
+                    ui.ctx(),
+                    id,
+                    false,
+                );
+                cs.toggle(ui);
+                cs.store(ui.ctx());
+            }
+            let label = if self.labels.given(&key).is_some() {
+                label.on_hover_text(format!("Library {number}"))
+            } else {
+                label
+            };
+            label.context_menu(|ui| {
+                if ui.button("Rename…").clicked() {
+                    self.renaming = Some((key.clone(), self.labels.get(&key, String::new())));
+                    ui.close_menu();
                 }
             });
+        }
+    }
+
+    /// A bank's or Library's name in the tree, or the box renaming it.
+    /// `None` while it's being renamed.
+    fn head_label(
+        &mut self,
+        ui: &mut Ui,
+        key: &str,
+        default: String,
+        pal: &Palette,
+    ) -> Option<egui::Response> {
+        if let Some((k, text)) = &mut self.renaming {
+            if k == key {
+                let r = ui.add(
+                    egui::TextEdit::singleline(text)
+                        .hint_text(default.as_str())
+                        .desired_width(140.0),
+                );
+                r.request_focus();
+                let (enter, escape) = ui.input(|i| {
+                    (
+                        i.key_pressed(egui::Key::Enter),
+                        i.key_pressed(egui::Key::Escape),
+                    )
+                });
+                if escape {
+                    self.renaming = None;
+                } else if enter || r.lost_focus() || r.clicked_elsewhere() {
+                    let text = text.clone();
+                    self.labels.set(key, &text);
+                    self.labels.save();
+                    self.renaming = None;
+                }
+                return None;
+            }
+        }
+        let name = self.labels.get(key, default);
+        Some(
+            ui.add(
+                egui::Label::new(RichText::new(name).color(pal.text))
+                    .sense(egui::Sense::click())
+                    .selectable(false),
+            ),
+        )
     }
 
     fn bank(
@@ -227,7 +306,7 @@ impl Browser {
             _ => filled.to_string(),
         };
         let id = ui.make_persistent_id(("bank", bank.name()));
-        let mut cs = egui::collapsing_header::CollapsingState::load_with_default_open(
+        let cs = egui::collapsing_header::CollapsingState::load_with_default_open(
             ui.ctx(),
             id,
             state
@@ -235,13 +314,16 @@ impl Browser {
                 .and_then(Bank::of)
                 .is_some_and(|(b, _)| b == bank),
         );
-        let was_open = cs.is_open();
+        let key = bank.key();
         let header = cs.show_header(ui, |ui| {
-            let r = ui.add(
-                egui::Label::new(RichText::new(bank.name()).color(pal.text))
-                    .sense(egui::Sense::click())
-                    .selectable(false),
-            );
+            // Within its Library, a Library bank is just Bank 1..5.
+            let default = match bank {
+                Bank::Library(b) => {
+                    format!("Bank {}", modx_sysex::performance::library_bank(b).1)
+                }
+                _ => bank.name(),
+            };
+            let r = self.head_label(ui, &key, default, pal);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_space(6.0);
                 ui.label(RichText::new(count).color(pal.dim));
@@ -274,7 +356,9 @@ impl Browser {
                 }
             }
         });
-        let label = head.inner;
+        let Some(label) = head.inner else {
+            return;
+        };
         if label.clicked() {
             let mut cs = egui::collapsing_header::CollapsingState::load_with_default_open(
                 ui.ctx(),
@@ -284,6 +368,12 @@ impl Browser {
             cs.toggle(ui);
             cs.store(ui.ctx());
         }
+        let label = if self.labels.given(&key).is_some() || matches!(bank, Bank::Library(_)) {
+            label.on_hover_text(bank.name())
+        } else {
+            label
+        };
+        // Opening a bank doesn't read it: Read, or the menu here, does.
         label.context_menu(|ui| {
             let text = if read == 128 {
                 "Read the names again"
@@ -297,12 +387,11 @@ impl Browser {
                 });
                 ui.close_menu();
             }
+            if ui.button("Rename…").clicked() {
+                self.renaming = Some((key.clone(), self.labels.get(&key, String::new())));
+                ui.close_menu();
+            }
         });
-        // Opening a bank never read reads it: reading changes nothing.
-        cs = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false);
-        if !was_open && cs.is_open() && read == 0 && free {
-            send(Command::ReadBank { bank, again: false });
-        }
     }
 
     #[allow(clippy::too_many_arguments)]

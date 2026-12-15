@@ -59,7 +59,7 @@ impl Bank {
         }
     }
 
-    fn key(self) -> String {
+    pub fn key(self) -> String {
         match self {
             Bank::Preset(b) => format!("PRE{b}"),
             Bank::User(b) => format!("USER{b}"),
@@ -205,6 +205,69 @@ impl Banks {
             let _ = std::fs::write(f, self.to_json());
         }
     }
+}
+
+/// Names given to banks and Libraries in OpenMODX ("SFAM" for Library 7),
+/// by key: a bank's (`LIB31`, `USER1`) or a Library's (`LIBRARY7`). The
+/// MODX doesn't tell its Libraries' names, so they're given here. Kept in
+/// `~/.config/openmodx/names.json`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Labels(BTreeMap<String, String>);
+
+impl Labels {
+    pub fn library_key(number: u8) -> String {
+        format!("LIBRARY{number}")
+    }
+
+    /// The name given, or `otherwise`.
+    pub fn get(&self, key: &str, otherwise: String) -> String {
+        self.0.get(key).cloned().unwrap_or(otherwise)
+    }
+
+    pub fn given(&self, key: &str) -> Option<&str> {
+        self.0.get(key).map(String::as_str)
+    }
+
+    /// Names it; an empty name goes back to the MODX's.
+    pub fn set(&mut self, key: &str, name: &str) {
+        let name = name.trim();
+        if name.is_empty() {
+            self.0.remove(key);
+        } else {
+            self.0.insert(key.to_string(), name.to_string());
+        }
+    }
+
+    /// A bank's name: what it was given, or the MODX's.
+    pub fn bank(&self, bank: Bank) -> String {
+        self.get(&bank.key(), bank.name())
+    }
+
+    pub fn load() -> Self {
+        Self::load_from(names_file())
+    }
+
+    fn load_from(file: Option<PathBuf>) -> Self {
+        file.and_then(|f| std::fs::read_to_string(f).ok())
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self) {
+        if let Some(f) = names_file() {
+            if let Some(dir) = f.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(f, serde_json::to_string_pretty(self).unwrap_or_default());
+        }
+    }
+}
+
+fn names_file() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| home().map(|h| h.join(".config")))?;
+    Some(base.join("openmodx").join("names.json"))
 }
 
 fn home() -> Option<PathBuf> {
@@ -492,6 +555,21 @@ mod tests {
         assert_eq!(back.search("fm ep").len(), 1);
         assert_eq!(back.search("piano").len(), 1);
         assert!(back.search("organ").is_empty());
+    }
+
+    #[test]
+    fn labels() {
+        let mut l = Labels::default();
+        assert_eq!(l.bank(Bank::Library(31)), "Library 7-1");
+        l.set("LIB31", " Leads ");
+        l.set(&Labels::library_key(7), "SFAM");
+        assert_eq!(l.bank(Bank::Library(31)), "Leads");
+        assert_eq!(l.get("LIBRARY7", "Library 7".into()), "SFAM");
+        let back: Labels = serde_json::from_str(&serde_json::to_string(&l).unwrap()).unwrap();
+        assert_eq!(back, l);
+        l.set("LIB31", "");
+        assert_eq!(l.bank(Bank::Library(31)), "Library 7-1");
+        assert_eq!(Labels::load_from(None), Labels::default());
     }
 
     #[test]
