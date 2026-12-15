@@ -962,12 +962,20 @@ columns split apart and its rows compared with the tables in `modx-sysex`:
   at `42`..`49`, Off at `7D` and Drum at `7F`). Master EQ frequencies use
   effect value table 3 (Hz), and the EQ Qs are tenths. Arp, Motion SEQ and
   Scene selects and the FM-X Algorithm count from 1.
-- Filter Type: the Data List names 19 filters (ending in Thru) for 22
-  values. On the MODX 0 is LPF24D, 4 LPF12+HPF12, 19 LPF12+BPF6 and 21 Thru,
-  and it ignores 18 and 20; so 0..16 follow the Data List's order and 17 is
-  untested.
-- Left as numbers: the velocity curves (0..4,
-  unnamed) and Control Set Curve Type (0..31).
+- Filter Type: the MODX's list (checked on the screen) has 20 filters,
+  one more than the Data List: LPF24D, LPF24A, LPF18, LPF18s, LPF12+HPF12,
+  LPF6+HPF12, HPF24D, HPF12, BPF12D, two more, BPF6, BEF12, BEF6, DualLPF,
+  DualHPF, DualBPF, DualBEF, LPF12+BPF6, Thru. Set by number, 0..8 and
+  13..17 (BEF6 .. DualBEF, one later than the Data List) are confirmed,
+  19 is LPF12+BPF6 and 21 Thru; the MODX ignores 18 and 20. 9 and 10 are
+  BPFw and the new type, order not yet seen.
+- Velocity curves (Amp, Pitch, Filter EG Velocity Curve) are numbered 0..4
+  in the Data List and stay numbers.
+- Control Set Curve Type depends on the Curve Bank byte before it. Preset
+  curves 0..17 (from the screen's list): Standard, Sigmoid, Threshold, Bell,
+  Dogleg, FM, AM, M, Discrete Saw, Smooth Saw, Triangle, Square, Trapezoid,
+  Tilt Sine, Bounce, Resonance, Sequence, Hold. User curves are User 1 ..
+  User 32 (0..31).
 - Part Main Category (`31 0P 14`) is the Performance Category List's order,
   Piano (0) to Ethnic (15), with 16 for No Assign. Sub Category (`15`) is
   named from the Main Category's row. Bass and Drum/Perc have seven, so

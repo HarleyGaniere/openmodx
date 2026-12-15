@@ -202,9 +202,45 @@ pub const ELEMENT_EQ_TYPE: &[&str] = &["2-band", "P.EQ", "Boost6", "Boost12", "B
 pub const ELEMENT_LFO_WAVE: &[&str] = &["Saw", "Triangle", "Square"];
 pub const PHASE_OFFSET: &[&str] = &["+0", "+90", "+120", "+180", "+240", "+270"];
 
-/// AWM2 and FM-X Filter Type. Checked on the MODX: 0 is LPF24D, 4 LPF12+HPF12,
-/// 19 LPF12+BPF6 and 21 Thru; it ignores 18 and 20. 17 is untested and
-/// shows as a number.
+/// The Preset curves of a Control Set's Curve Type, as the MODX lists them
+/// (checked on the screen). User curves are User 1 .. User 32.
+pub const CURVE_TYPE: &[&str] = &[
+    "Standard",
+    "Sigmoid",
+    "Threshold",
+    "Bell",
+    "Dogleg",
+    "FM",
+    "AM",
+    "M",
+    "Discrete Saw",
+    "Smooth Saw",
+    "Triangle",
+    "Square",
+    "Trapezoid",
+    "Tilt Sine",
+    "Bounce",
+    "Resonance",
+    "Sequence",
+    "Hold",
+];
+
+/// A Curve Type's name: `bank` is the Curve Bank byte before it (0 Preset,
+/// 1 User, 2.. Library1..).
+pub fn curve_type(bank: u8, v: u16) -> String {
+    match bank {
+        0 => CURVE_TYPE
+            .get(v as usize)
+            .map_or_else(|| format!("#{v}"), |n| n.to_string()),
+        1 => format!("User {}", v + 1),
+        b => format!("Library{} {}", b - 1, v + 1),
+    }
+}
+
+/// AWM2 and FM-X Filter Type, in the MODX's own list order (checked on the
+/// screen; the Data List misses one type, so from BPF6 on it is one behind).
+/// 18 and 20 are ignored by the MODX. 9 and 10 are not checked yet: one is
+/// BPFw and one is the type the Data List lacks, so both show as numbers.
 pub const FILTER_TYPE: &[(u8, &str)] = &[
     (0, "LPF24D"),
     (1, "LPF24A"),
@@ -215,14 +251,13 @@ pub const FILTER_TYPE: &[(u8, &str)] = &[
     (6, "HPF24D"),
     (7, "HPF12"),
     (8, "BPF12D"),
-    (9, "BPFw"),
-    (10, "BPF6"),
-    (11, "BEF12"),
-    (12, "BEF6"),
-    (13, "DualLPF"),
-    (14, "DualHPF"),
-    (15, "DualBPF"),
-    (16, "DualBEF"),
+    (11, "BPF6"),
+    (12, "BEF12"),
+    (13, "BEF6"),
+    (14, "DualLPF"),
+    (15, "DualHPF"),
+    (16, "DualBPF"),
+    (17, "DualBEF"),
     (19, "LPF12+BPF6"),
     (21, "Thru"),
 ];
@@ -425,6 +460,15 @@ pub fn sub_category(main: u16, sub: u16) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn curve_types() {
+        assert_eq!(super::curve_type(0, 0), "Standard");
+        assert_eq!(super::curve_type(0, 5), "FM");
+        assert_eq!(super::curve_type(0, 17), "Hold");
+        assert_eq!(super::curve_type(1, 0), "User 1");
+        assert_eq!(super::curve_type(2, 3), "Library1 4");
+    }
+
     use super::*;
 
     #[test]

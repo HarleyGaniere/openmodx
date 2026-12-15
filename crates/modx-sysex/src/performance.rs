@@ -332,6 +332,9 @@ impl Performance {
                     .get(v as usize)
                     .map(|p| p.to_string())
             }
+            (_, low) if param.name.ends_with("Curve Type") && low > 0 => {
+                Some(crate::values::curve_type(*block.get(low as usize - 1)?, v))
+            }
             _ => None,
         }
     }
