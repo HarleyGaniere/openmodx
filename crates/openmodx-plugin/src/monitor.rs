@@ -16,8 +16,10 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
-/// What the monitor does, kept with the DAW project.
+/// What the monitor does. Kept for every project alike, in
+/// `~/.config/openmodx/monitor.json`, and on until switched off.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Settings {
     pub on: bool,
     /// Level in dB, -60..+6.
@@ -33,13 +35,44 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            on: false,
+            on: true,
             level_db: 0.0,
             mute: false,
             source: None,
             sink: None,
         }
     }
+}
+
+impl Settings {
+    /// What was last chosen, in any project; on, by itself, at first.
+    pub fn load() -> Self {
+        Self::load_from(file())
+    }
+
+    fn load_from(file: Option<std::path::PathBuf>) -> Self {
+        file.and_then(|f| std::fs::read_to_string(f).ok())
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self) {
+        if let Some(f) = file() {
+            if let Some(dir) = f.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(f, serde_json::to_string_pretty(self).unwrap_or_default());
+        }
+    }
+}
+
+fn file() -> Option<std::path::PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config"))
+        })?;
+    Some(base.join("openmodx").join("monitor.json"))
 }
 
 /// An audio port of the system.
@@ -554,6 +587,14 @@ mod tests {
         m.apply(&s);
         assert!(!m.status().running);
         let _ = fake.deactivate();
+    }
+
+    #[test]
+    fn settings_last_for_every_project() {
+        assert!(Settings::default().on);
+        assert_eq!(Settings::load_from(None), Settings::default());
+        let s: Settings = serde_json::from_str(r#"{"level_db": -6.0}"#).unwrap();
+        assert!(s.on && s.level_db == -6.0);
     }
 
     #[test]

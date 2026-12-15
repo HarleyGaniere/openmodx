@@ -130,8 +130,10 @@ impl Plugin for OpenModxPlugin {
         _context: &mut impl InitContext<Self>,
     ) -> bool {
         self.start_modx();
-        // The project may have had the monitor on.
-        let settings = self.params.monitor.read().unwrap().clone();
+        // The monitor is as last chosen in any project, not as this one was
+        // saved.
+        let settings = monitor::Settings::load();
+        *self.params.monitor.write().unwrap() = settings.clone();
         self.monitor.apply(&settings);
         true
     }

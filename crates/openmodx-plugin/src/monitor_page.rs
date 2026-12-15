@@ -145,6 +145,7 @@ impl MonitorPage {
             });
 
         if s != before {
+            s.save();
             *self.settings.write().unwrap() = s.clone();
             self.monitor.apply(&s);
         }
