@@ -15,6 +15,8 @@ pub mod editor;
 pub mod librarian;
 pub mod library;
 pub mod modx;
+pub mod monitor;
+pub mod monitor_page;
 pub mod performance_page;
 pub mod system_page;
 pub mod theme;
@@ -22,6 +24,7 @@ pub mod theme;
 pub struct OpenModxPlugin {
     params: Arc<PluginParams>,
     modx: Arc<modx::Modx>,
+    monitor: Arc<monitor::Monitor>,
 }
 
 #[derive(Params)]
@@ -31,6 +34,9 @@ struct PluginParams {
     /// Breeze Light or Dark; none follows the desktop.
     #[persist = "theme"]
     theme: Arc<RwLock<Option<theme::Theme>>>,
+    /// Hearing the MODX directly through JACK or PipeWire.
+    #[persist = "monitor"]
+    monitor: Arc<RwLock<monitor::Settings>>,
 }
 
 impl Default for OpenModxPlugin {
@@ -39,8 +45,10 @@ impl Default for OpenModxPlugin {
             params: Arc::new(PluginParams {
                 editor_state: EguiState::from_size(900, 600),
                 theme: Arc::new(RwLock::new(None)),
+                monitor: Arc::new(RwLock::new(monitor::Settings::default())),
             }),
             modx: Arc::new(modx::Modx::default()),
+            monitor: Arc::new(monitor::Monitor::default()),
         }
     }
 }
@@ -72,13 +80,20 @@ impl Plugin for OpenModxPlugin {
         _context: &mut impl InitContext<Self>,
     ) -> bool {
         self.modx.start();
+        // The project may have had the monitor on.
+        let settings = self.params.monitor.read().unwrap().clone();
+        self.monitor.apply(&settings);
         true
     }
 
     fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
         self.modx.start();
         let modx = self.modx.clone();
-        let editor = Mutex::new(editor::Editor::new(self.params.theme.clone()));
+        let editor = Mutex::new(editor::Editor::new(
+            self.params.theme.clone(),
+            self.params.monitor.clone(),
+            self.monitor.clone(),
+        ));
         create_egui_editor(
             self.params.editor_state.clone(),
             (),

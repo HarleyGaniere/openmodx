@@ -2916,6 +2916,7 @@ name = "openmodx-plugin"
 version = "0.1.0"
 dependencies = [
  "eframe",
+ "jack",
  "midir 0.10.4",
  "modx-sysex",
  "nih_plug",

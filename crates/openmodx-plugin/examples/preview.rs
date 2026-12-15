@@ -251,7 +251,11 @@ fn main() -> eframe::Result {
             } else {
                 None
             };
-            let mut editor = Editor::new(Arc::new(RwLock::new(choice)));
+            let mut editor = Editor::new(
+                Arc::new(RwLock::new(choice)),
+                Arc::new(RwLock::new(Default::default())),
+                Arc::new(Default::default()),
+            );
             let args: Vec<String> = std::env::args().collect();
             if let Some(name) = args
                 .iter()

@@ -8,6 +8,8 @@ use nih_plug_egui::egui::{self, Color32, RichText, Ui};
 
 use crate::librarian::Librarian;
 use crate::modx::{Command, State};
+use crate::monitor::{Monitor, Settings};
+use crate::monitor_page::MonitorPage;
 use crate::performance_page::PerformancePage;
 use crate::system_page::SystemPage;
 use crate::theme::{self, Palette, Theme};
@@ -71,11 +73,17 @@ pub struct Editor {
     librarian: Librarian,
     system: SystemPage,
     performance: PerformancePage,
+    monitor: MonitorPage,
 }
 
 impl Editor {
-    pub fn new(theme: Arc<RwLock<Option<Theme>>>) -> Self {
+    pub fn new(
+        theme: Arc<RwLock<Option<Theme>>>,
+        monitor_settings: Arc<RwLock<Settings>>,
+        monitor: Arc<Monitor>,
+    ) -> Self {
         Editor {
+            monitor: MonitorPage::new(monitor_settings, monitor),
             theme,
             page: Page::Performance,
             librarian: Librarian::default(),
@@ -130,6 +138,7 @@ impl Editor {
                 Page::Performance => self.performance.ui(ui, state, send, &pal),
                 Page::Librarian => self.librarian.ui(ui, state, send, &pal),
                 Page::System => self.system.ui(ui, state, send, &pal),
+                Page::Monitor => self.monitor.ui(ui, &pal),
                 page => coming(ui, page, &pal),
             });
     }

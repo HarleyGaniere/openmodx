@@ -81,7 +81,12 @@ finds the MODX and shows the Performance being played.
    openaxe-plugin renders through the Axe-Fx.
 9. **Monitor.** Route the MODX's USB audio straight to the speakers
    through JACK/PipeWire, so it's heard directly rather than through the
-   DAW, with a switch and a level.
+   DAW, with a switch and a level. *Built:* the Monitor page opens a JACK
+   client (PipeWire answers as JACK) that takes the MODX's first two USB
+   outputs to the first two system outputs, or to the pair picked, with a
+   level, a mute and meters; it is kept with the project. Checked against
+   a JACK server with a stand-in MODX (`cargo test -p openmodx-plugin --
+   --ignored` with `jackd -d dummy` running); not yet with the MODX.
 10. **Settings.** The MIDI port and device number, and where the
     libraries are kept.
 
