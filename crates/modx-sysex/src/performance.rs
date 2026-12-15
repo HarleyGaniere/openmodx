@@ -34,6 +34,119 @@ pub const PART_DUMP: Address = Address::new(0x0E, 0x52, 0x00);
 
 pub const NAME_LEN: usize = 20;
 
+/// Where a whole Performance lives: its bulk header is `0E mm nn` and its
+/// footer `0F mm nn` (Data List, Bulk Control table).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slot {
+    /// The Performance being played and edited.
+    Edit,
+    /// Preset bank 1..32, number 1..128 (read only).
+    Preset(u8, u8),
+    /// User bank 1..5, number 1..128.
+    User(u8, u8),
+    /// Library 1..40, number 1..128.
+    Library(u8, u8),
+    /// GM 1..128.
+    Gm(u8),
+    GmDrum,
+}
+
+impl Slot {
+    fn mm_nn(self) -> (u8, u8) {
+        match self {
+            Slot::Edit => (0x25, 0),
+            Slot::Preset(b, n) => (b - 1, n - 1),
+            Slot::User(b, n) => (0x20 + b - 1, n - 1),
+            Slot::Library(b, n) => (0x28 + b - 1, n - 1),
+            Slot::Gm(n) => (0x26, n - 1),
+            Slot::GmDrum => (0x27, 0),
+        }
+    }
+
+    pub fn header(self) -> Address {
+        let (m, n) = self.mm_nn();
+        Address::new(0x0E, m, n)
+    }
+
+    pub fn footer(self) -> Address {
+        let (m, n) = self.mm_nn();
+        Address::new(0x0F, m, n)
+    }
+
+    /// The slot a Performance bulk header names, if it names one.
+    pub fn of_header(a: Address) -> Option<Slot> {
+        if a.high() != 0x0E {
+            return None;
+        }
+        let (m, n) = (a.mid(), a.low());
+        Some(match m {
+            0x00..=0x1F => Slot::Preset(m + 1, n + 1),
+            0x20..=0x24 => Slot::User(m - 0x20 + 1, n + 1),
+            0x25 if n == 0 => Slot::Edit,
+            0x26 => Slot::Gm(n + 1),
+            0x27 if n == 0 => Slot::GmDrum,
+            0x28..=0x4F => Slot::Library(m - 0x28 + 1, n + 1),
+            _ => return None,
+        })
+    }
+
+    /// Whether a Performance may be written here: the edit buffer or a User slot.
+    pub fn writable(self) -> bool {
+        matches!(self, Slot::Edit | Slot::User(..))
+    }
+}
+
+impl std::fmt::Display for Slot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Slot::Edit => write!(f, "EDIT"),
+            Slot::Preset(b, n) => write!(f, "PRE{b}:{n}"),
+            Slot::User(b, n) => write!(f, "USER{b}:{n}"),
+            Slot::Library(b, n) => write!(f, "LIB{b}:{n}"),
+            Slot::Gm(n) => write!(f, "GM:{n}"),
+            Slot::GmDrum => write!(f, "GMDRUM"),
+        }
+    }
+}
+
+impl std::str::FromStr for Slot {
+    type Err = String;
+
+    /// EDIT, PRE1:1 .. PRE32:128, USER1:1 .. USER5:128, LIB1:1 .. LIB40:128,
+    /// GM:1 .. GM:128 or GMDRUM.
+    fn from_str(s: &str) -> Result<Self, String> {
+        let u = s.trim().to_ascii_uppercase();
+        let bad =
+            || format!("not a Performance slot: {s} (e.g. EDIT, PRE1:1, USER1:1, LIB1:1, GM:1)");
+        if u == "EDIT" {
+            return Ok(Slot::Edit);
+        }
+        if u == "GMDRUM" {
+            return Ok(Slot::GmDrum);
+        }
+        let (bank, num) = u.split_once(':').ok_or_else(bad)?;
+        let num: u8 = num.parse().map_err(|_| bad())?;
+        if !(1..=128).contains(&num) {
+            return Err(bad());
+        }
+        let n = |prefix: &str, max: u8| -> Option<u8> {
+            let b: u8 = bank.strip_prefix(prefix)?.parse().ok()?;
+            (1..=max).contains(&b).then_some(b)
+        };
+        if bank == "GM" {
+            Ok(Slot::Gm(num))
+        } else if let Some(b) = n("PRE", 32) {
+            Ok(Slot::Preset(b, num))
+        } else if let Some(b) = n("USER", 5) {
+            Ok(Slot::User(b, num))
+        } else if let Some(b) = n("LIB", 40) {
+            Ok(Slot::Library(b, num))
+        } else {
+            Err(bad())
+        }
+    }
+}
+
 /// Where Part `part`'s common block starts.
 pub fn part_common(part: u8) -> Address {
     Address::new(0x31, part & 0x0F, 0x00)
@@ -45,6 +158,8 @@ pub const PERFORMANCE_COMMON: Address = Address::new(0x30, 0x40, 0x00);
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Performance {
     pub blocks: BTreeMap<Address, Vec<u8>>,
+    /// Where it came from, as its bulk header says.
+    pub slot: Option<Slot>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,7 +182,8 @@ impl std::fmt::Display for PerformanceError {
 impl std::error::Error for PerformanceError {}
 
 impl Performance {
-    /// From the dumps between the edit buffer's header and footer.
+    /// From the dumps between a Performance's header and footer (the edit
+    /// buffer's or a slot's).
     pub fn from_dumps<'a>(
         dumps: impl IntoIterator<Item = &'a BulkDump>,
     ) -> Result<Self, PerformanceError> {
@@ -78,8 +194,11 @@ impl Performance {
                 return Err(PerformanceError::BadChecksum(d.address));
             }
             match d.address {
-                EDIT_BUFFER => header = true,
-                EDIT_BUFFER_END => footer = true,
+                a if !header && Slot::of_header(a).is_some() => {
+                    p.slot = Slot::of_header(a);
+                    header = true;
+                }
+                a if header && p.slot.is_some_and(|s| s.footer() == a) => footer = true,
                 a if header && !footer => {
                     p.blocks.insert(a, d.data.clone());
                 }
@@ -215,4 +334,35 @@ fn text(data: &[u8]) -> String {
         .collect::<String>()
         .trim_end()
         .to_string()
+}
+
+#[cfg(test)]
+mod slot_tests {
+    use super::*;
+
+    #[test]
+    fn slots_and_headers() {
+        let s: Slot = "user2:5".parse().unwrap();
+        assert_eq!(s, Slot::User(2, 5));
+        assert_eq!(s.header(), Address::new(0x0E, 0x21, 0x04));
+        assert_eq!(s.footer(), Address::new(0x0F, 0x21, 0x04));
+        assert_eq!(Slot::Edit.header(), EDIT_BUFFER);
+        assert_eq!(Slot::Edit.footer(), EDIT_BUFFER_END);
+        assert_eq!(
+            "PRE1:1".parse::<Slot>().unwrap().header(),
+            Address::new(0x0E, 0, 0)
+        );
+        assert_eq!(
+            "LIB40:128".parse::<Slot>().unwrap().header(),
+            Address::new(0x0E, 0x4F, 0x7F)
+        );
+        for t in ["EDIT", "PRE32:128", "USER5:1", "LIB3:7", "GM:12", "GMDRUM"] {
+            let s: Slot = t.parse().unwrap();
+            assert_eq!(s.to_string(), t);
+            assert_eq!(Slot::of_header(s.header()), Some(s));
+        }
+        assert!("USER6:1".parse::<Slot>().is_err());
+        assert!("PRE1:0".parse::<Slot>().is_err());
+        assert!(Slot::User(1, 1).writable() && !Slot::Preset(1, 1).writable());
+    }
 }

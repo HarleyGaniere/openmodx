@@ -1029,6 +1029,16 @@ completely: "Init Normal (AWM2)" (1 Part, 130 dumps) written over
 "CFX + FM EP" (5 Parts) read back as that one Part alone, all 128 blocks
 the same. Writing "CFX + FM EP" again brought all 5 Parts back.
 
+## Performance slots (from the Data List)
+
+Every Performance has its own bulk header `0E mm nn` and footer `0F mm nn`:
+Preset banks 1..32 are `mm` = `00`..`1F`, User banks 1..5 `20`..`24`, the
+edit buffer `25 00`, GM `26`, GM Drum `27 00` and Library 1..40 `28`..`4F`;
+`nn` is the number less 1. A dump request for a header reads that slot.
+Sending the blocks between a User slot's header and footer should store
+them there (`openmodx write FILE --slot USER1:12`); `openmodx list USER1`
+lists a bank's names. Not yet checked on the MODX.
+
 ## Choosing a Performance (confirmed)
 
 Plain MIDI on channel 1: Bank Select MSB (CC 0) 64, Bank Select LSB

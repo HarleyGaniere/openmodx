@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand};
 use modx_sysex::params;
-use modx_sysex::performance::{self, Performance};
+use modx_sysex::performance::{Performance, Slot};
 use modx_sysex::{hex, parse_hex, Address, Message, SysexAssembler};
 
 #[derive(Parser)]
@@ -80,6 +80,11 @@ enum Command {
         /// Read it from a .syx file saved earlier, not the MODX.
         #[arg(long)]
         file: Option<String>,
+        /// Which Performance to read: EDIT (the one being played, the
+        /// default), PRE1:1 .. PRE32:128, USER1:1 .. USER5:128,
+        /// LIB1:1 .. LIB40:128, GM:1 .. GM:128 or GMDRUM.
+        #[arg(long, default_value = "EDIT")]
+        slot: Slot,
         /// Save what the MODX sends to this .syx file.
         #[arg(long)]
         save: Option<String>,
@@ -96,6 +101,10 @@ enum Command {
     /// and compares it.
     Write {
         file: String,
+        /// Where to write it: EDIT (the default) or a User slot such as
+        /// USER1:12, which stores it there in place of what the slot holds.
+        #[arg(long, default_value = "EDIT")]
+        slot: Slot,
         /// Really send it: this replaces the Performance being edited.
         #[arg(long)]
         yes: bool,
@@ -103,6 +112,13 @@ enum Command {
         #[arg(long, default_value = "20")]
         gap_ms: u64,
         #[arg(long, default_value = "5000")]
+        wait_ms: u64,
+    },
+    /// List the Performance names in a bank: PRE1 .. PRE32, USER1 .. USER5,
+    /// LIB1 .. LIB40 or GM. Read only.
+    List {
+        bank: String,
+        #[arg(long, default_value = "3000")]
         wait_ms: u64,
     },
     /// Decode a .syx file, or with --hex a relay log or hex text.
@@ -147,10 +163,12 @@ fn run(cli: Cli) -> ports::Result<()> {
         Command::Monitor { all } => monitor(&cli.port, all),
         Command::Write {
             file,
+            slot,
             yes,
             gap_ms,
             wait_ms,
-        } => write(&cli.port, cli.device, &file, yes, gap_ms, wait_ms),
+        } => write(&cli.port, cli.device, &file, slot, yes, gap_ms, wait_ms),
+        Command::List { bank, wait_ms } => list(&cli.port, cli.device, &bank, wait_ms),
         Command::Request {
             address,
             bulk,
@@ -182,12 +200,14 @@ fn run(cli: Cli) -> ports::Result<()> {
         }),
         Command::Performance {
             file,
+            slot,
             save,
             wait_ms,
             all,
         } => performance(
             &cli.port,
             cli.device,
+            slot,
             file.as_deref(),
             save.as_deref(),
             wait_ms,
@@ -309,54 +329,65 @@ fn dumps_of(messages: &[Vec<u8>]) -> Vec<modx_sysex::BulkDump> {
         .collect()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn write(
     port: &str,
     device: u8,
     path: &str,
+    slot: Slot,
     yes: bool,
     gap_ms: u64,
     wait_ms: u64,
 ) -> ports::Result<()> {
-    let raw = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-    let dumps = dumps_of(&SysexAssembler::new().push(&raw));
-    let (Some(first), Some(last)) = (dumps.first(), dumps.last()) else {
-        return Err(format!("{path} holds no bulk dumps"));
-    };
-    if first.address != performance::EDIT_BUFFER || last.address != performance::EDIT_BUFFER_END {
+    if !slot.writable() {
         return Err(format!(
-            "{path} is not a whole edit buffer: it must run from {} to {}",
-            performance::EDIT_BUFFER,
-            performance::EDIT_BUFFER_END
+            "{slot} can't be written: only EDIT and USER1:1 .. USER5:128 can"
         ));
     }
-    let sent = Performance::from_dumps(&dumps).map_err(|e| e.to_string())?;
+    let raw = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+    let dumps = dumps_of(&SysexAssembler::new().push(&raw));
+    let sent = Performance::from_dumps(&dumps).map_err(|e| format!("{path}: {e}"))?;
+    let from = sent.slot.expect("from_dumps found a header");
+    // Every block in the file's order, between this slot's header and footer.
+    let mut out_dumps = vec![modx_sysex::BulkDump::new(device, slot.header(), vec![])];
+    let mut seen = std::collections::BTreeSet::new();
+    for d in &dumps {
+        if sent.blocks.contains_key(&d.address) && seen.insert(d.address) {
+            out_dumps.push(modx_sysex::BulkDump::new(device, d.address, d.data.clone()));
+        }
+    }
+    out_dumps.push(modx_sysex::BulkDump::new(device, slot.footer(), vec![]));
     println!(
-        "{path}: \"{}\", {} dumps, {} Parts.",
+        "{path}: \"{}\" (from {from}), {} blocks, {} Parts; to {slot}.",
         sent.name().unwrap_or_default(),
-        dumps.len(),
+        sent.blocks.len(),
         sent.parts().len()
     );
     if !yes {
-        println!("Nothing sent. Add --yes to replace the MODX's edit buffer with it.");
+        println!("Nothing sent. Add --yes to replace what {slot} holds with it.");
         return Ok(());
     }
 
     let backup = format!("{path}.before.syx");
-    let before = read_edit_buffer(port, device, wait_ms)?;
+    let before = read_slot(port, device, slot, wait_ms)?;
     std::fs::write(&backup, before.concat()).map_err(|e| format!("{backup}: {e}"))?;
-    eprintln!("Saved the current edit buffer to {backup}.");
+    let old = Performance::from_dumps(&dumps_of(&before)).ok();
+    eprintln!(
+        "Saved what {slot} held (\"{}\") to {backup}.",
+        old.and_then(|p| p.name()).unwrap_or_default()
+    );
 
     let mut out = ports::connect_out("openmodx", port)?;
-    for d in &dumps {
-        let m = Message::BulkDump(modx_sysex::BulkDump::new(device, d.address, d.data.clone()));
-        out.send(&m.encode()).map_err(|e| e.to_string())?;
+    for d in out_dumps {
+        out.send(&Message::BulkDump(d).encode())
+            .map_err(|e| e.to_string())?;
         std::thread::sleep(Duration::from_millis(gap_ms));
     }
     drop(out);
-    eprintln!("Sent {} dumps; reading the edit buffer back.", dumps.len());
-    std::thread::sleep(Duration::from_millis(200));
+    eprintln!("Sent {} blocks; reading {slot} back.", sent.blocks.len());
+    std::thread::sleep(Duration::from_millis(500));
 
-    let back = Performance::from_dumps(&dumps_of(&read_edit_buffer(port, device, wait_ms)?))
+    let back = Performance::from_dumps(&dumps_of(&read_slot(port, device, slot, wait_ms)?))
         .map_err(|e| e.to_string())?;
     let mut differ = 0;
     for (a, data) in &sent.blocks {
@@ -381,7 +412,7 @@ fn write(
         }
     }
     println!(
-        "Read back \"{}\": {} of {} blocks the same.",
+        "Read back {slot} \"{}\": {} of {} blocks the same.",
         back.name().unwrap_or_default(),
         sent.blocks.len() - differ,
         sent.blocks.len()
@@ -389,11 +420,29 @@ fn write(
     Ok(())
 }
 
-/// Ask for the edit buffer and wait for its footer.
-fn read_edit_buffer(port: &str, device: u8, wait_ms: u64) -> ports::Result<Vec<Vec<u8>>> {
+fn list(port: &str, device: u8, bank: &str, wait_ms: u64) -> ports::Result<()> {
+    for n in 1..=128u8 {
+        let slot: Slot = format!("{bank}:{n}").parse()?;
+        match read_slot(port, device, slot, wait_ms) {
+            Ok(m) => {
+                let p = Performance::from_dumps(&dumps_of(&m)).map_err(|e| e.to_string())?;
+                println!(
+                    "{slot:12} {:20} {} Parts",
+                    p.name().unwrap_or_default(),
+                    p.parts().len()
+                );
+            }
+            Err(e) => println!("{slot:12} ({e})"),
+        }
+    }
+    Ok(())
+}
+
+/// Ask for the Performance in `slot` and wait for its footer.
+fn read_slot(port: &str, device: u8, slot: Slot, wait_ms: u64) -> ports::Result<Vec<Vec<u8>>> {
     let (_conn, rx) = listen(port)?;
     let mut out = ports::connect_out("openmodx", port)?;
-    let request = Message::bulk_request(device, performance::EDIT_BUFFER).encode();
+    let request = Message::bulk_request(device, slot.header()).encode();
     out.send(&request).map_err(|e| e.to_string())?;
 
     let mut got = Vec::new();
@@ -403,7 +452,7 @@ fn read_edit_buffer(port: &str, device: u8, wait_ms: u64) -> ports::Result<Vec<V
             break;
         };
         if let Ok(Message::BulkDump(d)) = Message::decode(&msg) {
-            let end = d.address == performance::EDIT_BUFFER_END;
+            let end = d.address == slot.footer();
             got.push(msg);
             if end {
                 return Ok(got);
@@ -436,6 +485,7 @@ fn show(p: &Performance, param: &params::Param, part: u8, v: u16) -> String {
 fn performance(
     port: &str,
     device: u8,
+    slot: Slot,
     file: Option<&str>,
     save: Option<&str>,
     wait_ms: u64,
@@ -446,7 +496,7 @@ fn performance(
             let raw = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
             SysexAssembler::new().push(&raw)
         }
-        None => read_edit_buffer(port, device, wait_ms)?,
+        None => read_slot(port, device, slot, wait_ms)?,
     };
     if let Some(path) = save {
         std::fs::write(path, messages.concat()).map_err(|e| format!("{path}: {e}"))?;
@@ -460,7 +510,10 @@ fn performance(
         })
         .collect();
     let p = Performance::from_dumps(&dumps).map_err(|e| e.to_string())?;
-    println!("Performance: {}", p.name().unwrap_or_default());
+    match p.slot {
+        Some(s) if s != Slot::Edit => println!("Performance {s}: {}", p.name().unwrap_or_default()),
+        _ => println!("Performance: {}", p.name().unwrap_or_default()),
+    }
     if all {
         for param in params::PERFORMANCE.iter().chain(params::EFFECTS) {
             if let Some(v) = p.param(param, 0) {
