@@ -124,6 +124,18 @@ impl Voice {
                     }
                 }
             }
+            // A sound that ends fades out just before, rather than
+            // stopping mid-wave.
+            let left = if self.backward {
+                self.pos - self.first
+            } else if self.looping.is_none() {
+                self.last - self.pos
+            } else {
+                f64::MAX
+            };
+            if left / step < (FADE * rate) as f64 {
+                self.stopping = true;
+            }
             if self.stopping && self.envelope == 0.0 {
                 self.done = true;
             }
@@ -131,10 +143,18 @@ impl Voice {
     }
 }
 
+/// The voice playing, and the one before it while it fades out, so
+/// moving from key to key doesn't cut a sound off mid-wave.
+#[derive(Default)]
+struct Voices {
+    current: Option<Voice>,
+    fading: Option<Voice>,
+}
+
 /// What the window and the audio thread share.
 #[derive(Default)]
 pub struct Audition {
-    voice: Mutex<Option<Voice>>,
+    voices: Mutex<Voices>,
     rate: AtomicU32,
     playing: AtomicBool,
 }
@@ -153,14 +173,22 @@ impl Audition {
 
     /// Plays `voice`, in place of whatever was playing.
     pub fn play(&self, voice: Voice) {
-        let old = self.voice.lock().unwrap().replace(voice);
+        let gone = {
+            let mut v = self.voices.lock().unwrap();
+            let mut old = v.current.replace(voice);
+            if let Some(o) = old.as_mut() {
+                o.stopping = true;
+            }
+            std::mem::replace(&mut v.fading, old)
+        };
         self.playing.store(true, Ordering::Relaxed);
-        drop(old);
+        // Freed here, not on the audio thread.
+        drop(gone);
     }
 
     /// Fades out what's playing.
     pub fn stop(&self) {
-        if let Some(v) = self.voice.lock().unwrap().as_mut() {
+        if let Some(v) = self.voices.lock().unwrap().current.as_mut() {
             v.stopping = true;
         }
     }
@@ -176,16 +204,18 @@ impl Audition {
             return;
         }
         let rate = f32::from_bits(self.rate.load(Ordering::Relaxed));
-        let Ok(mut slot) = self.voice.try_lock() else {
+        let Ok(mut v) = self.voices.try_lock() else {
             return;
         };
-        if let Some(v) = slot.as_mut() {
-            if rate > 0.0 {
-                v.mix(out, rate);
+        let v = &mut *v;
+        if rate > 0.0 {
+            for voice in [&mut v.fading, &mut v.current].into_iter().flatten() {
+                voice.mix(out, rate);
             }
-            if v.done {
-                self.playing.store(false, Ordering::Relaxed);
-            }
+        }
+        let done = |v: &Option<Voice>| v.as_ref().is_none_or(|v| v.done);
+        if done(&v.current) && done(&v.fading) {
+            self.playing.store(false, Ordering::Relaxed);
         }
     }
 }
@@ -223,8 +253,41 @@ mod tests {
         a.set_rate(44100.0);
         a.play(Voice::new(keybank(1000), vec![vec![16384; 1000]], 72).unwrap());
         let out = render(&a, 1000);
-        assert!(out[400] > 0.3);
+        assert!(out[250] > 0.3);
         assert_eq!(out[600], 0.0);
+    }
+
+    #[test]
+    fn moving_key_fades_the_old_one_out() {
+        let a = Audition::default();
+        a.set_rate(44100.0);
+        let mut k = keybank(10000);
+        k.set_looping(Loop::Forward);
+        a.play(Voice::new(k, vec![vec![16384; 10000]], 60).unwrap());
+        let before = render(&a, 1000);
+        a.play(Voice::new(k, vec![vec![16384; 10000]], 62).unwrap());
+        let after = render(&a, 1000);
+        // No jump where one hands over to the other.
+        assert!(
+            (after[0] - before[999]).abs() < 0.05,
+            "{} {}",
+            before[999],
+            after[0]
+        );
+        assert!((after[999] - before[999]).abs() < 0.05);
+    }
+
+    #[test]
+    fn ends_without_a_step() {
+        let a = Audition::default();
+        a.set_rate(44100.0);
+        a.play(Voice::new(keybank(1000), vec![vec![16384; 1000]], 60).unwrap());
+        let out = render(&a, 1200);
+        let steps = out
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max);
+        assert!(steps < 0.05, "{steps}");
     }
 
     #[test]
