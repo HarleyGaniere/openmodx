@@ -61,6 +61,10 @@ pub enum Kind {
     Tenths,
     /// A frequency from an effect value table (see `effects::table`).
     Hz(u8),
+    /// 64 is 0, in steps of 2 (Motion Seq Pulse Shape, -100..+100).
+    Doubled,
+    /// 64 is 0 dB, in half dB (Envelope Follower Gain, -24..+24 dB).
+    HalfDb,
 }
 
 impl Kind {
@@ -149,6 +153,19 @@ impl Param {
                 .find(|(n, _)| *n as u16 == v)
                 .map_or_else(|| format!("#{v}"), |(_, n)| n.to_string()),
             Kind::Number => (v + 1).to_string(),
+            Kind::Doubled => signed((v as i32 - 64) * 2),
+            Kind::HalfDb => {
+                let h = v as i32 - 64;
+                let sign = if h < 0 {
+                    "-"
+                } else if h > 0 {
+                    "+"
+                } else {
+                    ""
+                };
+                let a = h.abs();
+                format!("{sign}{}.{}dB", a / 2, if a % 2 == 1 { 5 } else { 0 })
+            }
             Kind::Tenths => format!("{}.{}", v / 10, v % 10),
             Kind::Hz(t) => crate::effects::table(t)
                 .and_then(|t| t.value(v))
@@ -291,7 +308,12 @@ pub const PERFORMANCE: &[Param] = &[
         Kind::Names(v::PARTS),
     ),
     p("Motion Seq Amplitude", "General", [0x30, 0x48, 0x02], S),
-    p("Motion Seq Shape", "General", [0x30, 0x48, 0x03], S),
+    p(
+        "Motion Seq Shape",
+        "General",
+        [0x30, 0x48, 0x03],
+        Kind::Doubled,
+    ),
     p("Motion Seq Smooth", "General", [0x30, 0x48, 0x04], S),
     p("Motion Seq Random", "General", [0x30, 0x48, 0x05], PLAIN),
     // "Effects Settings" dialog. Side Chain: 7F is off.
@@ -857,7 +879,7 @@ pub const PERFORMANCE: &[Param] = &[
         "A/D Input Env Follower Gain",
         "Inputs",
         [0x30, 0x4E, 0x08],
-        S,
+        Kind::HalfDb,
     ),
     p(
         "A/D Input Env Follower Attack",
@@ -2197,7 +2219,12 @@ pub const PART: &[Param] = &[
     p("Part Knob 6", "Control", [0x31, 0x00, 0x6F], PLAIN),
     p("Part Knob 7", "Control", [0x31, 0x00, 0x70], PLAIN),
     p("Part Knob 8", "Control", [0x31, 0x00, 0x71], PLAIN),
-    p("Envelope Follower Gain", "Control", [0x31, 0x00, 0x2E], S),
+    p(
+        "Envelope Follower Gain",
+        "Control",
+        [0x31, 0x00, 0x2E],
+        Kind::HalfDb,
+    ),
     p(
         "Envelope Follower Attack",
         "Control",
@@ -2429,7 +2456,12 @@ pub const PART: &[Param] = &[
         },
     ),
     p("Motion Seq Amplitude", "Motion SEQ", [0x31, 0x00, 0x75], S),
-    p("Motion Seq Shape", "Motion SEQ", [0x31, 0x00, 0x76], S),
+    p(
+        "Motion Seq Shape",
+        "Motion SEQ",
+        [0x31, 0x00, 0x76],
+        Kind::Doubled,
+    ),
     p("Motion Seq Smooth", "Motion SEQ", [0x31, 0x00, 0x77], S),
     p("Motion Seq Random", "Motion SEQ", [0x31, 0x00, 0x78], PLAIN),
     // Arpeggio, block 31 6P: the editor's "Arpeggiator Parts" tab.
@@ -12367,7 +12399,7 @@ pub const EFFECTS: &[Param] = &[
         "Master Effect Env Follower Gain",
         "Effects",
         [0x30, 0x46, 0x44],
-        S,
+        Kind::HalfDb,
     ),
     p(
         "Master Effect Env Follower Attack",
@@ -12684,7 +12716,7 @@ pub const SCENE_MIXING: &[Param] = &[
         "Scene 1 Motion Seq Shape",
         "Scene Mixing",
         [0x36, 0x00, 0x17],
-        S,
+        Kind::Doubled,
     ),
     p(
         "Scene 1 Motion Seq Smooth",
@@ -12731,7 +12763,7 @@ pub const SCENE_MIXING: &[Param] = &[
         "Scene 2 Motion Seq Shape",
         "Scene Mixing",
         [0x36, 0x10, 0x17],
-        S,
+        Kind::Doubled,
     ),
     p(
         "Scene 2 Motion Seq Smooth",
@@ -12778,7 +12810,7 @@ pub const SCENE_MIXING: &[Param] = &[
         "Scene 3 Motion Seq Shape",
         "Scene Mixing",
         [0x36, 0x20, 0x17],
-        S,
+        Kind::Doubled,
     ),
     p(
         "Scene 3 Motion Seq Smooth",
@@ -12825,7 +12857,7 @@ pub const SCENE_MIXING: &[Param] = &[
         "Scene 4 Motion Seq Shape",
         "Scene Mixing",
         [0x36, 0x30, 0x17],
-        S,
+        Kind::Doubled,
     ),
     p(
         "Scene 4 Motion Seq Smooth",
@@ -12872,7 +12904,7 @@ pub const SCENE_MIXING: &[Param] = &[
         "Scene 5 Motion Seq Shape",
         "Scene Mixing",
         [0x36, 0x40, 0x17],
-        S,
+        Kind::Doubled,
     ),
     p(
         "Scene 5 Motion Seq Smooth",
@@ -12919,7 +12951,7 @@ pub const SCENE_MIXING: &[Param] = &[
         "Scene 6 Motion Seq Shape",
         "Scene Mixing",
         [0x36, 0x50, 0x17],
-        S,
+        Kind::Doubled,
     ),
     p(
         "Scene 6 Motion Seq Smooth",
@@ -12966,7 +12998,7 @@ pub const SCENE_MIXING: &[Param] = &[
         "Scene 7 Motion Seq Shape",
         "Scene Mixing",
         [0x36, 0x60, 0x17],
-        S,
+        Kind::Doubled,
     ),
     p(
         "Scene 7 Motion Seq Smooth",
@@ -13013,7 +13045,7 @@ pub const SCENE_MIXING: &[Param] = &[
         "Scene 8 Motion Seq Shape",
         "Scene Mixing",
         [0x36, 0x70, 0x17],
-        S,
+        Kind::Doubled,
     ),
     p(
         "Scene 8 Motion Seq Smooth",
@@ -13053,6 +13085,9 @@ mod tests {
     #[test]
     fn list_values_have_names() {
         assert_eq!(part("Mono/Poly").show(1), "Poly");
+        assert_eq!(part("Motion Seq Shape").show(64 + 25), "+50");
+        assert_eq!(part("Envelope Follower Gain").show(64 - 3), "-1.5dB");
+        assert_eq!(part("Envelope Follower Gain").show(64), "0.0dB");
         let awm = |n| AWM2.iter().find(|p| p.name == n).unwrap();
         assert_eq!(awm("AWM2 El 1 Filter Type").show(4), "LPF12+HPF12");
         assert_eq!(awm("AWM2 El 1 Filter Type").show(0), "LPF24D");

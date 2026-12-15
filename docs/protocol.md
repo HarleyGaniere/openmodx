@@ -33,7 +33,8 @@ Performance, 387 for five.
 
 | Address      | Size  | What it is |
 |--------------|-------|------------|
-| `00 7F 00`   | 4     | unknown (`01 00 00 00` every time) |
+| `00 7F 00`   | 4     | unknown (`01 00 00 00` every time); not in the Data List |
+| `30 70 00`, `30 71 00` | 4 | unknown (all 0 every time); not in the Data List |
 | `30 mm 00`   | 4–128 | Performance common, 58 blocks |
 | `30 ls 00`, l = 0..3, s = 0..7 | 50 | A/D Input Motion SEQ lane l + 1, sequence s + 1 |
 | `30 43 00`, `30 44 00` | 68 | A/D Input Insertion Effect A and B |
@@ -988,7 +989,7 @@ columns split apart and its rows compared with the tables in `modx-sysex`:
   tables now read it that way. Only values near 0 had been checked.
 - Motion Seq Pulse Shape (`30 48 03`, `31 0P 76`, `36 sP 17`) is
   -100..+100 in steps of 2 and envelope follower Gain is -24..+24 dB in
-  half steps; the tables show both as the byte less 64.
+  half steps; the tables now show them that way.
 
 ### Other blocks
 
