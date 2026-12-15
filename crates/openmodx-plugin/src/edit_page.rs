@@ -169,6 +169,16 @@ struct Peaks {
     wave: usize,
     zone: usize,
     channels: Vec<Vec<(f32, f32)>>,
+    /// The zone's sound itself, for the loop's join and zero crossings.
+    samples: Vec<Vec<i16>>,
+}
+
+/// A point on the sound's picture that can be dragged.
+#[derive(Clone, Copy, PartialEq)]
+enum Mark {
+    Start,
+    Loop,
+    End,
 }
 
 #[derive(Default)]
@@ -191,6 +201,13 @@ pub struct EditPage {
     audition: Arc<Audition>,
     /// The key and zone held down on the keymap.
     held: Option<(u8, usize)>,
+    /// The waveform and zone last played, whose loop moves are heard.
+    played: Option<(usize, usize)>,
+    /// The point being dragged on the sound's picture.
+    dragging: Option<Mark>,
+    /// Let points go anywhere, not just where the sound crosses zero going
+    /// up.
+    no_snap: bool,
 }
 
 type Change = Box<dyn FnOnce(&mut Opened) -> Result<(), String> + Send>;
@@ -204,7 +221,8 @@ impl EditPage {
     }
 
     /// Plays waveform `i`'s `zone` as `key` plays it.
-    fn play(&self, op: &Opened, i: usize, zone: &Zone, key: u8) {
+    fn play(&mut self, op: &Opened, i: usize, z: usize, zone: &Zone, key: u8) {
+        self.played = Some((i, z));
         let (Some(w), Some(sound)) = (op.waves.get(i), op.sound(i)) else {
             return;
         };
@@ -864,7 +882,7 @@ impl EditPage {
             Some((key, z)) if self.held != Some((key, z)) => {
                 self.zone = z;
                 self.held = Some((key, z));
-                self.play(op, i, &zones[z], key);
+                self.play(op, i, z, &zones[z], key);
             }
             Some(_) => {}
             None => {
@@ -905,7 +923,7 @@ impl EditPage {
                 if playing {
                     self.audition.stop();
                 } else {
-                    self.play(op, i, &zone, k.root());
+                    self.play(op, i, self.zone, &zone, k.root());
                 }
             }
             ui.label(RichText::new(format!("Zone {}", self.zone + 1)).strong());
@@ -922,17 +940,46 @@ impl EditPage {
         ui.add_space(4.0);
         let fresh = matches!(&self.peaks, Some(p) if p.wave == i && p.zone == self.zone);
         if !fresh {
+            self.dragging = None;
             self.peaks = op
                 .sound(i)
-                .and_then(|s| peaks(w, s, &zone, 1200))
-                .map(|channels| Peaks {
+                .and_then(|s| zone_samples(w, s, &zone))
+                .map(|samples| Peaks {
                     wave: i,
                     zone: self.zone,
-                    channels,
+                    channels: peaks(&samples, 1200),
+                    samples,
                 });
         }
+        let snap = !self.no_snap;
+        let mut points = None;
         match &self.peaks {
-            Some(p) => picture(ui, &p.channels, k, pal),
+            Some(p) => {
+                points = picture(ui, p, k, &mut self.dragging, snap, pal);
+                if k.looping() != Loop::Off {
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        seam(ui, &p.samples, k, pal);
+                        ui.add_space(8.0);
+                        ui.vertical(|ui| {
+                            if let Some(n) = nudges(ui, &p.samples[0], k, snap) {
+                                points = Some(n);
+                            }
+                            let mut on = snap;
+                            if ui
+                                .checkbox(&mut on, "Snap to zero crossings")
+                                .on_hover_text(
+                                    "Points land where the sound crosses zero going up, so \
+                                     the loop joins without a click",
+                                )
+                                .changed()
+                            {
+                                self.no_snap = !on;
+                            }
+                        });
+                    });
+                }
+            }
             None => {
                 ui.label(
                     RichText::new(if k.plain() {
@@ -943,6 +990,9 @@ impl EditPage {
                     .color(pal.dim),
                 );
             }
+        }
+        if let Some(n) = points {
+            self.move_points(w, i, &zone, n);
         }
         ui.add_space(8.0);
         self.zone_editor(ui, w, i, &zone);
@@ -1197,6 +1247,9 @@ impl EditPage {
         if !moved && !pan_moved {
             return;
         }
+        if moved {
+            self.hear(i, k);
+        }
         let mut ks = w.keybanks.clone();
         for (p, &n) in pans.iter().zip(&zone.keybanks) {
             let own = w.keybanks[n];
@@ -1216,6 +1269,31 @@ impl EditPage {
             Ok(())
         });
     }
+    /// Moves the zone's start, loop and end to `k`'s, in each of its
+    /// keybanks.
+    fn move_points(&mut self, w: &Waveform, i: usize, zone: &Zone, k: Keybank) {
+        let mut ks = w.keybanks.clone();
+        for &n in &zone.keybanks {
+            let kb = &mut ks[n];
+            kb.set_looping(k.looping());
+            kb.set_start(k.start());
+            kb.set_loop_start(k.loop_start());
+            kb.set_end(k.end());
+        }
+        self.hear(i, k);
+        self.queue(move |op| {
+            op.file.set_keybanks(i, &ks);
+            Ok(())
+        });
+    }
+
+    /// Lets the zone playing, if it's the one shown, follow `k`'s points.
+    fn hear(&self, i: usize, k: Keybank) {
+        if self.played == Some((i, self.zone)) && self.audition.playing() {
+            self.audition.set_points(k);
+        }
+    }
+
     fn choose_folder(&mut self, wave: usize, zone: Option<usize>) {
         self.job = Some(Job::ChooseFolder(
             Self::spawn(|| {
@@ -1552,53 +1630,126 @@ struct KeyPress {
     held: Option<(u8, usize)>,
 }
 
-/// Each channel's lowest and highest sample in `columns` columns.
-fn peaks(w: &Waveform, sound: &[u8], zone: &Zone, columns: usize) -> Option<Vec<Vec<(f32, f32)>>> {
+/// A zone's sound, a list of samples a channel, if it can be read.
+fn zone_samples(w: &Waveform, sound: &[u8], zone: &Zone) -> Option<Vec<Vec<i16>>> {
     if !w.keybanks.get(*zone.keybanks.first()?)?.plain() {
         return None;
     }
-    zone.keybanks
+    zone.keybanks.iter().map(|&k| w.samples(sound, k)).collect()
+}
+
+/// Each channel's lowest and highest sample in `columns` columns.
+fn peaks(samples: &[Vec<i16>], columns: usize) -> Vec<Vec<(f32, f32)>> {
+    samples
         .iter()
-        .map(|&k| {
-            let s = w.samples(sound, k)?;
+        .map(|s| {
             if s.is_empty() {
-                return Some(Vec::new());
+                return Vec::new();
             }
             let per = s.len().div_ceil(columns).max(1);
-            Some(
-                s.chunks(per)
-                    .map(|c| {
-                        let lo = *c.iter().min().unwrap() as f32 / 32768.0;
-                        let hi = *c.iter().max().unwrap() as f32 / 32768.0;
-                        (lo, hi)
-                    })
-                    .collect(),
-            )
+            s.chunks(per)
+                .map(|c| {
+                    let lo = *c.iter().min().unwrap() as f32 / 32768.0;
+                    let hi = *c.iter().max().unwrap() as f32 / 32768.0;
+                    (lo, hi)
+                })
+                .collect()
         })
         .collect()
 }
 
-/// The sound's picture, a band a channel, with its start, loop and end.
-fn picture(ui: &mut Ui, channels: &[Vec<(f32, f32)>], k: ysfc::Keybank, pal: &Palette) {
+/// Whether the sound crosses zero going up at sample `j`.
+fn rises_at(ch: &[i16], j: usize) -> bool {
+    j > 0 && j < ch.len() && ch[j - 1] < 0 && ch[j] >= 0
+}
+
+/// The upward zero crossing nearest `at`, within `reach` samples.
+fn nearest_crossing(ch: &[i16], at: usize, reach: usize) -> Option<usize> {
+    (0..=reach).find_map(|d| {
+        [at.checked_sub(d), at.checked_add(d)]
+            .into_iter()
+            .flatten()
+            .find(|&j| rises_at(ch, j))
+    })
+}
+
+/// The next upward zero crossing after `at` (or before it, going back).
+fn next_crossing(ch: &[i16], at: usize, forward: bool) -> Option<usize> {
+    if forward {
+        (at + 1..ch.len()).find(|&j| rises_at(ch, j))
+    } else {
+        (1..at).rev().find(|&j| rises_at(ch, j))
+    }
+}
+
+/// `k` with one point moved to sample `s`, kept in order: the start, then
+/// the loop, then the end.
+fn with_point(k: Keybank, m: Mark, s: u32) -> Keybank {
+    let last = k.length().saturating_sub(1);
+    let looped = k.looping() != Loop::Off;
+    let mut n = k;
+    match m {
+        Mark::Start => n.set_start(s.min(if looped {
+            k.loop_start()
+        } else {
+            k.end().saturating_sub(1)
+        })),
+        Mark::Loop => {
+            n.set_loop_start(s.clamp(k.start(), k.end().saturating_sub(1).max(k.start())))
+        }
+        Mark::End => n.set_end(
+            s.max(if looped { k.loop_start() } else { k.start() } + 1)
+                .min(last),
+        ),
+    }
+    n
+}
+
+/// Where a point goes when dropped on sample `s`: with `snap`, on the
+/// nearest upward zero crossing, the end just before one, so the sample
+/// after it is a crossing too.
+fn snapped(ch: &[i16], m: Mark, s: u32, reach: usize, snap: bool) -> u32 {
+    if !snap {
+        return s;
+    }
+    let target = if m == Mark::End { s + 1 } else { s };
+    match nearest_crossing(ch, target as usize, reach) {
+        Some(j) if m == Mark::End => j.saturating_sub(1) as u32,
+        Some(j) => j as u32,
+        None => s,
+    }
+}
+
+/// The sound's picture, a band a channel, with its start, loop and end,
+/// which can be dragged; the moved points, if any were.
+fn picture(
+    ui: &mut Ui,
+    p: &Peaks,
+    k: Keybank,
+    drag: &mut Option<Mark>,
+    snap: bool,
+    pal: &Palette,
+) -> Option<Keybank> {
+    let channels = &p.channels;
     let width = (ui.available_width() - 14.0).max(256.0);
     let (rect, response) = ui.allocate_exact_size(
         vec2(width, 70.0 * channels.len().max(1) as f32),
-        Sense::hover(),
+        Sense::click_and_drag(),
     );
-    let p = ui.painter_at(rect);
-    p.rect_filled(rect, 3.0, pal.view);
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 3.0, pal.view);
     let band = rect.height() / channels.len().max(1) as f32;
     for (c, ch) in channels.iter().enumerate() {
         let top = rect.min.y + band * c as f32;
         let mid = top + band / 2.0;
-        p.line_segment(
+        painter.line_segment(
             [pos2(rect.min.x, mid), pos2(rect.max.x, mid)],
             Stroke::new(1.0_f32, pal.grid),
         );
         let n = ch.len().max(1) as f32;
         for (i, (lo, hi)) in ch.iter().enumerate() {
             let x = rect.min.x + (i as f32 + 0.5) / n * rect.width();
-            p.line_segment(
+            painter.line_segment(
                 [
                     pos2(x, mid - hi * band * 0.48),
                     pos2(x, mid - lo * band * 0.48 + 0.5),
@@ -1609,24 +1760,228 @@ fn picture(ui: &mut Ui, channels: &[Vec<(f32, f32)>], k: ysfc::Keybank, pal: &Pa
     }
     let len = k.length().max(1) as f32;
     let at = |s: u32| rect.min.x + (s as f32 / len).min(1.0) * rect.width();
-    let mark = |s: u32, color: Color32| {
-        p.line_segment(
-            [pos2(at(s), rect.min.y), pos2(at(s), rect.max.y)],
-            Stroke::new(1.5_f32, color),
-        );
-    };
-    mark(k.start(), crate::theme::POSITIVE);
-    if k.looping() != Loop::Off {
-        mark(k.loop_start(), crate::theme::NEUTRAL);
-        mark(k.end(), crate::theme::NEUTRAL);
+    let looped = k.looping() != Loop::Off;
+    let mut marks = vec![(Mark::Start, k.start(), "start", crate::theme::POSITIVE)];
+    if looped {
+        marks.push((Mark::Loop, k.loop_start(), "loop", crate::theme::NEUTRAL));
     }
-    p.rect_stroke(
+    marks.push((Mark::End, k.end(), "end", crate::theme::NEUTRAL));
+    // The nearest point within reach of the pointer, the later one first
+    // where they sit together, so a loop on the start can be pulled off it.
+    let near = |x: f32| {
+        marks
+            .iter()
+            .rev()
+            .map(|&(m, s, ..)| (m, (at(s) - x).abs()))
+            .filter(|&(_, d)| d <= 8.0)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(m, _)| m)
+    };
+    let hover = response.hover_pos().and_then(|h| near(h.x));
+    if hover.is_some() || drag.is_some() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+    }
+    for &(m, s, name, color) in &marks {
+        let hot = *drag == Some(m) || (drag.is_none() && hover == Some(m));
+        painter.line_segment(
+            [pos2(at(s), rect.min.y), pos2(at(s), rect.max.y)],
+            Stroke::new(if hot { 3.0_f32 } else { 1.5 }, color),
+        );
+        let left = m == Mark::End || at(s) > rect.max.x - 40.0;
+        painter.text(
+            pos2(at(s) + if left { -3.0 } else { 3.0 }, rect.min.y + 1.0),
+            if left {
+                egui::Align2::RIGHT_TOP
+            } else {
+                egui::Align2::LEFT_TOP
+            },
+            name,
+            egui::FontId::proportional(10.0),
+            color,
+        );
+    }
+    painter.rect_stroke(
         rect,
         3.0,
         Stroke::new(1.0_f32, pal.line),
         egui::StrokeKind::Inside,
     );
-    response.on_hover_text("Green: where it starts. Orange: the loop.");
+    if response.drag_started() {
+        // Where the press began: by the time a drag counts as one, the
+        // pointer has moved off the point.
+        let from = ui
+            .input(|i| i.pointer.press_origin())
+            .or(response.interact_pointer_pos());
+        *drag = from.and_then(|p| near(p.x));
+    }
+    let mut moved = None;
+    if let (Some(m), Some(pos)) = (*drag, response.interact_pointer_pos()) {
+        if response.dragged() || response.drag_stopped() {
+            let last = k.length().saturating_sub(1);
+            let s = (((pos.x - rect.min.x) / rect.width()).clamp(0.0, 1.0) * len).round() as u32;
+            let reach = ((len / rect.width()) * 4.0).max(32.0) as usize;
+            let s = snapped(&p.samples[0], m, s.min(last), reach, snap);
+            let n = with_point(k, m, s);
+            if (n.start(), n.loop_start(), n.end()) != (k.start(), k.loop_start(), k.end()) {
+                moved = Some(n);
+            }
+        }
+    }
+    if response.drag_stopped() {
+        *drag = None;
+    }
+    if drag.is_none() {
+        response.on_hover_text(if looped {
+            "Drag the green start, or the orange loop and end"
+        } else {
+            "Drag the green start or the orange end"
+        });
+    }
+    moved
+}
+
+/// How many samples either side of the loop's join to show.
+const SEAM: u32 = 160;
+
+/// The loop's join, close up: the samples before its end, then those from
+/// its start, as they're heard one after the other.
+fn seam(ui: &mut Ui, samples: &[Vec<i16>], k: Keybank, pal: &Palette) {
+    let (rect, response) = ui.allocate_exact_size(vec2(380.0, 100.0), Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 3.0, pal.view);
+    let mid = rect.center().y;
+    painter.line_segment(
+        [pos2(rect.min.x, mid), pos2(rect.max.x, mid)],
+        Stroke::new(1.0_f32, pal.grid),
+    );
+    painter.line_segment(
+        [
+            pos2(rect.center().x, rect.min.y),
+            pos2(rect.center().x, rect.max.y),
+        ],
+        Stroke::new(1.0_f32, crate::theme::NEUTRAL),
+    );
+    let step = rect.width() / (2 * SEAM) as f32;
+    let y = |v: i16| mid - v as f32 / 32768.0 * rect.height() * 0.46;
+    let mut jump = 0.0_f32;
+    for (c, ch) in samples.iter().enumerate().rev() {
+        let get = |i: i64| ch.get(usize::try_from(i).ok()?).copied();
+        let end = k.end() as i64;
+        let from = k.loop_start() as i64;
+        let points: Vec<egui::Pos2> = (0..2 * SEAM as i64)
+            .filter_map(|n| {
+                let v = if n < SEAM as i64 {
+                    get(end - (SEAM as i64 - 1) + n)?
+                } else {
+                    get(from + n - SEAM as i64)?
+                };
+                Some(pos2(rect.min.x + (n as f32 + 0.5) * step, y(v)))
+            })
+            .collect();
+        let color = if c == 0 { pal.accent } else { pal.dim };
+        painter.add(egui::Shape::line(points, Stroke::new(1.5_f32, color)));
+        if let (Some(a), Some(b)) = (get(end), get(from)) {
+            jump = jump.max((a as f32 - b as f32).abs() / 65536.0);
+        }
+    }
+    painter.rect_stroke(
+        rect,
+        3.0,
+        Stroke::new(1.0_f32, pal.line),
+        egui::StrokeKind::Inside,
+    );
+    painter.text(
+        pos2(rect.min.x + 4.0, rect.min.y + 2.0),
+        egui::Align2::LEFT_TOP,
+        format!("step at the join {:.1}%", jump * 100.0),
+        egui::FontId::proportional(10.0),
+        if jump > 0.05 {
+            crate::theme::NEUTRAL
+        } else {
+            pal.dim
+        },
+    );
+    response.on_hover_text(
+        "The end of the loop, then its start, as they're heard. A smooth line through the \
+         middle means no click.",
+    );
+}
+
+/// Buttons that step the loop's start and end; the moved points, if any.
+fn nudges(ui: &mut Ui, ch: &[i16], k: Keybank, snap: bool) -> Option<Keybank> {
+    let mut moved = None;
+    let unit = if snap { "crossing" } else { "sample" };
+    let step = |m: Mark, at: u32, forward: bool| -> u32 {
+        if snap {
+            let at = if m == Mark::End { at + 1 } else { at };
+            next_crossing(ch, at as usize, forward)
+                .map(|j| if m == Mark::End { j - 1 } else { j } as u32)
+                .unwrap_or(if m == Mark::End { at - 1 } else { at })
+        } else if forward {
+            at.saturating_add(1)
+        } else {
+            at.saturating_sub(1)
+        }
+    };
+    for (m, name, at) in [
+        (Mark::Loop, "Loop start", k.loop_start()),
+        (Mark::End, "Loop end", k.end()),
+    ] {
+        ui.horizontal(|ui| {
+            ui.label(name);
+            for (label, forward) in [("◀", false), ("▶", true)] {
+                if ui
+                    .small_button(label)
+                    .on_hover_text(format!(
+                        "To the {} {unit}",
+                        if forward { "next" } else { "last" }
+                    ))
+                    .clicked()
+                {
+                    let n = with_point(k, m, step(m, at, forward));
+                    if (n.loop_start(), n.end()) != (k.loop_start(), k.end()) {
+                        moved = Some(n);
+                    }
+                }
+            }
+            ui.label(RichText::new(at.to_string()).monospace());
+        });
+    }
+    moved
+}
+
+#[cfg(test)]
+mod loop_tests {
+    use super::*;
+
+    #[test]
+    fn finds_upward_crossings() {
+        let ch = [5, -3, -1, 2, 4, -2, 1];
+        assert_eq!(nearest_crossing(&ch, 2, 3), Some(3));
+        assert_eq!(nearest_crossing(&ch, 6, 1), Some(6));
+        assert_eq!(next_crossing(&ch, 3, true), Some(6));
+        assert_eq!(next_crossing(&ch, 6, false), Some(3));
+        assert_eq!(next_crossing(&ch, 3, false), None);
+    }
+
+    #[test]
+    fn points_stay_in_order() {
+        let mut k = Keybank::new(44100, 1000, 60, 1);
+        k.set_looping(Loop::Forward);
+        k.set_loop_start(300);
+        let k2 = with_point(k, Mark::Start, 500);
+        assert_eq!(k2.start(), 300);
+        let k3 = with_point(k, Mark::End, 100);
+        assert_eq!(k3.end(), 301);
+        let k4 = with_point(k, Mark::Loop, 5000);
+        assert_eq!(k4.loop_start(), 998);
+        // The end snaps to just before a crossing.
+        let ch: Vec<i16> = (0..1000)
+            .map(|i| if i % 100 < 50 { -1 } else { 1 })
+            .collect();
+        assert_eq!(snapped(&ch, Mark::End, 645, 32, true), 649);
+        assert_eq!(snapped(&ch, Mark::Loop, 645, 32, true), 650);
+    }
 }
 
 /// Saves a waveform's zones as WAV files in a folder of their own in

@@ -257,7 +257,9 @@ target/release/xdrive diff before.png after.png
    Sets and each waveform's zones drawn over the keys, with their sound;
    makes new files, and waveforms in them from WAV files, with a
    Performance that plays each; sets each
-   zone's keys, velocities, root, level, pan, tuning and loop; plays
+   zone's keys, velocities, root, level, pan, tuning and loop, with the
+   start, loop and end dragged on the sound's picture, snapped to zero
+   crossings and checked in a close-up of the loop's join; plays
    zones through the plugin's output (Play, or hold a key on the keymap
    to hear any key); saves
    zones as WAV and the whole as a new file), Librarian (the

@@ -76,6 +76,25 @@ impl Voice {
         })
     }
 
+    /// Moves the start, loop and end to `k`'s while it plays.
+    fn set_points(&mut self, k: Keybank) {
+        let len = self.channels.iter().map(Vec::len).min().unwrap_or(0);
+        if len < 2 {
+            return;
+        }
+        self.last = (k.end() as usize).clamp(1, len - 1) as f64;
+        self.first = (k.start() as f64).min(self.last - 1.0);
+        self.looping = (k.looping() == Loop::Forward)
+            .then(|| (k.loop_start() as f64).clamp(self.first, self.last - 1.0));
+        self.backward = k.looping() == Loop::Backward;
+        if self.pos > self.last {
+            match self.looping {
+                Some(back) => self.pos = back,
+                None => self.stopping = true,
+            }
+        }
+    }
+
     fn sample(&self, c: usize) -> f32 {
         let ch = &self.channels[c.min(self.channels.len() - 1)];
         let i = self.pos.floor() as usize;
@@ -193,6 +212,14 @@ impl Audition {
         }
     }
 
+    /// Moves the playing sound's start, loop and end, so a loop can be
+    /// heard as it's moved.
+    pub fn set_points(&self, k: Keybank) {
+        if let Some(v) = self.voices.lock().unwrap().current.as_mut() {
+            v.set_points(k);
+        }
+    }
+
     pub fn playing(&self) -> bool {
         self.playing.load(Ordering::Relaxed)
     }
@@ -288,6 +315,23 @@ mod tests {
             .map(|w| (w[1] - w[0]).abs())
             .fold(0.0, f32::max);
         assert!(steps < 0.05, "{steps}");
+    }
+
+    #[test]
+    fn a_moved_loop_is_heard() {
+        let a = Audition::default();
+        a.set_rate(44100.0);
+        let mut k = keybank(1000);
+        k.set_looping(Loop::Forward);
+        let mut s = vec![16384i16; 1000];
+        s[100..200].fill(-16384);
+        a.play(Voice::new(k, vec![s], 60).unwrap());
+        render(&a, 300);
+        k.set_loop_start(100);
+        k.set_end(199);
+        a.set_points(k);
+        let out = render(&a, 2000);
+        assert!(out[1999] < -0.3, "{}", out[1999]);
     }
 
     #[test]
