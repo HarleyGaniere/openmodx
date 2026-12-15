@@ -233,7 +233,7 @@ impl EditPage {
         ui.label(
             RichText::new(format!(
                 "{} file, version {}",
-                op.file.instrument(),
+                ysfc::instrument_of(&op.path).unwrap_or(op.file.instrument()),
                 op.file.version()
             ))
             .color(pal.dim),

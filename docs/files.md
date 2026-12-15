@@ -2,8 +2,9 @@
 
 `.X8U` (User), `.X8L` (Library) and `.X8A` (All) from the MODX, and
 `.X7U`, `.X7L` and `.X7A` from the Montage, are one format. They start
-with `YAMAHA-YSFC`, followed by a version: 5.0.0 or 5.0.1 for the MODX,
-4.0.4 or 4.0.5 for the Montage. The `ysfc` crate reads and writes them,
+with `YAMAHA-YSFC`, followed by a version: 5.0.0 or 5.0.1, or 4.0.4 or
+4.0.5 (the version doesn't say which synth: packs ship .X7L files with
+5.0.0 inside and .X8L files with 4.0.5). The `ysfc` crate reads and writes them,
 keeping every byte. It follows Chris Webb's notes on the Montage's files
 (github.com/arachsys/montage, `docs/files/structure.md`) and what
 ConvertWithMoss (github.com/git-moss/ConvertWithMoss) does with them. Its

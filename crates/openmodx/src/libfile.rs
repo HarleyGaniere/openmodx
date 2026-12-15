@@ -18,7 +18,7 @@ pub fn run(o: Options) -> Result<(), String> {
     println!(
         "{}: {} file, version {}, {} bytes",
         o.path,
-        f.instrument(),
+        ysfc::instrument_of(Path::new(o.path)).unwrap_or(f.instrument()),
         f.version(),
         raw.len()
     );

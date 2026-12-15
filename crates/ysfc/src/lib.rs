@@ -160,6 +160,17 @@ impl Entry {
     }
 }
 
+/// Which instrument a file is for, by its extension: .X8x is the MODX,
+/// .X7x the Montage.
+pub fn instrument_of(path: &std::path::Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_uppercase();
+    match ext.get(..2)? {
+        "X8" => Some("MODX"),
+        "X7" => Some("Montage"),
+        _ => None,
+    }
+}
+
 /// Latin-1 text, as the files use.
 pub fn text(b: &[u8]) -> String {
     b.iter().map(|&c| c as char).collect()
@@ -294,7 +305,9 @@ impl File {
         text(&v[..end])
     }
 
-    /// Which instrument made the file, from its version.
+    /// Which instrument made the file, going by its version alone. The
+    /// extension says it better (packs often carry .X7L files with MODX
+    /// versions and the other way round): see [`instrument_of`].
     pub fn instrument(&self) -> &'static str {
         match self.version().split('.').next() {
             Some("5") => "MODX",
@@ -474,3 +487,17 @@ impl Block {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod name_tests {
+    #[test]
+    fn instrument_by_extension() {
+        use std::path::Path;
+        assert_eq!(
+            super::instrument_of(Path::new("a/queen usr.X7U")),
+            Some("Montage")
+        );
+        assert_eq!(super::instrument_of(Path::new("b.x8a")), Some("MODX"));
+        assert_eq!(super::instrument_of(Path::new("c.syx")), None);
+    }
+}
