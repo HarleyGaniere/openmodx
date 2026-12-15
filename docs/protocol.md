@@ -963,18 +963,19 @@ columns split apart and its rows compared with the tables in `modx-sysex`:
   effect value table 3 (Hz), and the EQ Qs are tenths. Arp, Motion SEQ and
   Scene selects and the FM-X Algorithm count from 1.
 - Filter Type: the Data List names 19 filters (ending in Thru) for 22
-  values. 0 is LPF24D and 4 is LPF12+HPF12 on the MODX, so 0..17 follow the
-  Data List's order; 18..21 (Thru and three unnamed filters) stay numbers.
+  values. On the MODX 0 is LPF24D, 4 LPF12+HPF12, 19 LPF12+BPF6 and 21 Thru,
+  and it ignores 18 and 20; so 0..16 follow the Data List's order and 17 is
+  untested.
 - Left as numbers: the velocity curves (0..4,
   unnamed) and Control Set Curve Type (0..31).
 - Part Main Category (`31 0P 14`) is the Performance Category List's order,
   Piano (0) to Ethnic (15), with 16 for No Assign. Sub Category (`15`) is
   named from the Main Category's row. Bass and Drum/Perc have seven, so
-  their 7 is unused. No Assign is taken to be 8 for every row, although the
+  their 7 is unused. No Assign is 8 for every row (confirmed), although the
   Data List gives the range as 0..7, which has no room for it after eight
   names. Checked on the MODX with "CFX + FM EP": the PIANO Parts read
   Piano / Acoustic (0 / 0) and the KEYBOARD Part Keyboard / FM Piano
-  (1 / 1). No Assign as 8 is not yet checked.
+  (1 / 1), and 8 shows as No Assign.
 
 - Catalogs (`modx-sysex::catalog`, lists in `crates/modx-sysex/data`): the
   Waveform List (6347 waves), the Arpeggio Type List (10239 types) and the
@@ -982,7 +983,8 @@ columns split apart and its rows compared with the tables in `modx-sysex`:
   (`41 eP 03`, Wave Bank Preset) shows its wave's name. Arp 1..8 Number
   (`31 6P 45` + 3n) shows 0 as Off, then the preset Types, User 001..256 from
   10240 and Library1..8 001..256 from 10496. An effect Preset shows its name
-  under the block's Type, counted from 0: not yet checked on the MODX.
+  under the block's Type, counted from 0 (checked: VCM EQ 501 Preset 0
+  is Flat, Damper Resonance Preset 0 is Basic).
 
 ### Disagreements
 

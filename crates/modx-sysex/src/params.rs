@@ -3953,7 +3953,7 @@ pub const FMX: &[Param] = &[
         "FM-X Filter Type",
         "FM-X Filter",
         [0x48, 0x00, 0x0B],
-        Kind::Names(v::FILTER_TYPE),
+        Kind::Sparse(v::FILTER_TYPE),
     ),
     p("FM-X Cutoff", "FM-X Filter", [0x48, 0x00, 0x0C], W),
     p("FM-X Resonance", "FM-X Filter", [0x48, 0x00, 0x0F], PLAIN),
@@ -7057,7 +7057,7 @@ pub const AWM2: &[Param] = &[
         "AWM2 El 1 Filter Type",
         "AWM2 Filter",
         [0x42, 0x00, 0x00],
-        Kind::Names(v::FILTER_TYPE),
+        Kind::Sparse(v::FILTER_TYPE),
     ),
     p("AWM2 El 1 Cutoff", "AWM2 Filter", [0x42, 0x00, 0x01], W),
     p(
@@ -7693,7 +7693,7 @@ pub const AWM2: &[Param] = &[
         "AWM2 El 2 Filter Type",
         "AWM2 Filter",
         [0x42, 0x10, 0x00],
-        Kind::Names(v::FILTER_TYPE),
+        Kind::Sparse(v::FILTER_TYPE),
     ),
     p("AWM2 El 2 Cutoff", "AWM2 Filter", [0x42, 0x10, 0x01], W),
     p(
@@ -8329,7 +8329,7 @@ pub const AWM2: &[Param] = &[
         "AWM2 El 3 Filter Type",
         "AWM2 Filter",
         [0x42, 0x20, 0x00],
-        Kind::Names(v::FILTER_TYPE),
+        Kind::Sparse(v::FILTER_TYPE),
     ),
     p("AWM2 El 3 Cutoff", "AWM2 Filter", [0x42, 0x20, 0x01], W),
     p(
@@ -8965,7 +8965,7 @@ pub const AWM2: &[Param] = &[
         "AWM2 El 4 Filter Type",
         "AWM2 Filter",
         [0x42, 0x30, 0x00],
-        Kind::Names(v::FILTER_TYPE),
+        Kind::Sparse(v::FILTER_TYPE),
     ),
     p("AWM2 El 4 Cutoff", "AWM2 Filter", [0x42, 0x30, 0x01], W),
     p(
@@ -9601,7 +9601,7 @@ pub const AWM2: &[Param] = &[
         "AWM2 El 5 Filter Type",
         "AWM2 Filter",
         [0x42, 0x40, 0x00],
-        Kind::Names(v::FILTER_TYPE),
+        Kind::Sparse(v::FILTER_TYPE),
     ),
     p("AWM2 El 5 Cutoff", "AWM2 Filter", [0x42, 0x40, 0x01], W),
     p(
@@ -10237,7 +10237,7 @@ pub const AWM2: &[Param] = &[
         "AWM2 El 6 Filter Type",
         "AWM2 Filter",
         [0x42, 0x50, 0x00],
-        Kind::Names(v::FILTER_TYPE),
+        Kind::Sparse(v::FILTER_TYPE),
     ),
     p("AWM2 El 6 Cutoff", "AWM2 Filter", [0x42, 0x50, 0x01], W),
     p(
@@ -10873,7 +10873,7 @@ pub const AWM2: &[Param] = &[
         "AWM2 El 7 Filter Type",
         "AWM2 Filter",
         [0x42, 0x60, 0x00],
-        Kind::Names(v::FILTER_TYPE),
+        Kind::Sparse(v::FILTER_TYPE),
     ),
     p("AWM2 El 7 Cutoff", "AWM2 Filter", [0x42, 0x60, 0x01], W),
     p(
@@ -11509,7 +11509,7 @@ pub const AWM2: &[Param] = &[
         "AWM2 El 8 Filter Type",
         "AWM2 Filter",
         [0x42, 0x70, 0x00],
-        Kind::Names(v::FILTER_TYPE),
+        Kind::Sparse(v::FILTER_TYPE),
     ),
     p("AWM2 El 8 Cutoff", "AWM2 Filter", [0x42, 0x70, 0x01], W),
     p(
@@ -13091,6 +13091,9 @@ mod tests {
         let awm = |n| AWM2.iter().find(|p| p.name == n).unwrap();
         assert_eq!(awm("AWM2 El 1 Filter Type").show(4), "LPF12+HPF12");
         assert_eq!(awm("AWM2 El 1 Filter Type").show(0), "LPF24D");
+        assert_eq!(awm("AWM2 El 1 Filter Type").show(19), "LPF12+BPF6");
+        assert_eq!(awm("AWM2 El 1 Filter Type").show(21), "Thru");
+        assert_eq!(awm("AWM2 El 1 Filter Type").show(18), "#18");
         assert_eq!(part("Output").show(0x42), "USB1");
         assert_eq!(part("Output").show(0x7F), "Drum");
         assert_eq!(part("Output").show(5), "#5");

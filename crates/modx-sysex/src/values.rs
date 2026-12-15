@@ -202,29 +202,29 @@ pub const ELEMENT_EQ_TYPE: &[&str] = &["2-band", "P.EQ", "Boost6", "Boost12", "B
 pub const ELEMENT_LFO_WAVE: &[&str] = &["Saw", "Triangle", "Square"];
 pub const PHASE_OFFSET: &[&str] = &["+0", "+90", "+120", "+180", "+240", "+270"];
 
-/// AWM2 and FM-X Filter Type. The Data List names 19 filters (ending in
-/// Thru) for 22 values; 0 (LPF24D) and 4 (LPF12+HPF12) are checked on the
-/// MODX. Where Thru and the other three sit is unknown, so 18..21 stay
-/// numbers.
-pub const FILTER_TYPE: &[&str] = &[
-    "LPF24D",
-    "LPF24A",
-    "LPF18",
-    "LPF18s",
-    "LPF12+HPF12",
-    "LPF6+HPF12",
-    "HPF24D",
-    "HPF12",
-    "BPF12D",
-    "BPFw",
-    "BPF6",
-    "BEF12",
-    "BEF6",
-    "DualLPF",
-    "DualHPF",
-    "DualBPF",
-    "DualBEF",
-    "LPF12+BPF6",
+/// AWM2 and FM-X Filter Type. Checked on the MODX: 0 is LPF24D, 4 LPF12+HPF12,
+/// 19 LPF12+BPF6 and 21 Thru; it ignores 18 and 20. 17 is untested and
+/// shows as a number.
+pub const FILTER_TYPE: &[(u8, &str)] = &[
+    (0, "LPF24D"),
+    (1, "LPF24A"),
+    (2, "LPF18"),
+    (3, "LPF18s"),
+    (4, "LPF12+HPF12"),
+    (5, "LPF6+HPF12"),
+    (6, "HPF24D"),
+    (7, "HPF12"),
+    (8, "BPF12D"),
+    (9, "BPFw"),
+    (10, "BPF6"),
+    (11, "BEF12"),
+    (12, "BEF6"),
+    (13, "DualLPF"),
+    (14, "DualHPF"),
+    (15, "DualBPF"),
+    (16, "DualBEF"),
+    (19, "LPF12+BPF6"),
+    (21, "Thru"),
 ];
 
 /// Part Main Category (Performance Category List); 16 is No Assign.
@@ -249,8 +249,8 @@ pub const MAIN_CATEGORY: &[&str] = &[
 ];
 
 /// Sub Categories of each Main Category. Bass and Drum/Perc have seven, so
-/// their 7 is unused; No Assign is 8 throughout (the Data List gives the
-/// range as 0..7, which leaves no room for it after eight names).
+/// their 7 is unused; No Assign is 8 throughout, as the MODX shows (the Data
+/// List gives the range as 0..7, which leaves no room for it).
 const SUB_CATEGORY: [[&str; 8]; 16] = [
     [
         "Acoustic",
@@ -429,7 +429,7 @@ mod tests {
 
     #[test]
     fn gapped_lists_are_in_order() {
-        for list in [SIDE_CHAIN, INPUT_OUTPUT, PART_OUTPUT, CHANNEL] {
+        for list in [SIDE_CHAIN, INPUT_OUTPUT, PART_OUTPUT, CHANNEL, FILTER_TYPE] {
             assert!(list.windows(2).all(|w| w[0].0 < w[1].0));
         }
     }
