@@ -1022,8 +1022,10 @@ Sending the edit buffer's dumps back, header `0E 25 00` to footer
 `0F 25 00`, with the device number in each, replaces the edit buffer
 (`openmodx write FILE --yes`, 20 ms between dumps). Checked with
 "CFX + FM EP" written over itself: 387 dumps sent, and all 385 blocks read
-back the same. Writing a Performance with fewer Parts over one with more is
-not yet checked: whether the extra Parts stay is unknown.
+back the same. A Performance with fewer Parts replaces one with more
+completely: "Init Normal (AWM2)" (1 Part, 130 dumps) written over
+"CFX + FM EP" (5 Parts) read back as that one Part alone, all 128 blocks
+the same. Writing "CFX + FM EP" again brought all 5 Parts back.
 
 ## Choosing a Performance (confirmed)
 
