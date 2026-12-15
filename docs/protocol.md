@@ -961,8 +961,10 @@ columns split apart and its rows compared with the tables in `modx-sysex`:
   at `42`..`49`, Off at `7D` and Drum at `7F`). Master EQ frequencies use
   effect value table 3 (Hz), and the EQ Qs are tenths. Arp, Motion SEQ and
   Scene selects and the FM-X Algorithm count from 1.
-- Left as numbers: Filter Type (the Data List names 19 filters for 22
-  values, so where the gaps are is unknown), the velocity curves (0..4,
+- Filter Type: the Data List names 19 filters (ending in Thru) for 22
+  values. 0 is LPF24D and 4 is LPF12+HPF12 on the MODX, so 0..17 follow the
+  Data List's order; 18..21 (Thru and three unnamed filters) stay numbers.
+- Left as numbers: the velocity curves (0..4,
   unnamed) and Control Set Curve Type (0..31).
 - Part Main Category (`31 0P 14`) is the Performance Category List's order,
   Piano (0) to Ethnic (15), with 16 for No Assign. Sub Category (`15`) is

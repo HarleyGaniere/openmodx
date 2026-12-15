@@ -202,6 +202,31 @@ pub const ELEMENT_EQ_TYPE: &[&str] = &["2-band", "P.EQ", "Boost6", "Boost12", "B
 pub const ELEMENT_LFO_WAVE: &[&str] = &["Saw", "Triangle", "Square"];
 pub const PHASE_OFFSET: &[&str] = &["+0", "+90", "+120", "+180", "+240", "+270"];
 
+/// AWM2 and FM-X Filter Type. The Data List names 19 filters (ending in
+/// Thru) for 22 values; 0 (LPF24D) and 4 (LPF12+HPF12) are checked on the
+/// MODX. Where Thru and the other three sit is unknown, so 18..21 stay
+/// numbers.
+pub const FILTER_TYPE: &[&str] = &[
+    "LPF24D",
+    "LPF24A",
+    "LPF18",
+    "LPF18s",
+    "LPF12+HPF12",
+    "LPF6+HPF12",
+    "HPF24D",
+    "HPF12",
+    "BPF12D",
+    "BPFw",
+    "BPF6",
+    "BEF12",
+    "BEF6",
+    "DualLPF",
+    "DualHPF",
+    "DualBPF",
+    "DualBEF",
+    "LPF12+BPF6",
+];
+
 /// Part Main Category (Performance Category List); 16 is No Assign.
 pub const MAIN_CATEGORY: &[&str] = &[
     "Piano",
