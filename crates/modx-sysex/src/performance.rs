@@ -153,6 +153,17 @@ impl Performance {
         crate::effects::find(crate::effects::Block::of(a)?, self.param(param, part)?)
     }
 
+    /// The Sub Category's name, for the Sub Category parameter: it depends
+    /// on the Part's Main Category.
+    pub fn sub_category(&self, param: &crate::params::Param, part: u8) -> Option<&'static str> {
+        let a = param.address(part);
+        if a.high() != 0x31 || a.mid() >> 4 != 0 || a.low() != 0x15 {
+            return None;
+        }
+        let d = self.blocks.get(&part_common(part))?;
+        crate::values::sub_category(*d.get(0x14)? as u16, *d.get(0x15)? as u16)
+    }
+
     pub fn part_name(&self, part: u8) -> Option<String> {
         self.blocks.get(&part_common(part)).map(|d| text(d))
     }

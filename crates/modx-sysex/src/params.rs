@@ -214,9 +214,19 @@ pub const PERFORMANCE: &[Param] = &[
     p("Variation", "Common", [0x30, 0x42, 0x47], SW),
     p("Master Effect", "Common", [0x30, 0x46, 0x47], SW),
     p("Arpeggio", "Common", [0x30, 0x47, 0x03], SW),
-    p("Arpeggio Select", "Common", [0x30, 0x47, 0x00], Kind::Number),
+    p(
+        "Arpeggio Select",
+        "Common",
+        [0x30, 0x47, 0x00],
+        Kind::Number,
+    ),
     p("Motion Seq", "Common", [0x30, 0x48, 0x00], SW),
-    p("Motion Seq Select", "Common", [0x30, 0x48, 0x01], Kind::Number),
+    p(
+        "Motion Seq Select",
+        "Common",
+        [0x30, 0x48, 0x01],
+        Kind::Number,
+    ),
     p("Knob 1", "Knobs", [0x30, 0x40, 0x53], PLAIN),
     p("Knob 2", "Knobs", [0x30, 0x40, 0x54], PLAIN),
     p("Knob 3", "Knobs", [0x30, 0x40, 0x55], PLAIN),
@@ -228,8 +238,18 @@ pub const PERFORMANCE: &[Param] = &[
     p("Super Knob", "Knobs", [0x30, 0x4B, 0x00], PLAIN),
     // "General" dialog
     p("Pan", "General", [0x30, 0x40, 0x1F], Kind::Pan),
-    p("Knob Function", "General", [0x30, 0x40, 0x1C], Kind::Names(v::KNOB_FUNCTION)),
-    p("Slider Function", "General", [0x30, 0x40, 0x1D], Kind::Names(v::SLIDER_FUNCTION)),
+    p(
+        "Knob Function",
+        "General",
+        [0x30, 0x40, 0x1C],
+        Kind::Names(v::KNOB_FUNCTION),
+    ),
+    p(
+        "Slider Function",
+        "General",
+        [0x30, 0x40, 0x1D],
+        Kind::Names(v::SLIDER_FUNCTION),
+    ),
     p("Filter Offset Attack", "General", [0x30, 0x40, 0x25], S),
     p("Filter Offset Decay", "General", [0x30, 0x40, 0x26], S),
     p("Filter Offset Release", "General", [0x30, 0x40, 0x28], S),
@@ -243,13 +263,33 @@ pub const PERFORMANCE: &[Param] = &[
     p("Portamento", "General", [0x30, 0x40, 0x3A], SW),
     p("Portamento Time Offset", "General", [0x30, 0x40, 0x39], S),
     p("USB Monitor Volume", "General", [0x30, 0x40, 0x3B], PLAIN),
-    p("Assign Switch 1 Mode", "General", [0x30, 0x40, 0x3D], Kind::Names(v::SWITCH_MODE)),
-    p("Assign Switch 2 Mode", "General", [0x30, 0x40, 0x3E], Kind::Names(v::SWITCH_MODE)),
-    p("Motion Seq Hold Mode", "General", [0x30, 0x40, 0x3F], Kind::Names(v::SWITCH_MODE)),
+    p(
+        "Assign Switch 1 Mode",
+        "General",
+        [0x30, 0x40, 0x3D],
+        Kind::Names(v::SWITCH_MODE),
+    ),
+    p(
+        "Assign Switch 2 Mode",
+        "General",
+        [0x30, 0x40, 0x3E],
+        Kind::Names(v::SWITCH_MODE),
+    ),
+    p(
+        "Motion Seq Hold Mode",
+        "General",
+        [0x30, 0x40, 0x3F],
+        Kind::Names(v::SWITCH_MODE),
+    ),
     p("Motion Seq Master Flag", "General", [0x30, 0x40, 0x18], SW),
     p("Arp Gate Time Offset", "General", [0x30, 0x47, 0x07], AW),
     p("Arp Velocity Offset", "General", [0x30, 0x47, 0x09], AW),
-    p("Motion Seq Sync Part", "General", [0x30, 0x4B, 0x12], Kind::Names(v::PARTS)),
+    p(
+        "Motion Seq Sync Part",
+        "General",
+        [0x30, 0x4B, 0x12],
+        Kind::Names(v::PARTS),
+    ),
     p("Motion Seq Amplitude", "General", [0x30, 0x48, 0x02], S),
     p("Motion Seq Shape", "General", [0x30, 0x48, 0x03], S),
     p("Motion Seq Smooth", "General", [0x30, 0x48, 0x04], S),
@@ -265,21 +305,71 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x42, 0x46],
         PLAIN,
     ),
-    p("Variation Side Chain", "Effects", [0x30, 0x42, 0x43], Kind::Sparse(v::SIDE_CHAIN)),
-    p("Master Effect Side Chain", "Effects", [0x30, 0x46, 0x43], Kind::Sparse(v::SIDE_CHAIN)),
+    p(
+        "Variation Side Chain",
+        "Effects",
+        [0x30, 0x42, 0x43],
+        Kind::Sparse(v::SIDE_CHAIN),
+    ),
+    p(
+        "Master Effect Side Chain",
+        "Effects",
+        [0x30, 0x46, 0x43],
+        Kind::Sparse(v::SIDE_CHAIN),
+    ),
     // "Master EQ" dialog; frequency and Q are table indexes.
     p("Master EQ", "Master EQ", [0x30, 0x45, 0x14], SW),
-    p("Master EQ Low Shape", "Master EQ", [0x30, 0x45, 0x03], Kind::Names(v::EQ_SHAPE)),
-    p("Master EQ High Shape", "Master EQ", [0x30, 0x45, 0x13], Kind::Names(v::EQ_SHAPE)),
+    p(
+        "Master EQ Low Shape",
+        "Master EQ",
+        [0x30, 0x45, 0x03],
+        Kind::Names(v::EQ_SHAPE),
+    ),
+    p(
+        "Master EQ High Shape",
+        "Master EQ",
+        [0x30, 0x45, 0x13],
+        Kind::Names(v::EQ_SHAPE),
+    ),
     p("Master EQ Low Gain", "Master EQ", [0x30, 0x45, 0x00], S),
-    p("Master EQ Low Freq", "Master EQ", [0x30, 0x45, 0x01], Kind::Hz(3)),
-    p("Master EQ Low Q", "Master EQ", [0x30, 0x45, 0x02], Kind::Tenths),
+    p(
+        "Master EQ Low Freq",
+        "Master EQ",
+        [0x30, 0x45, 0x01],
+        Kind::Hz(3),
+    ),
+    p(
+        "Master EQ Low Q",
+        "Master EQ",
+        [0x30, 0x45, 0x02],
+        Kind::Tenths,
+    ),
     p("Master EQ Low Mid Gain", "Master EQ", [0x30, 0x45, 0x04], S),
-    p("Master EQ Low Mid Freq", "Master EQ", [0x30, 0x45, 0x05], Kind::Hz(3)),
-    p("Master EQ Low Mid Q", "Master EQ", [0x30, 0x45, 0x06], Kind::Tenths),
+    p(
+        "Master EQ Low Mid Freq",
+        "Master EQ",
+        [0x30, 0x45, 0x05],
+        Kind::Hz(3),
+    ),
+    p(
+        "Master EQ Low Mid Q",
+        "Master EQ",
+        [0x30, 0x45, 0x06],
+        Kind::Tenths,
+    ),
     p("Master EQ Mid Gain", "Master EQ", [0x30, 0x45, 0x08], S),
-    p("Master EQ Mid Freq", "Master EQ", [0x30, 0x45, 0x09], Kind::Hz(3)),
-    p("Master EQ Mid Q", "Master EQ", [0x30, 0x45, 0x0A], Kind::Tenths),
+    p(
+        "Master EQ Mid Freq",
+        "Master EQ",
+        [0x30, 0x45, 0x09],
+        Kind::Hz(3),
+    ),
+    p(
+        "Master EQ Mid Q",
+        "Master EQ",
+        [0x30, 0x45, 0x0A],
+        Kind::Tenths,
+    ),
     p(
         "Master EQ High Mid Gain",
         "Master EQ",
@@ -292,14 +382,34 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x45, 0x0D],
         Kind::Hz(3),
     ),
-    p("Master EQ High Mid Q", "Master EQ", [0x30, 0x45, 0x0E], Kind::Tenths),
+    p(
+        "Master EQ High Mid Q",
+        "Master EQ",
+        [0x30, 0x45, 0x0E],
+        Kind::Tenths,
+    ),
     p("Master EQ High Gain", "Master EQ", [0x30, 0x45, 0x10], S),
-    p("Master EQ High Freq", "Master EQ", [0x30, 0x45, 0x11], Kind::Hz(3)),
-    p("Master EQ High Q", "Master EQ", [0x30, 0x45, 0x12], Kind::Tenths),
+    p(
+        "Master EQ High Freq",
+        "Master EQ",
+        [0x30, 0x45, 0x11],
+        Kind::Hz(3),
+    ),
+    p(
+        "Master EQ High Q",
+        "Master EQ",
+        [0x30, 0x45, 0x12],
+        Kind::Tenths,
+    ),
     // "Super Knob" dialog. Link n: Enable at 4B 13+(n-1), Range low and
     // high at 4B 01+2(n-1) and 02+2(n-1); links 1, 2 and 8 moved, highs
     // inferred.
-    p("Super Knob Glow", "Super Knob", [0x30, 0x4B, 0x11], Kind::Names(v::LED_PATTERN)),
+    p(
+        "Super Knob Glow",
+        "Super Knob",
+        [0x30, 0x4B, 0x11],
+        Kind::Names(v::LED_PATTERN),
+    ),
     p(
         "Super Knob Motion Seq",
         "Super Knob",
@@ -315,7 +425,12 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x4A, 0x02],
         SW,
     ),
-    p("Super Knob MS Sync", "Super Knob", [0x30, 0x4A, 0x03], Kind::Names(v::SYNC)),
+    p(
+        "Super Knob MS Sync",
+        "Super Knob",
+        [0x30, 0x4A, 0x03],
+        Kind::Names(v::SYNC),
+    ),
     p(
         "Super Knob MS Speed",
         "Super Knob",
@@ -493,7 +608,12 @@ pub const PERFORMANCE: &[Param] = &[
     ),
     // "Inputs Settings" dialog: Digital in 30 4F, A/D in 30 4E. Output 00 is
     // Main L&R; the sends only act on Main L&R.
-    p("Digital Input Mode", "Inputs", [0x30, 0x4F, 0x00], Kind::Names(v::INPUT_MODE)),
+    p(
+        "Digital Input Mode",
+        "Inputs",
+        [0x30, 0x4F, 0x00],
+        Kind::Names(v::INPUT_MODE),
+    ),
     p("Digital Input Volume", "Inputs", [0x30, 0x4F, 0x01], PLAIN),
     p("Digital Input Pan", "Inputs", [0x30, 0x4F, 0x02], Kind::Pan),
     p(
@@ -502,12 +622,27 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x4F, 0x03],
         PLAIN,
     ),
-    p("Digital Input Output", "Inputs", [0x30, 0x4F, 0x16], Kind::Sparse(v::INPUT_OUTPUT)),
-    p("A/D Input Mode", "Inputs", [0x30, 0x4E, 0x00], Kind::Names(v::INPUT_MODE)),
+    p(
+        "Digital Input Output",
+        "Inputs",
+        [0x30, 0x4F, 0x16],
+        Kind::Sparse(v::INPUT_OUTPUT),
+    ),
+    p(
+        "A/D Input Mode",
+        "Inputs",
+        [0x30, 0x4E, 0x00],
+        Kind::Names(v::INPUT_MODE),
+    ),
     p("A/D Input Volume", "Inputs", [0x30, 0x4E, 0x01], PLAIN),
     p("A/D Input Pan", "Inputs", [0x30, 0x4E, 0x02], Kind::Pan),
     p("A/D Input Reverb Send", "Inputs", [0x30, 0x4E, 0x03], PLAIN),
-    p("A/D Input Output", "Inputs", [0x30, 0x4E, 0x16], Kind::Sparse(v::INPUT_OUTPUT)),
+    p(
+        "A/D Input Output",
+        "Inputs",
+        [0x30, 0x4E, 0x16],
+        Kind::Sparse(v::INPUT_OUTPUT),
+    ),
     p(
         "Digital Input Variation Send",
         "Inputs",
@@ -529,7 +664,12 @@ pub const PERFORMANCE: &[Param] = &[
     p("A/D Input Dry Level", "Inputs", [0x30, 0x4E, 0x07], PLAIN),
     // "A/D Input Insert Effects" dialog: blocks 30 43 (A) and 30 44 (B) hold
     // the effects, laid out like a Part's (see EFFECTS). Side Chain: 7F is off.
-    p("A/D Insertion Connect", "Inputs", [0x30, 0x4E, 0x05], Kind::Names(v::INSERTION_CONNECT)),
+    p(
+        "A/D Insertion Connect",
+        "Inputs",
+        [0x30, 0x4E, 0x05],
+        Kind::Names(v::INSERTION_CONNECT),
+    ),
     p(
         "A/D Insertion A/B",
         "Inputs",
@@ -539,8 +679,18 @@ pub const PERFORMANCE: &[Param] = &[
             high: "B",
         },
     ),
-    p("A/D Ins A Side Chain", "Inputs", [0x30, 0x43, 0x43], Kind::Sparse(v::SIDE_CHAIN)),
-    p("A/D Ins B Side Chain", "Inputs", [0x30, 0x44, 0x43], Kind::Sparse(v::SIDE_CHAIN)),
+    p(
+        "A/D Ins A Side Chain",
+        "Inputs",
+        [0x30, 0x43, 0x43],
+        Kind::Sparse(v::SIDE_CHAIN),
+    ),
+    p(
+        "A/D Ins B Side Chain",
+        "Inputs",
+        [0x30, 0x44, 0x43],
+        Kind::Sparse(v::SIDE_CHAIN),
+    ),
     // "Scenes" dialog, Common and Parts tabs: block 30 4C, 16 bytes a Scene from
     // 0x10 * (n - 1). Scenes 1, 2 and 8 moved; 3..7 inferred.
     p("Scene 1 Arp", "Scenes", [0x30, 0x4C, 0x05], SW),
@@ -954,8 +1104,18 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x51, 0x01],
         Kind::WideNames(control::COMMON_DESTINATIONS),
     ),
-    p("Control Set 1 Curve Bank", "Control", [0x30, 0x51, 0x03], Kind::Names(v::BANK)),
-    p("Control Set 1 Curve Type", "Control", [0x30, 0x51, 0x04], Kind::Plain { max: 31 }),
+    p(
+        "Control Set 1 Curve Bank",
+        "Control",
+        [0x30, 0x51, 0x03],
+        Kind::Names(v::BANK),
+    ),
+    p(
+        "Control Set 1 Curve Type",
+        "Control",
+        [0x30, 0x51, 0x04],
+        Kind::Plain { max: 31 },
+    ),
     p(
         "Control Set 1 Param 1",
         "Control",
@@ -968,7 +1128,12 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x51, 0x06],
         PLAIN,
     ),
-    p("Control Set 1 Polarity", "Control", [0x30, 0x51, 0x07], Kind::Names(v::POLARITY)),
+    p(
+        "Control Set 1 Polarity",
+        "Control",
+        [0x30, 0x51, 0x07],
+        Kind::Names(v::POLARITY),
+    ),
     p("Control Set 1 Ratio", "Control", [0x30, 0x51, 0x08], S),
     p(
         "Control Set 2 Source",
@@ -982,8 +1147,18 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x51, 0x0A],
         Kind::WideNames(control::COMMON_DESTINATIONS),
     ),
-    p("Control Set 2 Curve Bank", "Control", [0x30, 0x51, 0x0C], Kind::Names(v::BANK)),
-    p("Control Set 2 Curve Type", "Control", [0x30, 0x51, 0x0D], Kind::Plain { max: 31 }),
+    p(
+        "Control Set 2 Curve Bank",
+        "Control",
+        [0x30, 0x51, 0x0C],
+        Kind::Names(v::BANK),
+    ),
+    p(
+        "Control Set 2 Curve Type",
+        "Control",
+        [0x30, 0x51, 0x0D],
+        Kind::Plain { max: 31 },
+    ),
     p(
         "Control Set 2 Param 1",
         "Control",
@@ -996,7 +1171,12 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x51, 0x0F],
         PLAIN,
     ),
-    p("Control Set 2 Polarity", "Control", [0x30, 0x51, 0x10], Kind::Names(v::POLARITY)),
+    p(
+        "Control Set 2 Polarity",
+        "Control",
+        [0x30, 0x51, 0x10],
+        Kind::Names(v::POLARITY),
+    ),
     p("Control Set 2 Ratio", "Control", [0x30, 0x51, 0x11], S),
     p(
         "Control Set 3 Source",
@@ -1010,8 +1190,18 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x51, 0x13],
         Kind::WideNames(control::COMMON_DESTINATIONS),
     ),
-    p("Control Set 3 Curve Bank", "Control", [0x30, 0x51, 0x15], Kind::Names(v::BANK)),
-    p("Control Set 3 Curve Type", "Control", [0x30, 0x51, 0x16], Kind::Plain { max: 31 }),
+    p(
+        "Control Set 3 Curve Bank",
+        "Control",
+        [0x30, 0x51, 0x15],
+        Kind::Names(v::BANK),
+    ),
+    p(
+        "Control Set 3 Curve Type",
+        "Control",
+        [0x30, 0x51, 0x16],
+        Kind::Plain { max: 31 },
+    ),
     p(
         "Control Set 3 Param 1",
         "Control",
@@ -1024,7 +1214,12 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x51, 0x18],
         PLAIN,
     ),
-    p("Control Set 3 Polarity", "Control", [0x30, 0x51, 0x19], Kind::Names(v::POLARITY)),
+    p(
+        "Control Set 3 Polarity",
+        "Control",
+        [0x30, 0x51, 0x19],
+        Kind::Names(v::POLARITY),
+    ),
     p("Control Set 3 Ratio", "Control", [0x30, 0x51, 0x1A], S),
     p(
         "Control Set 4 Source",
@@ -1038,8 +1233,18 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x51, 0x1C],
         Kind::WideNames(control::COMMON_DESTINATIONS),
     ),
-    p("Control Set 4 Curve Bank", "Control", [0x30, 0x51, 0x1E], Kind::Names(v::BANK)),
-    p("Control Set 4 Curve Type", "Control", [0x30, 0x51, 0x1F], Kind::Plain { max: 31 }),
+    p(
+        "Control Set 4 Curve Bank",
+        "Control",
+        [0x30, 0x51, 0x1E],
+        Kind::Names(v::BANK),
+    ),
+    p(
+        "Control Set 4 Curve Type",
+        "Control",
+        [0x30, 0x51, 0x1F],
+        Kind::Plain { max: 31 },
+    ),
     p(
         "Control Set 4 Param 1",
         "Control",
@@ -1052,7 +1257,12 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x51, 0x21],
         PLAIN,
     ),
-    p("Control Set 4 Polarity", "Control", [0x30, 0x51, 0x22], Kind::Names(v::POLARITY)),
+    p(
+        "Control Set 4 Polarity",
+        "Control",
+        [0x30, 0x51, 0x22],
+        Kind::Names(v::POLARITY),
+    ),
     p("Control Set 4 Ratio", "Control", [0x30, 0x51, 0x23], S),
     p(
         "Control Set 5 Source",
@@ -1066,8 +1276,18 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x51, 0x25],
         Kind::WideNames(control::COMMON_DESTINATIONS),
     ),
-    p("Control Set 5 Curve Bank", "Control", [0x30, 0x51, 0x27], Kind::Names(v::BANK)),
-    p("Control Set 5 Curve Type", "Control", [0x30, 0x51, 0x28], Kind::Plain { max: 31 }),
+    p(
+        "Control Set 5 Curve Bank",
+        "Control",
+        [0x30, 0x51, 0x27],
+        Kind::Names(v::BANK),
+    ),
+    p(
+        "Control Set 5 Curve Type",
+        "Control",
+        [0x30, 0x51, 0x28],
+        Kind::Plain { max: 31 },
+    ),
     p(
         "Control Set 5 Param 1",
         "Control",
@@ -1080,7 +1300,12 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x51, 0x2A],
         PLAIN,
     ),
-    p("Control Set 5 Polarity", "Control", [0x30, 0x51, 0x2B], Kind::Names(v::POLARITY)),
+    p(
+        "Control Set 5 Polarity",
+        "Control",
+        [0x30, 0x51, 0x2B],
+        Kind::Names(v::POLARITY),
+    ),
     p("Control Set 5 Ratio", "Control", [0x30, 0x51, 0x2C], S),
     p(
         "Control Set 6 Source",
@@ -1094,8 +1319,18 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x51, 0x2E],
         Kind::WideNames(control::COMMON_DESTINATIONS),
     ),
-    p("Control Set 6 Curve Bank", "Control", [0x30, 0x51, 0x30], Kind::Names(v::BANK)),
-    p("Control Set 6 Curve Type", "Control", [0x30, 0x51, 0x31], Kind::Plain { max: 31 }),
+    p(
+        "Control Set 6 Curve Bank",
+        "Control",
+        [0x30, 0x51, 0x30],
+        Kind::Names(v::BANK),
+    ),
+    p(
+        "Control Set 6 Curve Type",
+        "Control",
+        [0x30, 0x51, 0x31],
+        Kind::Plain { max: 31 },
+    ),
     p(
         "Control Set 6 Param 1",
         "Control",
@@ -1108,7 +1343,12 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x51, 0x33],
         PLAIN,
     ),
-    p("Control Set 6 Polarity", "Control", [0x30, 0x51, 0x34], Kind::Names(v::POLARITY)),
+    p(
+        "Control Set 6 Polarity",
+        "Control",
+        [0x30, 0x51, 0x34],
+        Kind::Names(v::POLARITY),
+    ),
     p("Control Set 6 Ratio", "Control", [0x30, 0x51, 0x35], S),
     p(
         "Control Set 7 Source",
@@ -1122,8 +1362,18 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x51, 0x37],
         Kind::WideNames(control::COMMON_DESTINATIONS),
     ),
-    p("Control Set 7 Curve Bank", "Control", [0x30, 0x51, 0x39], Kind::Names(v::BANK)),
-    p("Control Set 7 Curve Type", "Control", [0x30, 0x51, 0x3A], Kind::Plain { max: 31 }),
+    p(
+        "Control Set 7 Curve Bank",
+        "Control",
+        [0x30, 0x51, 0x39],
+        Kind::Names(v::BANK),
+    ),
+    p(
+        "Control Set 7 Curve Type",
+        "Control",
+        [0x30, 0x51, 0x3A],
+        Kind::Plain { max: 31 },
+    ),
     p(
         "Control Set 7 Param 1",
         "Control",
@@ -1136,7 +1386,12 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x51, 0x3C],
         PLAIN,
     ),
-    p("Control Set 7 Polarity", "Control", [0x30, 0x51, 0x3D], Kind::Names(v::POLARITY)),
+    p(
+        "Control Set 7 Polarity",
+        "Control",
+        [0x30, 0x51, 0x3D],
+        Kind::Names(v::POLARITY),
+    ),
     p("Control Set 7 Ratio", "Control", [0x30, 0x51, 0x3E], S),
     p(
         "Control Set 8 Source",
@@ -1150,8 +1405,18 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x51, 0x40],
         Kind::WideNames(control::COMMON_DESTINATIONS),
     ),
-    p("Control Set 8 Curve Bank", "Control", [0x30, 0x51, 0x42], Kind::Names(v::BANK)),
-    p("Control Set 8 Curve Type", "Control", [0x30, 0x51, 0x43], Kind::Plain { max: 31 }),
+    p(
+        "Control Set 8 Curve Bank",
+        "Control",
+        [0x30, 0x51, 0x42],
+        Kind::Names(v::BANK),
+    ),
+    p(
+        "Control Set 8 Curve Type",
+        "Control",
+        [0x30, 0x51, 0x43],
+        Kind::Plain { max: 31 },
+    ),
     p(
         "Control Set 8 Param 1",
         "Control",
@@ -1164,7 +1429,12 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x51, 0x45],
         PLAIN,
     ),
-    p("Control Set 8 Polarity", "Control", [0x30, 0x51, 0x46], Kind::Names(v::POLARITY)),
+    p(
+        "Control Set 8 Polarity",
+        "Control",
+        [0x30, 0x51, 0x46],
+        Kind::Names(v::POLARITY),
+    ),
     p("Control Set 8 Ratio", "Control", [0x30, 0x51, 0x47], S),
     p(
         "Control Set 9 Source",
@@ -1178,8 +1448,18 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x51, 0x49],
         Kind::WideNames(control::COMMON_DESTINATIONS),
     ),
-    p("Control Set 9 Curve Bank", "Control", [0x30, 0x51, 0x4B], Kind::Names(v::BANK)),
-    p("Control Set 9 Curve Type", "Control", [0x30, 0x51, 0x4C], Kind::Plain { max: 31 }),
+    p(
+        "Control Set 9 Curve Bank",
+        "Control",
+        [0x30, 0x51, 0x4B],
+        Kind::Names(v::BANK),
+    ),
+    p(
+        "Control Set 9 Curve Type",
+        "Control",
+        [0x30, 0x51, 0x4C],
+        Kind::Plain { max: 31 },
+    ),
     p(
         "Control Set 9 Param 1",
         "Control",
@@ -1192,7 +1472,12 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x51, 0x4E],
         PLAIN,
     ),
-    p("Control Set 9 Polarity", "Control", [0x30, 0x51, 0x4F], Kind::Names(v::POLARITY)),
+    p(
+        "Control Set 9 Polarity",
+        "Control",
+        [0x30, 0x51, 0x4F],
+        Kind::Names(v::POLARITY),
+    ),
     p("Control Set 9 Ratio", "Control", [0x30, 0x51, 0x50], S),
     p(
         "Control Set 10 Source",
@@ -1230,7 +1515,12 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x51, 0x57],
         PLAIN,
     ),
-    p("Control Set 10 Polarity", "Control", [0x30, 0x51, 0x58], Kind::Names(v::POLARITY)),
+    p(
+        "Control Set 10 Polarity",
+        "Control",
+        [0x30, 0x51, 0x58],
+        Kind::Names(v::POLARITY),
+    ),
     p("Control Set 10 Ratio", "Control", [0x30, 0x51, 0x59], S),
     p(
         "Control Set 11 Source",
@@ -1268,7 +1558,12 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x51, 0x60],
         PLAIN,
     ),
-    p("Control Set 11 Polarity", "Control", [0x30, 0x51, 0x61], Kind::Names(v::POLARITY)),
+    p(
+        "Control Set 11 Polarity",
+        "Control",
+        [0x30, 0x51, 0x61],
+        Kind::Names(v::POLARITY),
+    ),
     p("Control Set 11 Ratio", "Control", [0x30, 0x51, 0x62], S),
     p(
         "Control Set 12 Source",
@@ -1306,7 +1601,12 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x51, 0x69],
         PLAIN,
     ),
-    p("Control Set 12 Polarity", "Control", [0x30, 0x51, 0x6A], Kind::Names(v::POLARITY)),
+    p(
+        "Control Set 12 Polarity",
+        "Control",
+        [0x30, 0x51, 0x6A],
+        Kind::Names(v::POLARITY),
+    ),
     p("Control Set 12 Ratio", "Control", [0x30, 0x51, 0x6B], S),
     p(
         "Control Set 13 Source",
@@ -1344,7 +1644,12 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x51, 0x72],
         PLAIN,
     ),
-    p("Control Set 13 Polarity", "Control", [0x30, 0x51, 0x73], Kind::Names(v::POLARITY)),
+    p(
+        "Control Set 13 Polarity",
+        "Control",
+        [0x30, 0x51, 0x73],
+        Kind::Names(v::POLARITY),
+    ),
     p("Control Set 13 Ratio", "Control", [0x30, 0x51, 0x74], S),
     p(
         "Control Set 14 Source",
@@ -1382,7 +1687,12 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x52, 0x06],
         PLAIN,
     ),
-    p("Control Set 14 Polarity", "Control", [0x30, 0x52, 0x07], Kind::Names(v::POLARITY)),
+    p(
+        "Control Set 14 Polarity",
+        "Control",
+        [0x30, 0x52, 0x07],
+        Kind::Names(v::POLARITY),
+    ),
     p("Control Set 14 Ratio", "Control", [0x30, 0x52, 0x08], S),
     p(
         "Control Set 15 Source",
@@ -1420,7 +1730,12 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x52, 0x0F],
         PLAIN,
     ),
-    p("Control Set 15 Polarity", "Control", [0x30, 0x52, 0x10], Kind::Names(v::POLARITY)),
+    p(
+        "Control Set 15 Polarity",
+        "Control",
+        [0x30, 0x52, 0x10],
+        Kind::Names(v::POLARITY),
+    ),
     p("Control Set 15 Ratio", "Control", [0x30, 0x52, 0x11], S),
     p(
         "Control Set 16 Source",
@@ -1458,7 +1773,12 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x52, 0x18],
         PLAIN,
     ),
-    p("Control Set 16 Polarity", "Control", [0x30, 0x52, 0x19], Kind::Names(v::POLARITY)),
+    p(
+        "Control Set 16 Polarity",
+        "Control",
+        [0x30, 0x52, 0x19],
+        Kind::Names(v::POLARITY),
+    ),
     p("Control Set 16 Ratio", "Control", [0x30, 0x52, 0x1A], S),
     // From the Data List; not moved in the editor.
     p("Ribbon CC", "Controllers", [0x30, 0x40, 0x43], PLAIN),
@@ -1513,8 +1833,18 @@ pub const PERFORMANCE: &[Param] = &[
     p("Knob 7 CC", "Controllers", [0x30, 0x40, 0x51], PLAIN),
     p("Knob 8 CC", "Controllers", [0x30, 0x40, 0x52], PLAIN),
     p("Swing Offset", "General", [0x30, 0x40, 0x5B], AW),
-    p("Unit Multiply", "General", [0x30, 0x40, 0x5D], Kind::Names(v::UNIT_MULTIPLY)),
-    p("Arp Synchro Quantize", "General", [0x30, 0x47, 0x04], Kind::Names(v::ARP_QUANTIZE)),
+    p(
+        "Unit Multiply",
+        "General",
+        [0x30, 0x40, 0x5D],
+        Kind::Names(v::UNIT_MULTIPLY),
+    ),
+    p(
+        "Arp Synchro Quantize",
+        "General",
+        [0x30, 0x47, 0x04],
+        Kind::Names(v::ARP_QUANTIZE),
+    ),
     p(
         "A/D Input Motion Seq Lane 1 Unit Multiply",
         "Inputs",
@@ -1546,8 +1876,18 @@ pub const PERFORMANCE: &[Param] = &[
         Kind::Names(v::LANE_UNIT_MULTIPLY),
     ),
     p("Scene Select", "Scenes", [0x30, 0x4C, 0x00], Kind::Number),
-    p("Scene 1 Arp Select", "Scenes", [0x30, 0x4C, 0x01], Kind::Number),
-    p("Scene 1 Motion Seq Select", "Scenes", [0x30, 0x4C, 0x02], Kind::Number),
+    p(
+        "Scene 1 Arp Select",
+        "Scenes",
+        [0x30, 0x4C, 0x01],
+        Kind::Number,
+    ),
+    p(
+        "Scene 1 Motion Seq Select",
+        "Scenes",
+        [0x30, 0x4C, 0x02],
+        Kind::Number,
+    ),
     p("Scene 1 Arp Switch", "Scenes", [0x30, 0x4C, 0x03], SW),
     p(
         "Scene 1 Motion Seq Switch",
@@ -1555,8 +1895,18 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x4C, 0x04],
         SW,
     ),
-    p("Scene 2 Arp Select", "Scenes", [0x30, 0x4C, 0x11], Kind::Number),
-    p("Scene 2 Motion Seq Select", "Scenes", [0x30, 0x4C, 0x12], Kind::Number),
+    p(
+        "Scene 2 Arp Select",
+        "Scenes",
+        [0x30, 0x4C, 0x11],
+        Kind::Number,
+    ),
+    p(
+        "Scene 2 Motion Seq Select",
+        "Scenes",
+        [0x30, 0x4C, 0x12],
+        Kind::Number,
+    ),
     p("Scene 2 Arp Switch", "Scenes", [0x30, 0x4C, 0x13], SW),
     p(
         "Scene 2 Motion Seq Switch",
@@ -1564,8 +1914,18 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x4C, 0x14],
         SW,
     ),
-    p("Scene 3 Arp Select", "Scenes", [0x30, 0x4C, 0x21], Kind::Number),
-    p("Scene 3 Motion Seq Select", "Scenes", [0x30, 0x4C, 0x22], Kind::Number),
+    p(
+        "Scene 3 Arp Select",
+        "Scenes",
+        [0x30, 0x4C, 0x21],
+        Kind::Number,
+    ),
+    p(
+        "Scene 3 Motion Seq Select",
+        "Scenes",
+        [0x30, 0x4C, 0x22],
+        Kind::Number,
+    ),
     p("Scene 3 Arp Switch", "Scenes", [0x30, 0x4C, 0x23], SW),
     p(
         "Scene 3 Motion Seq Switch",
@@ -1573,8 +1933,18 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x4C, 0x24],
         SW,
     ),
-    p("Scene 4 Arp Select", "Scenes", [0x30, 0x4C, 0x31], Kind::Number),
-    p("Scene 4 Motion Seq Select", "Scenes", [0x30, 0x4C, 0x32], Kind::Number),
+    p(
+        "Scene 4 Arp Select",
+        "Scenes",
+        [0x30, 0x4C, 0x31],
+        Kind::Number,
+    ),
+    p(
+        "Scene 4 Motion Seq Select",
+        "Scenes",
+        [0x30, 0x4C, 0x32],
+        Kind::Number,
+    ),
     p("Scene 4 Arp Switch", "Scenes", [0x30, 0x4C, 0x33], SW),
     p(
         "Scene 4 Motion Seq Switch",
@@ -1582,8 +1952,18 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x4C, 0x34],
         SW,
     ),
-    p("Scene 5 Arp Select", "Scenes", [0x30, 0x4C, 0x41], Kind::Number),
-    p("Scene 5 Motion Seq Select", "Scenes", [0x30, 0x4C, 0x42], Kind::Number),
+    p(
+        "Scene 5 Arp Select",
+        "Scenes",
+        [0x30, 0x4C, 0x41],
+        Kind::Number,
+    ),
+    p(
+        "Scene 5 Motion Seq Select",
+        "Scenes",
+        [0x30, 0x4C, 0x42],
+        Kind::Number,
+    ),
     p("Scene 5 Arp Switch", "Scenes", [0x30, 0x4C, 0x43], SW),
     p(
         "Scene 5 Motion Seq Switch",
@@ -1591,8 +1971,18 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x4C, 0x44],
         SW,
     ),
-    p("Scene 6 Arp Select", "Scenes", [0x30, 0x4C, 0x51], Kind::Number),
-    p("Scene 6 Motion Seq Select", "Scenes", [0x30, 0x4C, 0x52], Kind::Number),
+    p(
+        "Scene 6 Arp Select",
+        "Scenes",
+        [0x30, 0x4C, 0x51],
+        Kind::Number,
+    ),
+    p(
+        "Scene 6 Motion Seq Select",
+        "Scenes",
+        [0x30, 0x4C, 0x52],
+        Kind::Number,
+    ),
     p("Scene 6 Arp Switch", "Scenes", [0x30, 0x4C, 0x53], SW),
     p(
         "Scene 6 Motion Seq Switch",
@@ -1600,8 +1990,18 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x4C, 0x54],
         SW,
     ),
-    p("Scene 7 Arp Select", "Scenes", [0x30, 0x4C, 0x61], Kind::Number),
-    p("Scene 7 Motion Seq Select", "Scenes", [0x30, 0x4C, 0x62], Kind::Number),
+    p(
+        "Scene 7 Arp Select",
+        "Scenes",
+        [0x30, 0x4C, 0x61],
+        Kind::Number,
+    ),
+    p(
+        "Scene 7 Motion Seq Select",
+        "Scenes",
+        [0x30, 0x4C, 0x62],
+        Kind::Number,
+    ),
     p("Scene 7 Arp Switch", "Scenes", [0x30, 0x4C, 0x63], SW),
     p(
         "Scene 7 Motion Seq Switch",
@@ -1609,8 +2009,18 @@ pub const PERFORMANCE: &[Param] = &[
         [0x30, 0x4C, 0x64],
         SW,
     ),
-    p("Scene 8 Arp Select", "Scenes", [0x30, 0x4C, 0x71], Kind::Number),
-    p("Scene 8 Motion Seq Select", "Scenes", [0x30, 0x4C, 0x72], Kind::Number),
+    p(
+        "Scene 8 Arp Select",
+        "Scenes",
+        [0x30, 0x4C, 0x71],
+        Kind::Number,
+    ),
+    p(
+        "Scene 8 Motion Seq Select",
+        "Scenes",
+        [0x30, 0x4C, 0x72],
+        Kind::Number,
+    ),
     p("Scene 8 Arp Switch", "Scenes", [0x30, 0x4C, 0x73], SW),
     p(
         "Scene 8 Motion Seq Switch",
@@ -1621,14 +2031,34 @@ pub const PERFORMANCE: &[Param] = &[
     p("Audition Phrase", "Audition", [0x30, 0x4D, 0x00], W),
     p("Audition Note Shift", "Audition", [0x30, 0x4D, 0x02], S),
     p("Audition Velocity Shift", "Audition", [0x30, 0x4D, 0x03], S),
-    p("A/D Input EQ 1 Type", "Inputs", [0x30, 0x4E, 0x0B], Kind::Names(v::EQ_2BAND_TYPE)),
+    p(
+        "A/D Input EQ 1 Type",
+        "Inputs",
+        [0x30, 0x4E, 0x0B],
+        Kind::Names(v::EQ_2BAND_TYPE),
+    ),
     p("A/D Input EQ 1 Freq", "Inputs", [0x30, 0x4E, 0x0C], W),
     p("A/D Input EQ 1 Gain", "Inputs", [0x30, 0x4E, 0x0E], S),
-    p("A/D Input EQ 1 Q", "Inputs", [0x30, 0x4E, 0x0F], Kind::Tenths),
-    p("A/D Input EQ 2 Type", "Inputs", [0x30, 0x4E, 0x10], Kind::Names(v::EQ_2BAND_TYPE)),
+    p(
+        "A/D Input EQ 1 Q",
+        "Inputs",
+        [0x30, 0x4E, 0x0F],
+        Kind::Tenths,
+    ),
+    p(
+        "A/D Input EQ 2 Type",
+        "Inputs",
+        [0x30, 0x4E, 0x10],
+        Kind::Names(v::EQ_2BAND_TYPE),
+    ),
     p("A/D Input EQ 2 Freq", "Inputs", [0x30, 0x4E, 0x11], W),
     p("A/D Input EQ 2 Gain", "Inputs", [0x30, 0x4E, 0x13], S),
-    p("A/D Input EQ 2 Q", "Inputs", [0x30, 0x4E, 0x14], Kind::Tenths),
+    p(
+        "A/D Input EQ 2 Q",
+        "Inputs",
+        [0x30, 0x4E, 0x14],
+        Kind::Tenths,
+    ),
 ];
 
 /// Part parameters, by the editor's "Performance Parts" pages. Knobs 3..7
@@ -1643,15 +2073,40 @@ pub const PART: &[Param] = &[
     p("Arpeggio", "General", [0x31, 0x60, 0x00], SW),
     // Modes
     p("Keyboard Control", "Modes", [0x31, 0x00, 0x17], SW),
-    p("Mono/Poly", "Modes", [0x31, 0x00, 0x36], Kind::Names(v::MONO_POLY)),
-    p("Key Assign", "Modes", [0x31, 0x00, 0x35], Kind::Names(v::KEY_ASSIGN)),
+    p(
+        "Mono/Poly",
+        "Modes",
+        [0x31, 0x00, 0x36],
+        Kind::Names(v::MONO_POLY),
+    ),
+    p(
+        "Key Assign",
+        "Modes",
+        [0x31, 0x00, 0x35],
+        Kind::Names(v::KEY_ASSIGN),
+    ),
     p("Portamento", "Modes", [0x31, 0x00, 0x31], SW),
     p("Portamento Time", "Modes", [0x31, 0x00, 0x32], PLAIN),
-    p("Portamento Mode", "Modes", [0x31, 0x00, 0x33], Kind::Names(v::PORTAMENTO_MODE)),
-    p("Portamento Time Mode", "Modes", [0x31, 0x00, 0x34], Kind::Names(v::PORTAMENTO_TIME_MODE)),
+    p(
+        "Portamento Mode",
+        "Modes",
+        [0x31, 0x00, 0x33],
+        Kind::Names(v::PORTAMENTO_MODE),
+    ),
+    p(
+        "Portamento Time Mode",
+        "Modes",
+        [0x31, 0x00, 0x34],
+        Kind::Names(v::PORTAMENTO_TIME_MODE),
+    ),
     p("Legato Slope", "Modes", [0x31, 0x00, 0x3A], PLAIN),
     p("Element Pan", "Modes", [0x31, 0x00, 0x45], SW),
-    p("Output", "Modes", [0x31, 0x00, 0x3F], Kind::Sparse(v::PART_OUTPUT)),
+    p(
+        "Output",
+        "Modes",
+        [0x31, 0x00, 0x3F],
+        Kind::Sparse(v::PART_OUTPUT),
+    ),
     // Pitch
     p("Note Shift", "Pitch", [0x31, 0x00, 0x2D], S),
     p(
@@ -1666,7 +2121,12 @@ pub const PART: &[Param] = &[
     p("Pitch Bend Upper", "Pitch", [0x31, 0x00, 0x20], S),
     p("Pitch Bend Lower", "Pitch", [0x31, 0x00, 0x21], S),
     p("Micro Tuning", "Pitch", [0x31, 0x00, 0x37], W),
-    p("Micro Tuning Root", "Pitch", [0x31, 0x00, 0x39], Kind::Names(v::ROOT)),
+    p(
+        "Micro Tuning Root",
+        "Pitch",
+        [0x31, 0x00, 0x39],
+        Kind::Names(v::ROOT),
+    ),
     // Filter
     p("Cutoff", "Filter", [0x31, 0x00, 0x50], S),
     p("Resonance", "Filter", [0x31, 0x00, 0x51], S),
@@ -1707,10 +2167,25 @@ pub const PART: &[Param] = &[
             high: "B",
         },
     ),
-    p("Insertion Connect", "InsFX", [0x31, 0x00, 0x3B], Kind::Names(v::INSERTION_CONNECT)),
+    p(
+        "Insertion Connect",
+        "InsFX",
+        [0x31, 0x00, 0x3B],
+        Kind::Names(v::INSERTION_CONNECT),
+    ),
     // Insertion Effect A and B blocks (31 2P, 31 3P). 7F is off.
-    p("Ins A Side Chain", "InsFX", [0x31, 0x20, 0x43], Kind::Sparse(v::SIDE_CHAIN)),
-    p("Ins B Side Chain", "InsFX", [0x31, 0x30, 0x43], Kind::Sparse(v::SIDE_CHAIN)),
+    p(
+        "Ins A Side Chain",
+        "InsFX",
+        [0x31, 0x20, 0x43],
+        Kind::Sparse(v::SIDE_CHAIN),
+    ),
+    p(
+        "Ins B Side Chain",
+        "InsFX",
+        [0x31, 0x30, 0x43],
+        Kind::Sparse(v::SIDE_CHAIN),
+    ),
     // 2-band EQ
     p("Output Level", "2-band EQ", [0x31, 0x00, 0x69], S),
     // Control
@@ -1938,20 +2413,58 @@ pub const PART: &[Param] = &[
     ),
     // Swing, Unit and Quantize are shared with the arpeggio's Groove page.
     p("Swing", "Motion SEQ", [0x31, 0x00, 0x72], W),
-    p("Unit Multiply", "Motion SEQ", [0x31, 0x60, 0x08], Kind::Names(v::UNIT_MULTIPLY)),
-    p("Quantize", "Motion SEQ", [0x31, 0x60, 0x10], Kind::NamesFrom { first: 1, names: v::GRID }),
+    p(
+        "Unit Multiply",
+        "Motion SEQ",
+        [0x31, 0x60, 0x08],
+        Kind::Names(v::UNIT_MULTIPLY),
+    ),
+    p(
+        "Quantize",
+        "Motion SEQ",
+        [0x31, 0x60, 0x10],
+        Kind::NamesFrom {
+            first: 1,
+            names: v::GRID,
+        },
+    ),
     p("Motion Seq Amplitude", "Motion SEQ", [0x31, 0x00, 0x75], S),
     p("Motion Seq Shape", "Motion SEQ", [0x31, 0x00, 0x76], S),
     p("Motion Seq Smooth", "Motion SEQ", [0x31, 0x00, 0x77], S),
     p("Motion Seq Random", "Motion SEQ", [0x31, 0x00, 0x78], PLAIN),
     // Arpeggio, block 31 6P: the editor's "Arpeggiator Parts" tab.
     p("Arp Play", "Arp Modes", [0x31, 0x60, 0x03], SW),
-    p("Arp Change Timing", "Arp Modes", [0x31, 0x60, 0x0F], Kind::Names(v::ARP_CHANGE_TIMING)),
-    p("Arp Hold", "Arp Modes", [0x31, 0x60, 0x07], Kind::Names(v::ARP_HOLD)),
+    p(
+        "Arp Change Timing",
+        "Arp Modes",
+        [0x31, 0x60, 0x0F],
+        Kind::Names(v::ARP_CHANGE_TIMING),
+    ),
+    p(
+        "Arp Hold",
+        "Arp Modes",
+        [0x31, 0x60, 0x07],
+        Kind::Names(v::ARP_HOLD),
+    ),
     p("Arp Loop", "Arp Modes", [0x31, 0x60, 0x06], SW),
-    p("Arp Trigger", "Arp Modes", [0x31, 0x60, 0x20], Kind::Names(v::ARP_TRIGGER)),
-    p("Arp Key Mode", "Arp Modes", [0x31, 0x60, 0x0D], Kind::Names(v::ARP_KEY_MODE)),
-    p("Arp Velocity Mode", "Arp Modes", [0x31, 0x60, 0x0E], Kind::Names(v::ARP_VELOCITY_MODE)),
+    p(
+        "Arp Trigger",
+        "Arp Modes",
+        [0x31, 0x60, 0x20],
+        Kind::Names(v::ARP_TRIGGER),
+    ),
+    p(
+        "Arp Key Mode",
+        "Arp Modes",
+        [0x31, 0x60, 0x0D],
+        Kind::Names(v::ARP_KEY_MODE),
+    ),
+    p(
+        "Arp Velocity Mode",
+        "Arp Modes",
+        [0x31, 0x60, 0x0E],
+        Kind::Names(v::ARP_VELOCITY_MODE),
+    ),
     p("Arp Velocity Rate", "Arp Groove", [0x31, 0x60, 0x12], W),
     p("Arp Gate Time Rate", "Arp Groove", [0x31, 0x60, 0x14], W),
     p("Quantize Strength", "Arp Groove", [0x31, 0x60, 0x11], PLAIN),
@@ -2106,7 +2619,12 @@ pub const PART: &[Param] = &[
     // "Zones" dialog, General tab: block 31 5P, Zone n = Part n. Zones 1
     // and 2 moved; Key High inferred.
     p("Zone Use", "Zones", [0x31, 0x50, 0x00], SW),
-    p("Zone Channel", "Zones", [0x31, 0x50, 0x01], Kind::Sparse(v::CHANNEL)),
+    p(
+        "Zone Channel",
+        "Zones",
+        [0x31, 0x50, 0x01],
+        Kind::Sparse(v::CHANNEL),
+    ),
     p("Zone Octave", "Zones", [0x31, 0x50, 0x02], S),
     p("Zone Semitone", "Zones", [0x31, 0x50, 0x03], S),
     p("Zone Key Low", "Zones", [0x31, 0x50, 0x04], Kind::Note),
@@ -2118,8 +2636,18 @@ pub const PART: &[Param] = &[
     p("Zone Bank LSB", "Zones", [0x31, 0x50, 0x0A], PLAIN),
     p("Zone Program", "Zones", [0x31, 0x50, 0x0B], PLAIN),
     // Part LFO, block 31 4P (the FM-X Editor's "Part LFO" dialog)
-    p("Part LFO Wave", "Part LFO", [0x31, 0x40, 0x01], Kind::Names(v::PART_LFO_WAVE)),
-    p("Part LFO Phase", "Part LFO", [0x31, 0x40, 0x00], Kind::Names(v::PART_LFO_PHASE)),
+    p(
+        "Part LFO Wave",
+        "Part LFO",
+        [0x31, 0x40, 0x01],
+        Kind::Names(v::PART_LFO_WAVE),
+    ),
+    p(
+        "Part LFO Phase",
+        "Part LFO",
+        [0x31, 0x40, 0x00],
+        Kind::Names(v::PART_LFO_PHASE),
+    ),
     p("Part LFO Tempo Sync", "Part LFO", [0x31, 0x40, 0x04], SW),
     p("Part LFO Speed", "Part LFO", [0x31, 0x40, 0x02], PLAIN),
     p("Part LFO Delay Time", "Part LFO", [0x31, 0x40, 0x05], PLAIN),
@@ -2136,8 +2664,18 @@ pub const PART: &[Param] = &[
         [0x31, 0x40, 0x08],
         PLAIN,
     ),
-    p("Part LFO Key On Reset", "Part LFO", [0x31, 0x40, 0x09], Kind::Names(v::KEY_ON_RESET)),
-    p("Part LFO Play Mode", "Part LFO", [0x31, 0x40, 0x0A], Kind::Names(v::LOOP)),
+    p(
+        "Part LFO Key On Reset",
+        "Part LFO",
+        [0x31, 0x40, 0x09],
+        Kind::Names(v::KEY_ON_RESET),
+    ),
+    p(
+        "Part LFO Play Mode",
+        "Part LFO",
+        [0x31, 0x40, 0x0A],
+        Kind::Names(v::LOOP),
+    ),
     p(
         "Part LFO Random Speed",
         "Part LFO",
@@ -3249,16 +3787,36 @@ pub const PART: &[Param] = &[
         Kind::Bit(6),
     ),
     // From the Data List; not moved in the editor.
-    p("Main Category", "General", [0x31, 0x00, 0x14], Kind::Plain { max: 16 }),
-    p("Sub Category", "General", [0x31, 0x00, 0x15], Kind::Plain { max: 7 }),
+    p(
+        "Main Category",
+        "General",
+        [0x31, 0x00, 0x14],
+        Kind::Names(v::MAIN_CATEGORY),
+    ),
+    p(
+        "Sub Category",
+        "General",
+        [0x31, 0x00, 0x15],
+        Kind::Plain { max: 8 },
+    ),
     p("Part Switch", "General", [0x31, 0x00, 0x16], SW),
     p("Ins to Reverb", "Effects", [0x31, 0x00, 0x3C], PLAIN),
     p("Ins to Variation", "Effects", [0x31, 0x00, 0x3D], PLAIN),
-    p("2-band EQ 1 Type", "EQ", [0x31, 0x00, 0x5F], Kind::Names(v::EQ_2BAND_TYPE)),
+    p(
+        "2-band EQ 1 Type",
+        "EQ",
+        [0x31, 0x00, 0x5F],
+        Kind::Names(v::EQ_2BAND_TYPE),
+    ),
     p("2-band EQ 1 Freq", "EQ", [0x31, 0x00, 0x60], W),
     p("2-band EQ 1 Gain", "EQ", [0x31, 0x00, 0x62], S),
     p("2-band EQ 1 Q", "EQ", [0x31, 0x00, 0x63], Kind::Tenths),
-    p("2-band EQ 2 Type", "EQ", [0x31, 0x00, 0x64], Kind::Names(v::EQ_2BAND_TYPE)),
+    p(
+        "2-band EQ 2 Type",
+        "EQ",
+        [0x31, 0x00, 0x64],
+        Kind::Names(v::EQ_2BAND_TYPE),
+    ),
     p("2-band EQ 2 Freq", "EQ", [0x31, 0x00, 0x65], W),
     p("2-band EQ 2 Gain", "EQ", [0x31, 0x00, 0x67], S),
     p("2-band EQ 2 Q", "EQ", [0x31, 0x00, 0x68], Kind::Tenths),
@@ -3286,9 +3844,27 @@ pub const PART: &[Param] = &[
         [0x31, 0x10, 0x35],
         Kind::Names(v::PART_LANE_UNIT_MULTIPLY),
     ),
-    p("LFO Tempo Speed", "LFO", [0x31, 0x40, 0x03], Kind::NamesFrom { first: 5, names: v::NOTE_LENGTH }),
-    p("User LFO Cycle", "LFO", [0x31, 0x40, 0x14], Kind::Names(v::USER_LFO_CYCLE)),
-    p("User LFO Slope", "LFO", [0x31, 0x40, 0x15], Kind::Names(v::USER_LFO_SLOPE)),
+    p(
+        "LFO Tempo Speed",
+        "LFO",
+        [0x31, 0x40, 0x03],
+        Kind::NamesFrom {
+            first: 5,
+            names: v::NOTE_LENGTH,
+        },
+    ),
+    p(
+        "User LFO Cycle",
+        "LFO",
+        [0x31, 0x40, 0x14],
+        Kind::Names(v::USER_LFO_CYCLE),
+    ),
+    p(
+        "User LFO Slope",
+        "LFO",
+        [0x31, 0x40, 0x15],
+        Kind::Names(v::USER_LFO_SLOPE),
+    ),
     p("User LFO Step 1", "LFO", [0x31, 0x40, 0x16], S),
     p("User LFO Step 2", "LFO", [0x31, 0x40, 0x17], S),
     p("User LFO Step 3", "LFO", [0x31, 0x40, 0x18], S),
@@ -3320,7 +3896,12 @@ pub const PART: &[Param] = &[
 /// FM-X Part has this block. Mapped on Part 5 of a five-Part Performance.
 pub const FMX: &[Param] = &[
     // General
-    p("FM-X Algorithm", "FM-X General", [0x48, 0x00, 0x4F], Kind::Number),
+    p(
+        "FM-X Algorithm",
+        "FM-X General",
+        [0x48, 0x00, 0x4F],
+        Kind::Number,
+    ),
     p("FM-X Feedback", "FM-X General", [0x48, 0x00, 0x50], PLAIN),
     p("FM-X Random Pan", "FM-X General", [0x48, 0x00, 0x00], PLAIN),
     p("FM-X Alternate Pan", "FM-X General", [0x48, 0x00, 0x01], S),
@@ -3328,19 +3909,39 @@ pub const FMX: &[Param] = &[
     p("FM-X Delay Time", "FM-X General", [0x48, 0x00, 0x03], PLAIN),
     p("FM-X Tempo Sync", "FM-X General", [0x48, 0x00, 0x04], SW),
     // Pitch
-    p("FM-X PEG Depth", "FM-X Pitch", [0x48, 0x00, 0x45], Kind::Names(v::FM_PEG_DEPTH)),
+    p(
+        "FM-X PEG Depth",
+        "FM-X Pitch",
+        [0x48, 0x00, 0x45],
+        Kind::Names(v::FM_PEG_DEPTH),
+    ),
     p("FM-X Pitch Random", "FM-X Pitch", [0x48, 0x00, 0x07], PLAIN),
     // Filter
-    p("FM-X Filter Type", "FM-X Filter", [0x48, 0x00, 0x0B], Kind::Plain { max: 21 }),
+    p(
+        "FM-X Filter Type",
+        "FM-X Filter",
+        [0x48, 0x00, 0x0B],
+        Kind::Plain { max: 21 },
+    ),
     p("FM-X Cutoff", "FM-X Filter", [0x48, 0x00, 0x0C], W),
     p("FM-X Resonance", "FM-X Filter", [0x48, 0x00, 0x0F], PLAIN),
     p("FM-X HPF Cutoff", "FM-X Filter", [0x48, 0x00, 0x11], W),
     p("FM-X Filter Gain", "FM-X Filter", [0x48, 0x00, 0x15], W),
     p("FM-X FEG Depth", "FM-X Filter", [0x48, 0x00, 0x26], S),
     // 2nd LFO
-    p("FM-X LFO Wave", "FM-X 2nd LFO", [0x48, 0x00, 0x47], Kind::Names(v::FM_LFO_WAVE)),
+    p(
+        "FM-X LFO Wave",
+        "FM-X 2nd LFO",
+        [0x48, 0x00, 0x47],
+        Kind::Names(v::FM_LFO_WAVE),
+    ),
     p("FM-X LFO Speed", "FM-X 2nd LFO", [0x48, 0x00, 0x48], PLAIN),
-    p("FM-X LFO Phase", "FM-X 2nd LFO", [0x48, 0x00, 0x49], Kind::Names(v::FM_LFO_PHASE)),
+    p(
+        "FM-X LFO Phase",
+        "FM-X 2nd LFO",
+        [0x48, 0x00, 0x49],
+        Kind::Names(v::FM_LFO_PHASE),
+    ),
     p("FM-X LFO Delay", "FM-X 2nd LFO", [0x48, 0x00, 0x4A], PLAIN),
     p(
         "FM-X LFO Key On Reset",
@@ -4431,7 +5032,12 @@ pub const FMX: &[Param] = &[
         [0x49, 0x00, 0x08],
         Kind::Offset { zero: 7 },
     ),
-    p("FM-X Op 1 Form", "FM-X Operator", [0x49, 0x00, 0x09], Kind::Names(v::SPECTRAL_FORM)),
+    p(
+        "FM-X Op 1 Form",
+        "FM-X Operator",
+        [0x49, 0x00, 0x09],
+        Kind::Names(v::SPECTRAL_FORM),
+    ),
     p(
         "FM-X Op 1 Skirt",
         "FM-X Operator",
@@ -4631,7 +5237,12 @@ pub const FMX: &[Param] = &[
         [0x49, 0x10, 0x08],
         Kind::Offset { zero: 7 },
     ),
-    p("FM-X Op 2 Form", "FM-X Operator", [0x49, 0x10, 0x09], Kind::Names(v::SPECTRAL_FORM)),
+    p(
+        "FM-X Op 2 Form",
+        "FM-X Operator",
+        [0x49, 0x10, 0x09],
+        Kind::Names(v::SPECTRAL_FORM),
+    ),
     p(
         "FM-X Op 2 Skirt",
         "FM-X Operator",
@@ -4831,7 +5442,12 @@ pub const FMX: &[Param] = &[
         [0x49, 0x20, 0x08],
         Kind::Offset { zero: 7 },
     ),
-    p("FM-X Op 3 Form", "FM-X Operator", [0x49, 0x20, 0x09], Kind::Names(v::SPECTRAL_FORM)),
+    p(
+        "FM-X Op 3 Form",
+        "FM-X Operator",
+        [0x49, 0x20, 0x09],
+        Kind::Names(v::SPECTRAL_FORM),
+    ),
     p(
         "FM-X Op 3 Skirt",
         "FM-X Operator",
@@ -5031,7 +5647,12 @@ pub const FMX: &[Param] = &[
         [0x49, 0x30, 0x08],
         Kind::Offset { zero: 7 },
     ),
-    p("FM-X Op 4 Form", "FM-X Operator", [0x49, 0x30, 0x09], Kind::Names(v::SPECTRAL_FORM)),
+    p(
+        "FM-X Op 4 Form",
+        "FM-X Operator",
+        [0x49, 0x30, 0x09],
+        Kind::Names(v::SPECTRAL_FORM),
+    ),
     p(
         "FM-X Op 4 Skirt",
         "FM-X Operator",
@@ -5231,7 +5852,12 @@ pub const FMX: &[Param] = &[
         [0x49, 0x40, 0x08],
         Kind::Offset { zero: 7 },
     ),
-    p("FM-X Op 5 Form", "FM-X Operator", [0x49, 0x40, 0x09], Kind::Names(v::SPECTRAL_FORM)),
+    p(
+        "FM-X Op 5 Form",
+        "FM-X Operator",
+        [0x49, 0x40, 0x09],
+        Kind::Names(v::SPECTRAL_FORM),
+    ),
     p(
         "FM-X Op 5 Skirt",
         "FM-X Operator",
@@ -5431,7 +6057,12 @@ pub const FMX: &[Param] = &[
         [0x49, 0x50, 0x08],
         Kind::Offset { zero: 7 },
     ),
-    p("FM-X Op 6 Form", "FM-X Operator", [0x49, 0x50, 0x09], Kind::Names(v::SPECTRAL_FORM)),
+    p(
+        "FM-X Op 6 Form",
+        "FM-X Operator",
+        [0x49, 0x50, 0x09],
+        Kind::Names(v::SPECTRAL_FORM),
+    ),
     p(
         "FM-X Op 6 Skirt",
         "FM-X Operator",
@@ -5631,7 +6262,12 @@ pub const FMX: &[Param] = &[
         [0x49, 0x60, 0x08],
         Kind::Offset { zero: 7 },
     ),
-    p("FM-X Op 7 Form", "FM-X Operator", [0x49, 0x60, 0x09], Kind::Names(v::SPECTRAL_FORM)),
+    p(
+        "FM-X Op 7 Form",
+        "FM-X Operator",
+        [0x49, 0x60, 0x09],
+        Kind::Names(v::SPECTRAL_FORM),
+    ),
     p(
         "FM-X Op 7 Skirt",
         "FM-X Operator",
@@ -5831,7 +6467,12 @@ pub const FMX: &[Param] = &[
         [0x49, 0x70, 0x08],
         Kind::Offset { zero: 7 },
     ),
-    p("FM-X Op 8 Form", "FM-X Operator", [0x49, 0x70, 0x09], Kind::Names(v::SPECTRAL_FORM)),
+    p(
+        "FM-X Op 8 Form",
+        "FM-X Operator",
+        [0x49, 0x70, 0x09],
+        Kind::Names(v::SPECTRAL_FORM),
+    ),
     p(
         "FM-X Op 8 Skirt",
         "FM-X Operator",
@@ -5995,7 +6636,15 @@ pub const FMX: &[Param] = &[
         Kind::Offset { zero: 7 },
     ),
     // From the Data List; not moved in the editor.
-    p("FM-X Key On Delay Length", "General", [0x48, 0x00, 0x05], Kind::NamesFrom { first: 5, names: v::NOTE_LENGTH }),
+    p(
+        "FM-X Key On Delay Length",
+        "General",
+        [0x48, 0x00, 0x05],
+        Kind::NamesFrom {
+            first: 5,
+            names: v::NOTE_LENGTH,
+        },
+    ),
     p("FM-X Filter Distance", "Filter", [0x48, 0x00, 0x13], AW),
 ];
 
@@ -6026,7 +6675,12 @@ pub const AWM2: &[Param] = &[
     ),
     p("AWM2 El 1 Alternate Pan", "AWM2 Amp", [0x41, 0x00, 0x0A], S),
     p("AWM2 El 1 Scaling Pan", "AWM2 Amp", [0x41, 0x00, 0x0B], S),
-    p("AWM2 El 1 XA Control", "AWM2 Output", [0x41, 0x00, 0x0C], Kind::Names(v::XA_CONTROL)),
+    p(
+        "AWM2 El 1 XA Control",
+        "AWM2 Output",
+        [0x41, 0x00, 0x0C],
+        Kind::Names(v::XA_CONTROL),
+    ),
     p(
         "AWM2 El 1 Key Limit Low",
         "AWM2 General",
@@ -6081,7 +6735,10 @@ pub const AWM2: &[Param] = &[
         "AWM2 El 1 Delay Tempo",
         "AWM2 Output",
         [0x41, 0x00, 0x25],
-        Kind::NamesFrom { first: 5, names: v::NOTE_LENGTH },
+        Kind::NamesFrom {
+            first: 5,
+            names: v::NOTE_LENGTH,
+        },
     ),
     p("AWM2 El 1 Half Damper", "AWM2 Amp", [0x41, 0x00, 0x26], SW),
     p("AWM2 El 1 Level", "AWM2 Amp", [0x41, 0x00, 0x28], PLAIN),
@@ -6553,7 +7210,12 @@ pub const AWM2: &[Param] = &[
         [0x42, 0x00, 0x31],
         S,
     ),
-    p("AWM2 El 1 EQ Type", "AWM2 Equalizer", [0x42, 0x00, 0x32], Kind::Names(v::ELEMENT_EQ_TYPE)),
+    p(
+        "AWM2 El 1 EQ Type",
+        "AWM2 Equalizer",
+        [0x42, 0x00, 0x32],
+        Kind::Names(v::ELEMENT_EQ_TYPE),
+    ),
     p(
         "AWM2 El 1 EQ Resonance",
         "AWM2 Equalizer",
@@ -6584,7 +7246,12 @@ pub const AWM2: &[Param] = &[
         [0x42, 0x00, 0x39],
         S,
     ),
-    p("AWM2 El 1 LFO Wave", "AWM2 LFO", [0x42, 0x00, 0x3A], Kind::Names(v::ELEMENT_LFO_WAVE)),
+    p(
+        "AWM2 El 1 LFO Wave",
+        "AWM2 LFO",
+        [0x42, 0x00, 0x3A],
+        Kind::Names(v::ELEMENT_LFO_WAVE),
+    ),
     p(
         "AWM2 El 1 LFO Key On Reset",
         "AWM2 LFO",
@@ -6644,7 +7311,12 @@ pub const AWM2: &[Param] = &[
     ),
     p("AWM2 El 2 Alternate Pan", "AWM2 Amp", [0x41, 0x10, 0x0A], S),
     p("AWM2 El 2 Scaling Pan", "AWM2 Amp", [0x41, 0x10, 0x0B], S),
-    p("AWM2 El 2 XA Control", "AWM2 Output", [0x41, 0x10, 0x0C], Kind::Names(v::XA_CONTROL)),
+    p(
+        "AWM2 El 2 XA Control",
+        "AWM2 Output",
+        [0x41, 0x10, 0x0C],
+        Kind::Names(v::XA_CONTROL),
+    ),
     p(
         "AWM2 El 2 Key Limit Low",
         "AWM2 General",
@@ -6699,7 +7371,10 @@ pub const AWM2: &[Param] = &[
         "AWM2 El 2 Delay Tempo",
         "AWM2 Output",
         [0x41, 0x10, 0x25],
-        Kind::NamesFrom { first: 5, names: v::NOTE_LENGTH },
+        Kind::NamesFrom {
+            first: 5,
+            names: v::NOTE_LENGTH,
+        },
     ),
     p("AWM2 El 2 Half Damper", "AWM2 Amp", [0x41, 0x10, 0x26], SW),
     p("AWM2 El 2 Level", "AWM2 Amp", [0x41, 0x10, 0x28], PLAIN),
@@ -7171,7 +7846,12 @@ pub const AWM2: &[Param] = &[
         [0x42, 0x10, 0x31],
         S,
     ),
-    p("AWM2 El 2 EQ Type", "AWM2 Equalizer", [0x42, 0x10, 0x32], Kind::Names(v::ELEMENT_EQ_TYPE)),
+    p(
+        "AWM2 El 2 EQ Type",
+        "AWM2 Equalizer",
+        [0x42, 0x10, 0x32],
+        Kind::Names(v::ELEMENT_EQ_TYPE),
+    ),
     p(
         "AWM2 El 2 EQ Resonance",
         "AWM2 Equalizer",
@@ -7202,7 +7882,12 @@ pub const AWM2: &[Param] = &[
         [0x42, 0x10, 0x39],
         S,
     ),
-    p("AWM2 El 2 LFO Wave", "AWM2 LFO", [0x42, 0x10, 0x3A], Kind::Names(v::ELEMENT_LFO_WAVE)),
+    p(
+        "AWM2 El 2 LFO Wave",
+        "AWM2 LFO",
+        [0x42, 0x10, 0x3A],
+        Kind::Names(v::ELEMENT_LFO_WAVE),
+    ),
     p(
         "AWM2 El 2 LFO Key On Reset",
         "AWM2 LFO",
@@ -7262,7 +7947,12 @@ pub const AWM2: &[Param] = &[
     ),
     p("AWM2 El 3 Alternate Pan", "AWM2 Amp", [0x41, 0x20, 0x0A], S),
     p("AWM2 El 3 Scaling Pan", "AWM2 Amp", [0x41, 0x20, 0x0B], S),
-    p("AWM2 El 3 XA Control", "AWM2 Output", [0x41, 0x20, 0x0C], Kind::Names(v::XA_CONTROL)),
+    p(
+        "AWM2 El 3 XA Control",
+        "AWM2 Output",
+        [0x41, 0x20, 0x0C],
+        Kind::Names(v::XA_CONTROL),
+    ),
     p(
         "AWM2 El 3 Key Limit Low",
         "AWM2 General",
@@ -7317,7 +8007,10 @@ pub const AWM2: &[Param] = &[
         "AWM2 El 3 Delay Tempo",
         "AWM2 Output",
         [0x41, 0x20, 0x25],
-        Kind::NamesFrom { first: 5, names: v::NOTE_LENGTH },
+        Kind::NamesFrom {
+            first: 5,
+            names: v::NOTE_LENGTH,
+        },
     ),
     p("AWM2 El 3 Half Damper", "AWM2 Amp", [0x41, 0x20, 0x26], SW),
     p("AWM2 El 3 Level", "AWM2 Amp", [0x41, 0x20, 0x28], PLAIN),
@@ -7789,7 +8482,12 @@ pub const AWM2: &[Param] = &[
         [0x42, 0x20, 0x31],
         S,
     ),
-    p("AWM2 El 3 EQ Type", "AWM2 Equalizer", [0x42, 0x20, 0x32], Kind::Names(v::ELEMENT_EQ_TYPE)),
+    p(
+        "AWM2 El 3 EQ Type",
+        "AWM2 Equalizer",
+        [0x42, 0x20, 0x32],
+        Kind::Names(v::ELEMENT_EQ_TYPE),
+    ),
     p(
         "AWM2 El 3 EQ Resonance",
         "AWM2 Equalizer",
@@ -7820,7 +8518,12 @@ pub const AWM2: &[Param] = &[
         [0x42, 0x20, 0x39],
         S,
     ),
-    p("AWM2 El 3 LFO Wave", "AWM2 LFO", [0x42, 0x20, 0x3A], Kind::Names(v::ELEMENT_LFO_WAVE)),
+    p(
+        "AWM2 El 3 LFO Wave",
+        "AWM2 LFO",
+        [0x42, 0x20, 0x3A],
+        Kind::Names(v::ELEMENT_LFO_WAVE),
+    ),
     p(
         "AWM2 El 3 LFO Key On Reset",
         "AWM2 LFO",
@@ -7880,7 +8583,12 @@ pub const AWM2: &[Param] = &[
     ),
     p("AWM2 El 4 Alternate Pan", "AWM2 Amp", [0x41, 0x30, 0x0A], S),
     p("AWM2 El 4 Scaling Pan", "AWM2 Amp", [0x41, 0x30, 0x0B], S),
-    p("AWM2 El 4 XA Control", "AWM2 Output", [0x41, 0x30, 0x0C], Kind::Names(v::XA_CONTROL)),
+    p(
+        "AWM2 El 4 XA Control",
+        "AWM2 Output",
+        [0x41, 0x30, 0x0C],
+        Kind::Names(v::XA_CONTROL),
+    ),
     p(
         "AWM2 El 4 Key Limit Low",
         "AWM2 General",
@@ -7935,7 +8643,10 @@ pub const AWM2: &[Param] = &[
         "AWM2 El 4 Delay Tempo",
         "AWM2 Output",
         [0x41, 0x30, 0x25],
-        Kind::NamesFrom { first: 5, names: v::NOTE_LENGTH },
+        Kind::NamesFrom {
+            first: 5,
+            names: v::NOTE_LENGTH,
+        },
     ),
     p("AWM2 El 4 Half Damper", "AWM2 Amp", [0x41, 0x30, 0x26], SW),
     p("AWM2 El 4 Level", "AWM2 Amp", [0x41, 0x30, 0x28], PLAIN),
@@ -8407,7 +9118,12 @@ pub const AWM2: &[Param] = &[
         [0x42, 0x30, 0x31],
         S,
     ),
-    p("AWM2 El 4 EQ Type", "AWM2 Equalizer", [0x42, 0x30, 0x32], Kind::Names(v::ELEMENT_EQ_TYPE)),
+    p(
+        "AWM2 El 4 EQ Type",
+        "AWM2 Equalizer",
+        [0x42, 0x30, 0x32],
+        Kind::Names(v::ELEMENT_EQ_TYPE),
+    ),
     p(
         "AWM2 El 4 EQ Resonance",
         "AWM2 Equalizer",
@@ -8438,7 +9154,12 @@ pub const AWM2: &[Param] = &[
         [0x42, 0x30, 0x39],
         S,
     ),
-    p("AWM2 El 4 LFO Wave", "AWM2 LFO", [0x42, 0x30, 0x3A], Kind::Names(v::ELEMENT_LFO_WAVE)),
+    p(
+        "AWM2 El 4 LFO Wave",
+        "AWM2 LFO",
+        [0x42, 0x30, 0x3A],
+        Kind::Names(v::ELEMENT_LFO_WAVE),
+    ),
     p(
         "AWM2 El 4 LFO Key On Reset",
         "AWM2 LFO",
@@ -8498,7 +9219,12 @@ pub const AWM2: &[Param] = &[
     ),
     p("AWM2 El 5 Alternate Pan", "AWM2 Amp", [0x41, 0x40, 0x0A], S),
     p("AWM2 El 5 Scaling Pan", "AWM2 Amp", [0x41, 0x40, 0x0B], S),
-    p("AWM2 El 5 XA Control", "AWM2 Output", [0x41, 0x40, 0x0C], Kind::Names(v::XA_CONTROL)),
+    p(
+        "AWM2 El 5 XA Control",
+        "AWM2 Output",
+        [0x41, 0x40, 0x0C],
+        Kind::Names(v::XA_CONTROL),
+    ),
     p(
         "AWM2 El 5 Key Limit Low",
         "AWM2 General",
@@ -8553,7 +9279,10 @@ pub const AWM2: &[Param] = &[
         "AWM2 El 5 Delay Tempo",
         "AWM2 Output",
         [0x41, 0x40, 0x25],
-        Kind::NamesFrom { first: 5, names: v::NOTE_LENGTH },
+        Kind::NamesFrom {
+            first: 5,
+            names: v::NOTE_LENGTH,
+        },
     ),
     p("AWM2 El 5 Half Damper", "AWM2 Amp", [0x41, 0x40, 0x26], SW),
     p("AWM2 El 5 Level", "AWM2 Amp", [0x41, 0x40, 0x28], PLAIN),
@@ -9025,7 +9754,12 @@ pub const AWM2: &[Param] = &[
         [0x42, 0x40, 0x31],
         S,
     ),
-    p("AWM2 El 5 EQ Type", "AWM2 Equalizer", [0x42, 0x40, 0x32], Kind::Names(v::ELEMENT_EQ_TYPE)),
+    p(
+        "AWM2 El 5 EQ Type",
+        "AWM2 Equalizer",
+        [0x42, 0x40, 0x32],
+        Kind::Names(v::ELEMENT_EQ_TYPE),
+    ),
     p(
         "AWM2 El 5 EQ Resonance",
         "AWM2 Equalizer",
@@ -9056,7 +9790,12 @@ pub const AWM2: &[Param] = &[
         [0x42, 0x40, 0x39],
         S,
     ),
-    p("AWM2 El 5 LFO Wave", "AWM2 LFO", [0x42, 0x40, 0x3A], Kind::Names(v::ELEMENT_LFO_WAVE)),
+    p(
+        "AWM2 El 5 LFO Wave",
+        "AWM2 LFO",
+        [0x42, 0x40, 0x3A],
+        Kind::Names(v::ELEMENT_LFO_WAVE),
+    ),
     p(
         "AWM2 El 5 LFO Key On Reset",
         "AWM2 LFO",
@@ -9116,7 +9855,12 @@ pub const AWM2: &[Param] = &[
     ),
     p("AWM2 El 6 Alternate Pan", "AWM2 Amp", [0x41, 0x50, 0x0A], S),
     p("AWM2 El 6 Scaling Pan", "AWM2 Amp", [0x41, 0x50, 0x0B], S),
-    p("AWM2 El 6 XA Control", "AWM2 Output", [0x41, 0x50, 0x0C], Kind::Names(v::XA_CONTROL)),
+    p(
+        "AWM2 El 6 XA Control",
+        "AWM2 Output",
+        [0x41, 0x50, 0x0C],
+        Kind::Names(v::XA_CONTROL),
+    ),
     p(
         "AWM2 El 6 Key Limit Low",
         "AWM2 General",
@@ -9171,7 +9915,10 @@ pub const AWM2: &[Param] = &[
         "AWM2 El 6 Delay Tempo",
         "AWM2 Output",
         [0x41, 0x50, 0x25],
-        Kind::NamesFrom { first: 5, names: v::NOTE_LENGTH },
+        Kind::NamesFrom {
+            first: 5,
+            names: v::NOTE_LENGTH,
+        },
     ),
     p("AWM2 El 6 Half Damper", "AWM2 Amp", [0x41, 0x50, 0x26], SW),
     p("AWM2 El 6 Level", "AWM2 Amp", [0x41, 0x50, 0x28], PLAIN),
@@ -9643,7 +10390,12 @@ pub const AWM2: &[Param] = &[
         [0x42, 0x50, 0x31],
         S,
     ),
-    p("AWM2 El 6 EQ Type", "AWM2 Equalizer", [0x42, 0x50, 0x32], Kind::Names(v::ELEMENT_EQ_TYPE)),
+    p(
+        "AWM2 El 6 EQ Type",
+        "AWM2 Equalizer",
+        [0x42, 0x50, 0x32],
+        Kind::Names(v::ELEMENT_EQ_TYPE),
+    ),
     p(
         "AWM2 El 6 EQ Resonance",
         "AWM2 Equalizer",
@@ -9674,7 +10426,12 @@ pub const AWM2: &[Param] = &[
         [0x42, 0x50, 0x39],
         S,
     ),
-    p("AWM2 El 6 LFO Wave", "AWM2 LFO", [0x42, 0x50, 0x3A], Kind::Names(v::ELEMENT_LFO_WAVE)),
+    p(
+        "AWM2 El 6 LFO Wave",
+        "AWM2 LFO",
+        [0x42, 0x50, 0x3A],
+        Kind::Names(v::ELEMENT_LFO_WAVE),
+    ),
     p(
         "AWM2 El 6 LFO Key On Reset",
         "AWM2 LFO",
@@ -9734,7 +10491,12 @@ pub const AWM2: &[Param] = &[
     ),
     p("AWM2 El 7 Alternate Pan", "AWM2 Amp", [0x41, 0x60, 0x0A], S),
     p("AWM2 El 7 Scaling Pan", "AWM2 Amp", [0x41, 0x60, 0x0B], S),
-    p("AWM2 El 7 XA Control", "AWM2 Output", [0x41, 0x60, 0x0C], Kind::Names(v::XA_CONTROL)),
+    p(
+        "AWM2 El 7 XA Control",
+        "AWM2 Output",
+        [0x41, 0x60, 0x0C],
+        Kind::Names(v::XA_CONTROL),
+    ),
     p(
         "AWM2 El 7 Key Limit Low",
         "AWM2 General",
@@ -9789,7 +10551,10 @@ pub const AWM2: &[Param] = &[
         "AWM2 El 7 Delay Tempo",
         "AWM2 Output",
         [0x41, 0x60, 0x25],
-        Kind::NamesFrom { first: 5, names: v::NOTE_LENGTH },
+        Kind::NamesFrom {
+            first: 5,
+            names: v::NOTE_LENGTH,
+        },
     ),
     p("AWM2 El 7 Half Damper", "AWM2 Amp", [0x41, 0x60, 0x26], SW),
     p("AWM2 El 7 Level", "AWM2 Amp", [0x41, 0x60, 0x28], PLAIN),
@@ -10261,7 +11026,12 @@ pub const AWM2: &[Param] = &[
         [0x42, 0x60, 0x31],
         S,
     ),
-    p("AWM2 El 7 EQ Type", "AWM2 Equalizer", [0x42, 0x60, 0x32], Kind::Names(v::ELEMENT_EQ_TYPE)),
+    p(
+        "AWM2 El 7 EQ Type",
+        "AWM2 Equalizer",
+        [0x42, 0x60, 0x32],
+        Kind::Names(v::ELEMENT_EQ_TYPE),
+    ),
     p(
         "AWM2 El 7 EQ Resonance",
         "AWM2 Equalizer",
@@ -10292,7 +11062,12 @@ pub const AWM2: &[Param] = &[
         [0x42, 0x60, 0x39],
         S,
     ),
-    p("AWM2 El 7 LFO Wave", "AWM2 LFO", [0x42, 0x60, 0x3A], Kind::Names(v::ELEMENT_LFO_WAVE)),
+    p(
+        "AWM2 El 7 LFO Wave",
+        "AWM2 LFO",
+        [0x42, 0x60, 0x3A],
+        Kind::Names(v::ELEMENT_LFO_WAVE),
+    ),
     p(
         "AWM2 El 7 LFO Key On Reset",
         "AWM2 LFO",
@@ -10352,7 +11127,12 @@ pub const AWM2: &[Param] = &[
     ),
     p("AWM2 El 8 Alternate Pan", "AWM2 Amp", [0x41, 0x70, 0x0A], S),
     p("AWM2 El 8 Scaling Pan", "AWM2 Amp", [0x41, 0x70, 0x0B], S),
-    p("AWM2 El 8 XA Control", "AWM2 Output", [0x41, 0x70, 0x0C], Kind::Names(v::XA_CONTROL)),
+    p(
+        "AWM2 El 8 XA Control",
+        "AWM2 Output",
+        [0x41, 0x70, 0x0C],
+        Kind::Names(v::XA_CONTROL),
+    ),
     p(
         "AWM2 El 8 Key Limit Low",
         "AWM2 General",
@@ -10407,7 +11187,10 @@ pub const AWM2: &[Param] = &[
         "AWM2 El 8 Delay Tempo",
         "AWM2 Output",
         [0x41, 0x70, 0x25],
-        Kind::NamesFrom { first: 5, names: v::NOTE_LENGTH },
+        Kind::NamesFrom {
+            first: 5,
+            names: v::NOTE_LENGTH,
+        },
     ),
     p("AWM2 El 8 Half Damper", "AWM2 Amp", [0x41, 0x70, 0x26], SW),
     p("AWM2 El 8 Level", "AWM2 Amp", [0x41, 0x70, 0x28], PLAIN),
@@ -10879,7 +11662,12 @@ pub const AWM2: &[Param] = &[
         [0x42, 0x70, 0x31],
         S,
     ),
-    p("AWM2 El 8 EQ Type", "AWM2 Equalizer", [0x42, 0x70, 0x32], Kind::Names(v::ELEMENT_EQ_TYPE)),
+    p(
+        "AWM2 El 8 EQ Type",
+        "AWM2 Equalizer",
+        [0x42, 0x70, 0x32],
+        Kind::Names(v::ELEMENT_EQ_TYPE),
+    ),
     p(
         "AWM2 El 8 EQ Resonance",
         "AWM2 Equalizer",
@@ -10910,7 +11698,12 @@ pub const AWM2: &[Param] = &[
         [0x42, 0x70, 0x39],
         S,
     ),
-    p("AWM2 El 8 LFO Wave", "AWM2 LFO", [0x42, 0x70, 0x3A], Kind::Names(v::ELEMENT_LFO_WAVE)),
+    p(
+        "AWM2 El 8 LFO Wave",
+        "AWM2 LFO",
+        [0x42, 0x70, 0x3A],
+        Kind::Names(v::ELEMENT_LFO_WAVE),
+    ),
     p(
         "AWM2 El 8 LFO Key On Reset",
         "AWM2 LFO",
@@ -10949,7 +11742,12 @@ pub const AWM2: &[Param] = &[
         PLAIN,
     ),
     // From the Data List; not moved in the editor.
-    p("AWM2 El 1 Wave Bank", "Element", [0x41, 0x00, 0x01], Kind::Names(v::BANK)),
+    p(
+        "AWM2 El 1 Wave Bank",
+        "Element",
+        [0x41, 0x00, 0x01],
+        Kind::Names(v::BANK),
+    ),
     p(
         "AWM2 El 1 Level Velocity Offset",
         "Amp",
@@ -11004,7 +11802,12 @@ pub const AWM2: &[Param] = &[
         [0x42, 0x00, 0x45],
         PLAIN,
     ),
-    p("AWM2 El 2 Wave Bank", "Element", [0x41, 0x10, 0x01], Kind::Names(v::BANK)),
+    p(
+        "AWM2 El 2 Wave Bank",
+        "Element",
+        [0x41, 0x10, 0x01],
+        Kind::Names(v::BANK),
+    ),
     p(
         "AWM2 El 2 Level Velocity Offset",
         "Amp",
@@ -11059,7 +11862,12 @@ pub const AWM2: &[Param] = &[
         [0x42, 0x10, 0x45],
         PLAIN,
     ),
-    p("AWM2 El 3 Wave Bank", "Element", [0x41, 0x20, 0x01], Kind::Names(v::BANK)),
+    p(
+        "AWM2 El 3 Wave Bank",
+        "Element",
+        [0x41, 0x20, 0x01],
+        Kind::Names(v::BANK),
+    ),
     p(
         "AWM2 El 3 Level Velocity Offset",
         "Amp",
@@ -11114,7 +11922,12 @@ pub const AWM2: &[Param] = &[
         [0x42, 0x20, 0x45],
         PLAIN,
     ),
-    p("AWM2 El 4 Wave Bank", "Element", [0x41, 0x30, 0x01], Kind::Names(v::BANK)),
+    p(
+        "AWM2 El 4 Wave Bank",
+        "Element",
+        [0x41, 0x30, 0x01],
+        Kind::Names(v::BANK),
+    ),
     p(
         "AWM2 El 4 Level Velocity Offset",
         "Amp",
@@ -11169,7 +11982,12 @@ pub const AWM2: &[Param] = &[
         [0x42, 0x30, 0x45],
         PLAIN,
     ),
-    p("AWM2 El 5 Wave Bank", "Element", [0x41, 0x40, 0x01], Kind::Names(v::BANK)),
+    p(
+        "AWM2 El 5 Wave Bank",
+        "Element",
+        [0x41, 0x40, 0x01],
+        Kind::Names(v::BANK),
+    ),
     p(
         "AWM2 El 5 Level Velocity Offset",
         "Amp",
@@ -11224,7 +12042,12 @@ pub const AWM2: &[Param] = &[
         [0x42, 0x40, 0x45],
         PLAIN,
     ),
-    p("AWM2 El 6 Wave Bank", "Element", [0x41, 0x50, 0x01], Kind::Names(v::BANK)),
+    p(
+        "AWM2 El 6 Wave Bank",
+        "Element",
+        [0x41, 0x50, 0x01],
+        Kind::Names(v::BANK),
+    ),
     p(
         "AWM2 El 6 Level Velocity Offset",
         "Amp",
@@ -11279,7 +12102,12 @@ pub const AWM2: &[Param] = &[
         [0x42, 0x50, 0x45],
         PLAIN,
     ),
-    p("AWM2 El 7 Wave Bank", "Element", [0x41, 0x60, 0x01], Kind::Names(v::BANK)),
+    p(
+        "AWM2 El 7 Wave Bank",
+        "Element",
+        [0x41, 0x60, 0x01],
+        Kind::Names(v::BANK),
+    ),
     p(
         "AWM2 El 7 Level Velocity Offset",
         "Amp",
@@ -11334,7 +12162,12 @@ pub const AWM2: &[Param] = &[
         [0x42, 0x60, 0x45],
         PLAIN,
     ),
-    p("AWM2 El 8 Wave Bank", "Element", [0x41, 0x70, 0x01], Kind::Names(v::BANK)),
+    p(
+        "AWM2 El 8 Wave Bank",
+        "Element",
+        [0x41, 0x70, 0x01],
+        Kind::Names(v::BANK),
+    ),
     p(
         "AWM2 El 8 Level Velocity Offset",
         "Amp",

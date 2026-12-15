@@ -963,8 +963,13 @@ columns split apart and its rows compared with the tables in `modx-sysex`:
   Scene selects and the FM-X Algorithm count from 1.
 - Left as numbers: Filter Type (the Data List names 19 filters for 22
   values, so where the gaps are is unknown), the velocity curves (0..4,
-  unnamed), Control Set Curve Type (0..31) and Part Category (see the
-  Performance Category List).
+  unnamed) and Control Set Curve Type (0..31).
+- Part Main Category (`31 0P 14`) is the Performance Category List's order,
+  Piano (0) to Ethnic (15), with 16 for No Assign. Sub Category (`15`) is
+  named from the Main Category's row. Bass and Drum/Perc have seven, so
+  their 7 is unused. No Assign is taken to be 8 for every row, although the
+  Data List gives the range as 0..7, which has no room for it after eight
+  names. Not yet checked on the MODX.
 
 ### Disagreements
 

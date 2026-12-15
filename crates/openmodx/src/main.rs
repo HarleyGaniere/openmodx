@@ -309,6 +309,9 @@ fn show(p: &Performance, param: &params::Param, part: u8, v: u16) -> String {
     if let Some(t) = p.effect_type(param, part) {
         return format!("{} ({})", param.show(v), t.name);
     }
+    if let Some(name) = p.sub_category(param, part) {
+        return name.to_string();
+    }
     match p.effect_slot(param, part) {
         Some(s) => format!("{:8} {}  ({}: {})", s.format(v), s.name, v, s.range),
         None => param.show(v),

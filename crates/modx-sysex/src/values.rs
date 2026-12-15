@@ -123,7 +123,9 @@ pub const MONO_POLY: &[&str] = &["Mono", "Poly"];
 pub const KEY_ASSIGN: &[&str] = &["Single", "Multi"];
 pub const PORTAMENTO_MODE: &[&str] = &["Fingered", "Full-time"];
 pub const PORTAMENTO_TIME_MODE: &[&str] = &["Rate 1", "Time 1", "Rate 2", "Time 2"];
-pub const ROOT: &[&str] = &["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+pub const ROOT: &[&str] = &[
+    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+];
 pub const INSERTION_CONNECT: &[&str] = &["Parallel", "Ins A->B", "Ins B->A"];
 
 pub const ARP_CHANGE_TIMING: &[&str] = &["Real-time", "Measure"];
@@ -154,8 +156,19 @@ pub const CHANNEL: &[(u8, &str)] = &[
 ];
 
 pub const PART_LFO_WAVE: &[&str] = &[
-    "Triangle", "Triangle+", "Saw Up", "Saw Down", "Squ1/4", "Squ1/3", "Square", "Squ2/3",
-    "Squ3/4", "Trapezoid", "S/H1", "S/H2", "User",
+    "Triangle",
+    "Triangle+",
+    "Saw Up",
+    "Saw Down",
+    "Squ1/4",
+    "Squ1/3",
+    "Square",
+    "Squ2/3",
+    "Squ3/4",
+    "Trapezoid",
+    "S/H1",
+    "S/H2",
+    "User",
 ];
 pub const PART_LFO_PHASE: &[&str] = &["0", "90", "120", "180", "240", "270"];
 /// Part LFO Play Mode, which the Data List calls LFO Loop Switch.
@@ -189,6 +202,202 @@ pub const ELEMENT_EQ_TYPE: &[&str] = &["2-band", "P.EQ", "Boost6", "Boost12", "B
 pub const ELEMENT_LFO_WAVE: &[&str] = &["Saw", "Triangle", "Square"];
 pub const PHASE_OFFSET: &[&str] = &["+0", "+90", "+120", "+180", "+240", "+270"];
 
+/// Part Main Category (Performance Category List); 16 is No Assign.
+pub const MAIN_CATEGORY: &[&str] = &[
+    "Piano",
+    "Keyboard",
+    "Organ",
+    "Guitar",
+    "Bass",
+    "Strings",
+    "Brass",
+    "Woodwind",
+    "Syn Lead",
+    "Pad/Choir",
+    "Syn Comp",
+    "Chromatic Perc",
+    "Drum/Perc",
+    "Sound FX",
+    "Musical FX",
+    "Ethnic",
+    "No Assign",
+];
+
+/// Sub Categories of each Main Category. Bass and Drum/Perc have seven, so
+/// their 7 is unused; No Assign is 8 throughout (the Data List gives the
+/// range as 0..7, which leaves no room for it after eight names).
+const SUB_CATEGORY: [[&str; 8]; 16] = [
+    [
+        "Acoustic",
+        "Layer",
+        "Modern",
+        "Vintage",
+        "Rock/Pop",
+        "R&B/Hip Hop",
+        "Electronic",
+        "Jazz/World",
+    ],
+    [
+        "Electric Piano",
+        "FM Piano",
+        "Clavi",
+        "Synth",
+        "Rock/Pop",
+        "R&B/Hip Hop",
+        "Electronic",
+        "Jazz/World",
+    ],
+    [
+        "Tone Wheel",
+        "Combo",
+        "Pipe",
+        "Synth",
+        "Rock/Pop",
+        "R&B/Hip Hop",
+        "Electronic",
+        "Jazz/World",
+    ],
+    [
+        "Acoustic",
+        "Electric Clean",
+        "Distortion",
+        "Synth",
+        "Rock/Pop",
+        "R&B/Hip Hop",
+        "Electronic",
+        "Jazz/World",
+    ],
+    [
+        "Acoustic",
+        "Electric",
+        "Synth",
+        "Rock/Pop",
+        "R&B/Hip Hop",
+        "Electronic",
+        "Jazz/World",
+        "",
+    ],
+    [
+        "Solo",
+        "Ensemble",
+        "Pizzicato",
+        "Synth",
+        "Rock/Pop",
+        "R&B/Hip Hop",
+        "Electronic",
+        "Jazz/World",
+    ],
+    [
+        "Solo",
+        "Ensemble",
+        "Orchestra",
+        "Synth",
+        "Rock/Pop",
+        "R&B/Hip Hop",
+        "Electronic",
+        "Jazz/World",
+    ],
+    [
+        "Saxophone",
+        "Flute",
+        "Woodwind",
+        "Reed/Pipe",
+        "Rock/Pop",
+        "R&B/Hip Hop",
+        "Electronic",
+        "Jazz/World",
+    ],
+    [
+        "Analog",
+        "Digital",
+        "Hip Hop",
+        "Dance",
+        "Rock/Pop",
+        "R&B/Hip Hop",
+        "Electronic",
+        "Jazz/World",
+    ],
+    [
+        "Analog",
+        "Warm",
+        "Bright",
+        "Choir",
+        "Rock/Pop",
+        "R&B/Hip Hop",
+        "Electronic",
+        "Jazz/World",
+    ],
+    [
+        "Analog",
+        "Digital",
+        "Decay",
+        "Hook",
+        "Rock/Pop",
+        "R&B/Hip Hop",
+        "Electronic",
+        "Jazz/World",
+    ],
+    [
+        "Mallet",
+        "Bell",
+        "Synth Bell",
+        "Pitched Drum",
+        "Rock/Pop",
+        "R&B/Hip Hop",
+        "Electronic",
+        "Jazz/World",
+    ],
+    [
+        "Drums",
+        "Percussion",
+        "Synth",
+        "Rock/Pop",
+        "R&B/Hip Hop",
+        "Electronic",
+        "Jazz/World",
+        "",
+    ],
+    [
+        "Moving",
+        "Ambient",
+        "Nature",
+        "Sci-Fi",
+        "Rock/Pop",
+        "R&B/Hip Hop",
+        "Electronic",
+        "Jazz/World",
+    ],
+    [
+        "Moving",
+        "Ambient",
+        "Sweep",
+        "Hit",
+        "Rock/Pop",
+        "R&B/Hip Hop",
+        "Electronic",
+        "Jazz/World",
+    ],
+    [
+        "Bowed",
+        "Plucked",
+        "Struck",
+        "Blown",
+        "Rock/Pop",
+        "R&B/Hip Hop",
+        "Electronic",
+        "Jazz/World",
+    ],
+];
+
+/// The name of Sub Category `sub` under Main Category `main`.
+pub fn sub_category(main: u16, sub: u16) -> Option<&'static str> {
+    if sub == 8 {
+        return Some("No Assign");
+    }
+    let name = *SUB_CATEGORY.get(main as usize)?.get(sub as usize)?;
+    (!name.is_empty()).then_some(name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,5 +407,15 @@ mod tests {
         for list in [SIDE_CHAIN, INPUT_OUTPUT, PART_OUTPUT, CHANNEL] {
             assert!(list.windows(2).all(|w| w[0].0 < w[1].0));
         }
+    }
+
+    #[test]
+    fn sub_categories_follow_the_main_one() {
+        assert_eq!(sub_category(0, 1), Some("Layer"));
+        assert_eq!(sub_category(4, 3), Some("Rock/Pop"));
+        assert_eq!(sub_category(4, 7), None);
+        assert_eq!(sub_category(9, 3), Some("Choir"));
+        assert_eq!(sub_category(16, 0), None);
+        assert_eq!(sub_category(3, 8), Some("No Assign"));
     }
 }

@@ -25,9 +25,9 @@ pub mod effects;
 pub mod params;
 pub mod performance;
 pub mod sequence;
-pub mod values;
 pub mod stream;
 pub mod system;
+pub mod values;
 
 pub use stream::SysexAssembler;
 
