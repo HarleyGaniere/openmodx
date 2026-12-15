@@ -3,6 +3,11 @@
 //! the system's outputs, with a level and a mute. It doesn't go through
 //! the DAW, so it's heard with no more delay than the sound server's own.
 //!
+//! Under PipeWire, its sinks and sources are offered as well as the
+//! hardware: a loopback sink such as "AES Out - RME RayDAT" can be chosen
+//! to play on, and PipeWire converts the rate between them (the MODX's
+//! USB audio is 44.1 kHz only).
+//!
 //! The client is opened only when the monitor is switched on, and never
 //! starts a sound server.
 
@@ -42,8 +47,45 @@ impl Default for Settings {
 pub struct Port {
     /// The full name, "client:port".
     pub name: String,
-    /// The client it belongs to.
+    /// The client it belongs to: the device, or the PipeWire sink or
+    /// source by its description.
     pub device: String,
+    /// A port of the hardware itself, not of a PipeWire sink or source.
+    pub physical: bool,
+}
+
+impl Port {
+    /// The port's own name, after the device's.
+    pub fn short(&self) -> &str {
+        self.name
+            .strip_prefix(&self.device)
+            .and_then(|s| s.strip_prefix(':'))
+            .unwrap_or(&self.name)
+    }
+}
+
+/// Splits "client:port" at the last colon: a device's description can
+/// hold a colon, a port's name can't.
+pub fn split(name: &str) -> (&str, &str) {
+    name.rsplit_once(':').unwrap_or(("", name))
+}
+
+/// Whether a port should be offered: the hardware's, the MODX's however
+/// it's offered, and PipeWire's sinks (inputs called playback_…) and
+/// sources (outputs called capture_…). Programs' own ports and the sinks'
+/// monitor ports aren't.
+pub fn offered(name: &str, physical: bool, input: bool) -> bool {
+    let short = split(name).1;
+    if short.starts_with("monitor_") {
+        return false;
+    }
+    physical
+        || (!input && name.to_uppercase().contains("MODX"))
+        || if input {
+            short.starts_with("playback_")
+        } else {
+            short.starts_with("capture_")
+        }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -56,14 +98,20 @@ pub struct Ports {
 
 impl Ports {
     /// The MODX's first two outputs, by name: ALSA calls its USB audio
-    /// device "MODX" (PipeWire, "MODX..." too).
+    /// device "MODX" (PipeWire, "MODX..." too). Its own USB ports first,
+    /// then a PipeWire source made of them.
     pub fn modx(&self) -> Option<(String, String)> {
-        let mine: Vec<&Port> = self
-            .sources
-            .iter()
-            .filter(|p| p.name.to_uppercase().contains("MODX"))
-            .collect();
-        (mine.len() >= 2).then(|| (mine[0].name.clone(), mine[1].name.clone()))
+        let is = |p: &&Port| p.name.to_uppercase().contains("MODX");
+        let first = |physical: bool| {
+            let mine: Vec<&Port> = self
+                .sources
+                .iter()
+                .filter(is)
+                .filter(|p| p.physical == physical)
+                .collect();
+            (mine.len() >= 2).then(|| (mine[0].name.clone(), mine[1].name.clone()))
+        };
+        first(true).or_else(|| first(false))
     }
 
     /// The first two outputs that aren't the MODX's.
@@ -76,8 +124,11 @@ impl Ports {
         (other.len() >= 2).then(|| (other[0].name.clone(), other[1].name.clone()))
     }
 
-    /// Ports in pairs, by device, for choosing from.
+    /// Ports in pairs, by device, for choosing from: PipeWire's sinks and
+    /// sources first, then the hardware's.
     pub fn pairs(ports: &[Port]) -> Vec<(String, String)> {
+        let mut ports: Vec<&Port> = ports.iter().collect();
+        ports.sort_by_key(|p| p.physical);
         let mut out = Vec::new();
         let mut i = 0;
         while i + 1 < ports.len() {
@@ -234,22 +285,28 @@ mod direct {
         let mine = format!("{}:", c.name());
         // The hardware's ports, and the MODX's however the server offers
         // them.
+        let input = flag.contains(PortFlags::IS_INPUT);
         let all = c.ports(None, Some(AUDIO), flag);
         let physical = c.ports(None, Some(AUDIO), flag | PortFlags::IS_PHYSICAL);
-        let mut names: Vec<String> = all
+        let mut names: Vec<(String, bool)> = all
             .iter()
-            .filter(|n| physical.contains(n) || n.to_uppercase().contains("MODX"))
-            .cloned()
+            .map(|n| (n.clone(), physical.contains(n)))
+            .filter(|(n, p)| super::offered(n, *p, input))
             .collect();
         if names.is_empty() {
-            names = all;
+            names = all
+                .into_iter()
+                .filter(|n| !super::split(n).1.starts_with("monitor_"))
+                .map(|n| (n, false))
+                .collect();
         }
         names
             .into_iter()
-            .filter(|n| !n.starts_with(&mine))
-            .map(|n| Port {
-                device: n.split_once(':').map(|(d, _)| d).unwrap_or("").to_string(),
+            .filter(|(n, _)| !n.starts_with(&mine))
+            .map(|(n, physical)| Port {
+                device: super::split(&n).0.to_string(),
                 name: n,
+                physical,
             })
             .collect()
     }
@@ -320,11 +377,7 @@ mod direct {
                 return Err(format!("Couldn't connect {a} to {b} ({e})."));
             }
         }
-        let short = |s: &str| {
-            s.split_once(':')
-                .map(|(d, _)| d.to_string())
-                .unwrap_or(s.to_string())
-        };
+        let short = |s: &str| super::split(s).0.to_string();
         let rate = client.sample_rate();
         let said = format!(
             "Hearing {} on {} ({} at {} kHz, {:.1} ms a buffer).",
@@ -366,8 +419,57 @@ mod tests {
     fn port(name: &str) -> Port {
         Port {
             name: name.into(),
-            device: name.split_once(':').unwrap().0.into(),
+            device: split(name).0.into(),
+            physical: true,
         }
+    }
+
+    fn sink(name: &str) -> Port {
+        Port {
+            physical: false,
+            ..port(name)
+        }
+    }
+
+    #[test]
+    fn offers_pipewire_sinks() {
+        assert!(offered("AES Out - RME RayDAT:playback_FL", false, true));
+        assert!(!offered("AES Out - RME RayDAT:monitor_FL", false, false));
+        assert!(offered("Main - Yamaha MODX:capture_FL", false, false));
+        assert!(!offered("REAPER:in1", false, true));
+        assert!(!offered("MODX Multichannel:input_AUX0", false, true));
+        assert!(!offered("Firefox:output_FL", false, false));
+        assert!(offered("system:playback_1", true, true));
+        let sinks = vec![
+            port("RME RayDAT Pro:playback_AUX0"),
+            port("RME RayDAT Pro:playback_AUX1"),
+            sink("AES Out - RME RayDAT:playback_FL"),
+            sink("AES Out - RME RayDAT:playback_FR"),
+        ];
+        assert_eq!(
+            Ports::pairs(&sinks)[0],
+            (
+                "AES Out - RME RayDAT:playback_FL".into(),
+                "AES Out - RME RayDAT:playback_FR".into()
+            )
+        );
+        assert_eq!(sinks[2].short(), "playback_FL");
+        let p = Ports {
+            sources: vec![
+                sink("Main - Yamaha MODX:capture_FL"),
+                sink("Main - Yamaha MODX:capture_FR"),
+                port("MODX Multichannel:capture_AUX0"),
+                port("MODX Multichannel:capture_AUX1"),
+            ],
+            sinks,
+        };
+        assert_eq!(
+            p.modx(),
+            Some((
+                "MODX Multichannel:capture_AUX0".into(),
+                "MODX Multichannel:capture_AUX1".into()
+            ))
+        );
     }
 
     #[test]

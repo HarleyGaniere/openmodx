@@ -5,7 +5,7 @@ use std::sync::{Arc, RwLock};
 
 use nih_plug_egui::egui::{self, RichText, Ui};
 
-use crate::monitor::{self, Monitor, Ports, Settings};
+use crate::monitor::{self, Monitor, Port, Ports, Settings};
 use crate::theme::{self, Palette};
 
 pub struct MonitorPage {
@@ -104,9 +104,10 @@ impl MonitorPage {
                                 ui,
                                 "monitor-from",
                                 &mut s.source,
-                                &Ports::pairs(&p.sources),
+                                &p.sources,
                                 p.modx(),
                                 "the MODX's Main L&R",
+                                pal,
                             )
                         });
                         grid_row(ui, "To", pal, |ui| {
@@ -114,9 +115,10 @@ impl MonitorPage {
                                 ui,
                                 "monitor-to",
                                 &mut s.sink,
-                                &Ports::pairs(&p.sinks),
+                                &p.sinks,
                                 p.speakers(),
                                 "the first outputs",
+                                pal,
                             )
                         });
                     }
@@ -141,13 +143,6 @@ impl MonitorPage {
                     }
                 });
             });
-        ui.add_space(10.0);
-        ui.label(
-            RichText::new(
-                "Turn off the DAW's input monitoring on the MODX's track while this is on, or it's heard twice.",
-            )
-            .color(pal.dim),
-        );
 
         if s != before {
             *self.settings.write().unwrap() = s.clone();
@@ -196,35 +191,76 @@ fn grid_row(ui: &mut Ui, label: &str, pal: &Palette, add: impl FnOnce(&mut Ui)) 
     ui.add_space(4.0);
 }
 
-/// A pair of ports, or Auto (`None`) for what's found by itself.
+/// "Device: FL + FR" for a pair of ports.
+fn pair_name(p: &(String, String)) -> String {
+    let (device, l) = monitor::split(&p.0);
+    let r = monitor::split(&p.1).1;
+    let tidy = |s: &str| {
+        s.trim_start_matches("playback_")
+            .trim_start_matches("capture_")
+            .to_string()
+    };
+    format!("{device}: {} + {}", tidy(l), tidy(r))
+}
+
+/// A pair of ports, or Auto (`None`) for what's found by itself. The pairs
+/// are listed under their devices, PipeWire's sinks and sources first.
+#[allow(clippy::too_many_arguments)]
 fn pick(
     ui: &mut Ui,
     id: &str,
     value: &mut Option<(String, String)>,
-    pairs: &[(String, String)],
+    ports: &[Port],
     auto: Option<(String, String)>,
     auto_what: &str,
+    pal: &Palette,
 ) {
-    let name = |p: &(String, String)| {
-        let short = |s: &str| s.to_string();
-        format!(
-            "{} + {}",
-            short(&p.0),
-            p.1.split_once(':').map_or(p.1.as_str(), |x| x.1)
-        )
-    };
+    let pairs = Ports::pairs(ports);
+    let physical = |name: &str| ports.iter().any(|p| p.name == name && p.physical);
     let auto_text = match &auto {
-        Some(p) => format!("Auto: {}", name(p)),
+        Some(p) => format!("Auto: {}", pair_name(p)),
         None => format!("Auto: {auto_what}, not found"),
     };
-    let selected = value.as_ref().map_or(auto_text.clone(), name);
+    let selected = value.as_ref().map_or(auto_text.clone(), pair_name);
     egui::ComboBox::from_id_salt(id)
-        .width(320.0)
+        .width(360.0)
+        .height(420.0)
         .selected_text(selected)
         .show_ui(ui, |ui| {
             ui.selectable_value(value, None, auto_text);
-            for p in pairs {
-                ui.selectable_value(value, Some(p.clone()), name(p));
+            let mut device = None;
+            let mut kind = None;
+            for p in &pairs {
+                let hw = physical(&p.0);
+                if kind != Some(hw) {
+                    kind = Some(hw);
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(if hw { "Hardware" } else { "PipeWire" })
+                            .small()
+                            .strong()
+                            .color(pal.dim),
+                    );
+                }
+                let (d, l) = monitor::split(&p.0);
+                if device != Some(d) {
+                    device = Some(d);
+                    ui.label(RichText::new(d).color(pal.dim));
+                }
+                let r = monitor::split(&p.1).1;
+                let tidy = |s: &str| {
+                    s.trim_start_matches("playback_")
+                        .trim_start_matches("capture_")
+                        .to_string()
+                };
+                ui.horizontal(|ui| {
+                    ui.add_space(12.0);
+                    ui.selectable_value(
+                        value,
+                        Some(p.clone()),
+                        format!("{} + {}", tidy(l), tidy(r)),
+                    );
+                });
             }
         });
 }
