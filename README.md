@@ -259,7 +259,9 @@ target/release/xdrive diff before.png after.png
    Performance that plays each; sets each
    zone's keys, velocities, root, level, pan, tuning and loop, with the
    start, loop and end dragged on the sound's picture, snapped to zero
-   crossings and checked in a close-up of the loop's join; plays
+   crossings and checked in a close-up of the loop's join, the picture
+   zoomed with the wheel; trims, normalises and fades a zone's sound,
+   with undo; plays
    zones through the plugin's output (Play, or hold a key on the keymap
    to hear any key); saves
    zones as WAV and the whole as a new file), Librarian (the

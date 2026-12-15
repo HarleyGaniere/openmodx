@@ -15,6 +15,7 @@ use std::sync::Arc;
 use nih_plug_egui::egui::{self, pos2, vec2, Color32, Rect, RichText, Sense, Stroke, Ui};
 use ysfc::build::{MAX_KEYBANKS, MODX_VERSION, MONTAGE_VERSION, NO_CATEGORY};
 use ysfc::import::{ranges, root_from_name, Take};
+use ysfc::shape;
 use ysfc::wav::Sound;
 use ysfc::wave::{key_name, Loop, Zone};
 use ysfc::{File, Keybank, Kind, Waveform};
@@ -43,7 +44,22 @@ pub struct Opened {
     pub waves: Vec<Waveform>,
     /// Changed since it was read or saved.
     pub changed: bool,
+    /// Changes to sounds that can be undone, the latest last.
+    undo: Vec<Undo>,
+    /// Something to tell once a change is made.
+    note: Option<String>,
 }
+
+/// A waveform as it was before its sound was changed.
+struct Undo {
+    name: &'static str,
+    wave: usize,
+    keybanks: Vec<Keybank>,
+    sounds: Vec<Vec<i16>>,
+}
+
+/// How many changes to sounds can be undone.
+const UNDO_DEPTH: usize = 20;
 
 impl Opened {
     pub fn read(path: &Path) -> Result<Opened, String> {
@@ -55,6 +71,8 @@ impl Opened {
             waves: file.waveforms(),
             file,
             changed: false,
+            undo: Vec::new(),
+            note: None,
         })
     }
 
@@ -71,6 +89,8 @@ impl Opened {
             file: File::new(version),
             waves: Vec::new(),
             changed: false,
+            undo: Vec::new(),
+            note: None,
         }
     }
 
@@ -168,7 +188,6 @@ enum Pending {
 struct Peaks {
     wave: usize,
     zone: usize,
-    channels: Vec<Vec<(f32, f32)>>,
     /// The zone's sound itself, for the loop's join and zero crossings.
     samples: Vec<Vec<i16>>,
 }
@@ -179,6 +198,8 @@ enum Mark {
     Start,
     Loop,
     End,
+    /// Not a point: the view itself, moved along.
+    View,
 }
 
 #[derive(Default)]
@@ -208,6 +229,10 @@ pub struct EditPage {
     /// Let points go anywhere, not just where the sound crosses zero going
     /// up.
     no_snap: bool,
+    /// The part of the sound the picture shows.
+    view: View,
+    fade_in_ms: f32,
+    fade_out_ms: f32,
 }
 
 type Change = Box<dyn FnOnce(&mut Opened) -> Result<(), String> + Send>;
@@ -216,6 +241,8 @@ impl EditPage {
     pub fn new(audition: Arc<Audition>) -> Self {
         EditPage {
             audition,
+            fade_in_ms: 10.0,
+            fade_out_ms: 100.0,
             ..Default::default()
         }
     }
@@ -315,6 +342,9 @@ impl EditPage {
             Ok(()) => {
                 op.waves = op.file.waveforms();
                 op.changed = true;
+                if let Some(n) = op.note.take() {
+                    self.message = Some(n);
+                }
             }
             Err(e) => self.message = Some(e),
         }
@@ -695,6 +725,7 @@ impl EditPage {
                     self.peaks = None;
                     self.edit(|op| {
                         op.file.remove_waveform(i);
+                        op.undo.clear();
                         Ok(())
                     });
                     let left = self.opened.as_ref().map_or(0, |o| o.waves.len());
@@ -898,6 +929,12 @@ impl EditPage {
         };
         ui.add_space(10.0);
         let k = w.keybanks[zone.keybanks[0]];
+        if self.view.of != Some((i, self.zone)) {
+            self.view = View {
+                of: Some((i, self.zone)),
+                ..Default::default()
+            };
+        }
         ui.horizontal(|ui| {
             let playing = self.audition.playing();
             if playing {
@@ -936,6 +973,30 @@ impl EditPage {
                 ))
                 .color(pal.dim),
             );
+            ui.add_space(12.0);
+            let total = k.length().max(1) as f64;
+            let mid = self.view.from + self.view.span / 2.0;
+            if ui.small_button("−").on_hover_text("Zoom out").clicked() {
+                self.view.zoom(0.5, mid, total);
+            }
+            if ui.small_button("+").on_hover_text("Zoom in").clicked() {
+                self.view.zoom(2.0, mid, total);
+            }
+            if ui
+                .small_button("Whole")
+                .on_hover_text("Show the whole sound")
+                .clicked()
+            {
+                self.view.from = 0.0;
+                self.view.span = total;
+            }
+            if ui
+                .add_enabled(k.looping() != Loop::Off, egui::Button::new("Loop").small())
+                .on_hover_text("Zoom in on the loop")
+                .clicked()
+            {
+                self.view.show(k.loop_start() as f64, k.end() as f64, total);
+            }
         });
         ui.add_space(4.0);
         let fresh = matches!(&self.peaks, Some(p) if p.wave == i && p.zone == self.zone);
@@ -947,7 +1008,6 @@ impl EditPage {
                 .map(|samples| Peaks {
                     wave: i,
                     zone: self.zone,
-                    channels: peaks(&samples, 1200),
                     samples,
                 });
         }
@@ -955,7 +1015,7 @@ impl EditPage {
         let mut points = None;
         match &self.peaks {
             Some(p) => {
-                points = picture(ui, p, k, &mut self.dragging, snap, pal);
+                points = picture(ui, p, k, &mut self.dragging, &mut self.view, snap, pal);
                 if k.looping() != Loop::Off {
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
@@ -993,6 +1053,10 @@ impl EditPage {
         }
         if let Some(n) = points {
             self.move_points(w, i, &zone, n);
+        }
+        if self.peaks.is_some() {
+            ui.add_space(6.0);
+            self.shape_row(ui, op, i, &zone, k);
         }
         ui.add_space(8.0);
         self.zone_editor(ui, w, i, &zone);
@@ -1269,6 +1333,141 @@ impl EditPage {
             Ok(())
         });
     }
+    /// Buttons that change the zone's sound itself, and undo it.
+    fn shape_row(&mut self, ui: &mut Ui, op: &Opened, i: usize, zone: &Zone, k: Keybank) {
+        let free = !self.busy();
+        let rate = k.rate().max(1) as f32;
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(free, egui::Button::new("Trim"))
+                .on_hover_text("Cuts off what's before the start and after the end, never heard")
+                .clicked()
+            {
+                self.shape(i, zone, "trim", |ks, ch| {
+                    if shape::trim(ks, ch) {
+                        Ok("Trimmed to what's played.".into())
+                    } else {
+                        Err("There's nothing before the start or after the end to cut.".into())
+                    }
+                });
+            }
+            if ui
+                .add_enabled(free, egui::Button::new("Normalise"))
+                .on_hover_text(
+                    "Turns it up (or down) so its loudest sample is just under full scale",
+                )
+                .clicked()
+            {
+                self.shape(i, zone, "normalise", |_, ch| {
+                    shape::normalise(ch, -0.3)
+                        .map(|db| format!("Normalised: {db:+.1} dB."))
+                        .ok_or_else(|| "It's silent.".into())
+                });
+            }
+            ui.separator();
+            if ui
+                .add_enabled(free, egui::Button::new("Fade in"))
+                .on_hover_text("Fades it in from its start")
+                .clicked()
+            {
+                let n = (self.fade_in_ms / 1000.0 * rate).max(1.0) as usize;
+                self.shape(i, zone, "fade in", move |ks, ch| {
+                    shape::fade_in(ks[0], ch, n);
+                    Ok("Faded in.".into())
+                });
+            }
+            ui.add(
+                egui::DragValue::new(&mut self.fade_in_ms)
+                    .range(1.0..=10000.0)
+                    .speed(1.0)
+                    .suffix(" ms"),
+            );
+            let looped = k.looping() != Loop::Off;
+            if ui
+                .add_enabled(free && !looped, egui::Button::new("Fade out"))
+                .on_hover_text("Fades it out up to its end")
+                .on_disabled_hover_text("A looping sound can't fade out: it would spoil the loop")
+                .clicked()
+            {
+                let n = (self.fade_out_ms / 1000.0 * rate).max(1.0) as usize;
+                self.shape(i, zone, "fade out", move |ks, ch| {
+                    shape::fade_out(ks[0], ch, n);
+                    Ok("Faded out.".into())
+                });
+            }
+            ui.add(
+                egui::DragValue::new(&mut self.fade_out_ms)
+                    .range(1.0..=10000.0)
+                    .speed(1.0)
+                    .suffix(" ms"),
+            );
+            if let Some(name) = op.undo.last().filter(|u| u.wave == i).map(|u| u.name) {
+                ui.separator();
+                if ui
+                    .add_enabled(free, egui::Button::new(format!("Undo {name}")))
+                    .clicked()
+                {
+                    self.queue(|op| {
+                        let u = op.undo.pop().ok_or("Nothing to undo.")?;
+                        if !op.file.set_waveform(u.wave, &u.keybanks, &u.sounds) {
+                            return Err("That couldn't be undone.".into());
+                        }
+                        op.note = Some(format!("Undid the {}.", u.name));
+                        Ok(())
+                    });
+                    self.peaks = None;
+                }
+            }
+        });
+    }
+
+    /// Changes the zone's keybanks and sound with `f`, keeping the waveform
+    /// as it was to undo.
+    fn shape(
+        &mut self,
+        i: usize,
+        zone: &Zone,
+        name: &'static str,
+        f: impl FnOnce(&mut [Keybank], &mut [Vec<i16>]) -> Result<String, String> + Send + 'static,
+    ) {
+        let picked = zone.keybanks.clone();
+        self.queue(move |op| {
+            let old_keybanks = op
+                .waves
+                .get(i)
+                .ok_or("That waveform is gone.")?
+                .keybanks
+                .clone();
+            let old = op
+                .samples(i)
+                .ok_or("This waveform's sound can't be read.")?;
+            let mut ks: Vec<Keybank> = picked.iter().map(|&n| old_keybanks[n]).collect();
+            let mut chs: Vec<Vec<i16>> = picked.iter().map(|&n| old[n].clone()).collect();
+            let note = f(&mut ks, &mut chs)?;
+            let mut keybanks = old_keybanks.clone();
+            let mut sounds = old.clone();
+            for (j, &n) in picked.iter().enumerate() {
+                keybanks[n] = ks[j];
+                sounds[n] = std::mem::take(&mut chs[j]);
+            }
+            if !op.file.set_waveform(i, &keybanks, &sounds) {
+                return Err("The waveform couldn't be changed.".into());
+            }
+            op.undo.push(Undo {
+                name,
+                wave: i,
+                keybanks: old_keybanks,
+                sounds: old,
+            });
+            if op.undo.len() > UNDO_DEPTH {
+                op.undo.remove(0);
+            }
+            op.note = Some(note);
+            Ok(())
+        });
+        self.peaks = None;
+    }
+
     /// Moves the zone's start, loop and end to `k`'s, in each of its
     /// keybanks.
     fn move_points(&mut self, w: &Waveform, i: usize, zone: &Zone, k: Keybank) {
@@ -1638,26 +1837,6 @@ fn zone_samples(w: &Waveform, sound: &[u8], zone: &Zone) -> Option<Vec<Vec<i16>>
     zone.keybanks.iter().map(|&k| w.samples(sound, k)).collect()
 }
 
-/// Each channel's lowest and highest sample in `columns` columns.
-fn peaks(samples: &[Vec<i16>], columns: usize) -> Vec<Vec<(f32, f32)>> {
-    samples
-        .iter()
-        .map(|s| {
-            if s.is_empty() {
-                return Vec::new();
-            }
-            let per = s.len().div_ceil(columns).max(1);
-            s.chunks(per)
-                .map(|c| {
-                    let lo = *c.iter().min().unwrap() as f32 / 32768.0;
-                    let hi = *c.iter().max().unwrap() as f32 / 32768.0;
-                    (lo, hi)
-                })
-                .collect()
-        })
-        .collect()
-}
-
 /// Whether the sound crosses zero going up at sample `j`.
 fn rises_at(ch: &[i16], j: usize) -> bool {
     j > 0 && j < ch.len() && ch[j - 1] < 0 && ch[j] >= 0
@@ -1697,6 +1876,7 @@ fn with_point(k: Keybank, m: Mark, s: u32) -> Keybank {
         Mark::Loop => {
             n.set_loop_start(s.clamp(k.start(), k.end().saturating_sub(1).max(k.start())))
         }
+        Mark::View => {}
         Mark::End => n.set_end(
             s.max(if looped { k.loop_start() } else { k.start() } + 1)
                 .min(last),
@@ -1720,46 +1900,144 @@ fn snapped(ch: &[i16], m: Mark, s: u32, reach: usize, snap: bool) -> u32 {
     }
 }
 
+/// The fewest samples the picture can be zoomed in to.
+const MIN_SPAN: f64 = 48.0;
+
+/// What part of a zone's sound the picture shows, in samples.
+#[derive(Clone, Copy, Default)]
+struct View {
+    from: f64,
+    span: f64,
+    /// The waveform and zone it's for; another starts out whole.
+    of: Option<(usize, usize)>,
+}
+
+impl View {
+    /// Keeps the view inside a sound `total` samples long.
+    fn fit(&mut self, total: f64) {
+        let total = total.max(1.0);
+        if self.span <= 0.0 || self.span > total {
+            self.span = total;
+        }
+        self.span = self.span.max(MIN_SPAN.min(total));
+        self.from = self.from.clamp(0.0, total - self.span);
+    }
+
+    /// Zooms in by `factor` (out, below 1), keeping sample `around` where
+    /// it is.
+    fn zoom(&mut self, factor: f64, around: f64, total: f64) {
+        self.fit(total);
+        let span = (self.span / factor).clamp(MIN_SPAN.min(total), total.max(1.0));
+        self.from = around - (around - self.from) * span / self.span;
+        self.span = span;
+        self.fit(total);
+    }
+
+    /// Shows samples `a` to `b`, with a little room either side.
+    fn show(&mut self, a: f64, b: f64, total: f64) {
+        let room = ((b - a) * 0.1).max(16.0);
+        self.from = a - room;
+        self.span = b - a + 2.0 * room;
+        self.fit(total);
+    }
+
+    fn whole(&self, total: f64) -> bool {
+        self.span >= total.max(1.0)
+    }
+}
+
 /// The sound's picture, a band a channel, with its start, loop and end,
-/// which can be dragged; the moved points, if any were.
+/// which can be dragged; the moved points, if any were. The wheel zooms
+/// and dragging an empty spot moves along.
+#[allow(clippy::too_many_arguments)]
 fn picture(
     ui: &mut Ui,
     p: &Peaks,
     k: Keybank,
     drag: &mut Option<Mark>,
+    view: &mut View,
     snap: bool,
     pal: &Palette,
 ) -> Option<Keybank> {
-    let channels = &p.channels;
+    let samples = &p.samples;
+    let total = samples.iter().map(Vec::len).min().unwrap_or(0).max(1) as f64;
+    view.fit(total);
     let width = (ui.available_width() - 14.0).max(256.0);
     let (rect, response) = ui.allocate_exact_size(
-        vec2(width, 70.0 * channels.len().max(1) as f32),
+        vec2(width, 70.0 * samples.len().max(1) as f32),
         Sense::click_and_drag(),
     );
+    let w = rect.width();
+    let s_of = |x: f32, v: &View| v.from + ((x - rect.min.x) / w).clamp(0.0, 1.0) as f64 * v.span;
+
+    if response.hovered() {
+        let (scroll, zoom) = ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta()));
+        let around = response
+            .hover_pos()
+            .map_or(view.from + view.span / 2.0, |h| s_of(h.x, view));
+        let factor = zoom as f64 * (scroll.y as f64 / 150.0).exp();
+        if factor != 1.0 {
+            view.zoom(factor, around, total);
+        }
+        if scroll.x != 0.0 {
+            view.from -= scroll.x as f64 / w as f64 * view.span;
+            view.fit(total);
+        }
+        if scroll != egui::Vec2::ZERO {
+            // The wheel zooms here, rather than scrolling the page.
+            ui.input_mut(|i| i.smooth_scroll_delta = egui::Vec2::ZERO);
+        }
+    }
+
+    let v = *view;
+    let x_of = |s: f64| rect.min.x + ((s - v.from) / v.span) as f32 * w;
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 3.0, pal.view);
-    let band = rect.height() / channels.len().max(1) as f32;
-    for (c, ch) in channels.iter().enumerate() {
+    let band = rect.height() / samples.len().max(1) as f32;
+    let columns = w.max(1.0) as usize;
+    for (c, ch) in samples.iter().enumerate() {
         let top = rect.min.y + band * c as f32;
         let mid = top + band / 2.0;
+        let y = |s: i16| mid - s as f32 / 32768.0 * band * 0.48;
         painter.line_segment(
             [pos2(rect.min.x, mid), pos2(rect.max.x, mid)],
             Stroke::new(1.0_f32, pal.grid),
         );
-        let n = ch.len().max(1) as f32;
-        for (i, (lo, hi)) in ch.iter().enumerate() {
-            let x = rect.min.x + (i as f32 + 0.5) / n * rect.width();
-            painter.line_segment(
-                [
-                    pos2(x, mid - hi * band * 0.48),
-                    pos2(x, mid - lo * band * 0.48 + 0.5),
-                ],
-                Stroke::new((rect.width() / n).max(1.0), pal.accent),
-            );
+        if ch.is_empty() {
+            continue;
+        }
+        if v.span <= columns as f64 * 2.0 {
+            // Close enough to draw the samples themselves.
+            let a = v.from.floor() as usize;
+            let b = ((v.from + v.span).ceil() as usize + 1).min(ch.len());
+            let points: Vec<egui::Pos2> = (a..b).map(|i| pos2(x_of(i as f64), y(ch[i]))).collect();
+            if v.span <= columns as f64 / 6.0 {
+                for &pt in &points {
+                    painter.circle_filled(pt, 1.8, pal.accent);
+                }
+            }
+            painter.add(egui::Shape::line(points, Stroke::new(1.5_f32, pal.accent)));
+        } else {
+            let per = v.span / columns as f64;
+            for col in 0..columns {
+                let a = (v.from + col as f64 * per) as usize;
+                let b = ((v.from + (col + 1) as f64 * per).ceil() as usize)
+                    .min(ch.len())
+                    .max(a + 1);
+                let Some(part) = ch.get(a..b) else {
+                    break;
+                };
+                let lo = *part.iter().min().unwrap();
+                let hi = *part.iter().max().unwrap();
+                let x = rect.min.x + col as f32 + 0.5;
+                painter.line_segment(
+                    [pos2(x, y(hi)), pos2(x, y(lo) + 0.5)],
+                    Stroke::new(1.0_f32, pal.accent),
+                );
+            }
         }
     }
-    let len = k.length().max(1) as f32;
-    let at = |s: u32| rect.min.x + (s as f32 / len).min(1.0) * rect.width();
+
     let looped = k.looping() != Loop::Off;
     let mut marks = vec![(Mark::Start, k.start(), "start", crate::theme::POSITIVE)];
     if looped {
@@ -1772,24 +2050,29 @@ fn picture(
         marks
             .iter()
             .rev()
-            .map(|&(m, s, ..)| (m, (at(s) - x).abs()))
+            .map(|&(m, s, ..)| (m, (x_of(s as f64) - x).abs()))
             .filter(|&(_, d)| d <= 8.0)
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(m, _)| m)
     };
     let hover = response.hover_pos().and_then(|h| near(h.x));
-    if hover.is_some() || drag.is_some() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+    match (*drag, hover) {
+        (Some(Mark::View), _) => ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing),
+        (Some(_), _) | (None, Some(_)) => {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal)
+        }
+        _ => {}
     }
     for &(m, s, name, color) in &marks {
+        let x = x_of(s as f64);
         let hot = *drag == Some(m) || (drag.is_none() && hover == Some(m));
         painter.line_segment(
-            [pos2(at(s), rect.min.y), pos2(at(s), rect.max.y)],
+            [pos2(x, rect.min.y), pos2(x, rect.max.y)],
             Stroke::new(if hot { 3.0_f32 } else { 1.5 }, color),
         );
-        let left = m == Mark::End || at(s) > rect.max.x - 40.0;
+        let left = m == Mark::End || x > rect.max.x - 40.0;
         painter.text(
-            pos2(at(s) + if left { -3.0 } else { 3.0 }, rect.min.y + 1.0),
+            pos2(x + if left { -3.0 } else { 3.0 }, rect.min.y + 1.0),
             if left {
                 egui::Align2::RIGHT_TOP
             } else {
@@ -1800,26 +2083,42 @@ fn picture(
             color,
         );
     }
+    if !v.whole(total) {
+        // Where the view is in the whole sound.
+        let bar = Rect::from_min_max(pos2(rect.min.x, rect.max.y - 4.0), rect.max);
+        painter.rect_filled(bar, 0.0, pal.grid);
+        let a = rect.min.x + (v.from / total) as f32 * w;
+        let b = rect.min.x + ((v.from + v.span) / total) as f32 * w;
+        painter.rect_filled(
+            Rect::from_min_max(pos2(a, bar.min.y), pos2(b.max(a + 3.0), bar.max.y)),
+            0.0,
+            pal.dim,
+        );
+    }
     painter.rect_stroke(
         rect,
         3.0,
         Stroke::new(1.0_f32, pal.line),
         egui::StrokeKind::Inside,
     );
+
     if response.drag_started() {
         // Where the press began: by the time a drag counts as one, the
         // pointer has moved off the point.
         let from = ui
             .input(|i| i.pointer.press_origin())
             .or(response.interact_pointer_pos());
-        *drag = from.and_then(|p| near(p.x));
+        *drag = from.map(|p| near(p.x).unwrap_or(Mark::View));
     }
     let mut moved = None;
-    if let (Some(m), Some(pos)) = (*drag, response.interact_pointer_pos()) {
+    if *drag == Some(Mark::View) {
+        view.from -= response.drag_delta().x as f64 / w as f64 * view.span;
+        view.fit(total);
+    } else if let (Some(m), Some(pos)) = (*drag, response.interact_pointer_pos()) {
         if response.dragged() || response.drag_stopped() {
             let last = k.length().saturating_sub(1);
-            let s = (((pos.x - rect.min.x) / rect.width()).clamp(0.0, 1.0) * len).round() as u32;
-            let reach = ((len / rect.width()) * 4.0).max(32.0) as usize;
+            let s = s_of(pos.x, &v).round() as u32;
+            let reach = ((v.span / w as f64) * 4.0).max(16.0) as usize;
             let s = snapped(&p.samples[0], m, s.min(last), reach, snap);
             let n = with_point(k, m, s);
             if (n.start(), n.loop_start(), n.end()) != (k.start(), k.loop_start(), k.end()) {
@@ -1832,9 +2131,11 @@ fn picture(
     }
     if drag.is_none() {
         response.on_hover_text(if looped {
-            "Drag the green start, or the orange loop and end"
+            "Drag the green start, or the orange loop and end. The wheel zooms; drag an \
+             empty spot to move along."
         } else {
-            "Drag the green start or the orange end"
+            "Drag the green start or the orange end. The wheel zooms; drag an empty spot to \
+             move along."
         });
     }
     moved

@@ -253,3 +253,32 @@ fn builds_a_new_file() {
     assert_eq!(h.data(Kind::Sound)[0].len(), 4 + 2 * (4 + 6));
     assert_eq!(h.entries(Kind::Waveform)[0].offset, 12);
 }
+
+#[test]
+fn a_trimmed_sound_reads_back() {
+    use crate::build::MODX_VERSION;
+    use crate::wave::Keybank;
+    let mut f = File::new(MODX_VERSION);
+    let mut k = Keybank::new(44100, 100, 60, 1);
+    k.set_start(20);
+    k.set_end(59);
+    let sound: Vec<i16> = (0..100).collect();
+    f.add_waveform("Trim me", 256, &[k], std::slice::from_ref(&sound));
+    let mut ks = vec![k];
+    let mut chs = vec![sound];
+    assert!(crate::shape::trim(&mut ks, &mut chs));
+    assert!(f.set_waveform(0, &ks, &chs));
+    let g = File::read(&f.write()).unwrap();
+    let w = &g.waveforms()[0];
+    assert_eq!(w.keybanks[0].length(), 40);
+    assert_eq!((w.keybanks[0].start(), w.keybanks[0].end()), (0, 39));
+    let sound = g.block(b"DWIM").and_then(|b| {
+        b.items.iter().find_map(|i| match i {
+            crate::Item::Data(d) => Some(d.clone()),
+            _ => None,
+        })
+    });
+    let s = w.samples(&sound.unwrap(), 0).unwrap();
+    assert_eq!(s.first(), Some(&20));
+    assert_eq!(s.last(), Some(&59));
+}
