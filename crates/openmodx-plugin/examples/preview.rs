@@ -1,0 +1,61 @@
+//! The plugin's window in a plain desktop window, for working on the
+//! editor without a DAW or a MODX. It shows a made-up MODX playing a
+//! made-up Performance; `--empty` shows it with nothing connected.
+//!
+//!     cargo run -p openmodx-plugin --example preview
+
+use openmodx_plugin::editor;
+use openmodx_plugin::modx::{PartSummary, State, Summary};
+
+struct App {
+    state: State,
+}
+
+impl eframe::App for App {
+    fn update(&mut self, ctx: &eframe::egui::Context, _frame: &mut eframe::Frame) {
+        editor::show(ctx, &self.state, &mut |_| {});
+    }
+}
+
+fn demo() -> State {
+    let part = |number, name: &str, category: &str| PartSummary {
+        number,
+        name: name.into(),
+        category: category.into(),
+    };
+    State {
+        port: Some("MODX:MODX MIDI 1 20:0".into()),
+        version: Some([0x0F, 0x00, 0x00, 0x7F]),
+        performance: Some(Summary {
+            name: "CFX + FM EP".into(),
+            parts: vec![
+                part(1, "CFX + FM EP", "Piano / Acoustic"),
+                part(2, "PIANO", "Piano / Acoustic"),
+                part(3, "PIANO", "Piano / Acoustic"),
+                part(4, "PIANO", "Piano / Acoustic"),
+                part(5, "KEYBOARD", "Keyboard / FM Piano"),
+            ],
+        }),
+        busy: false,
+        message: None,
+    }
+}
+
+fn main() -> eframe::Result {
+    let state = if std::env::args().any(|a| a == "--empty") {
+        State {
+            message: Some("Looking for the MODX: is it on and plugged in by USB?".into()),
+            ..State::default()
+        }
+    } else {
+        demo()
+    };
+    eframe::run_native(
+        "OpenMODX preview",
+        eframe::NativeOptions {
+            viewport: eframe::egui::ViewportBuilder::default().with_inner_size([720.0, 520.0]),
+            ..Default::default()
+        },
+        Box::new(|_| Ok(Box::new(App { state }))),
+    )
+}

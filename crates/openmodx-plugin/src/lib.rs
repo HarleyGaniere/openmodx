@@ -1,0 +1,105 @@
+//! OpenMODX: the Yamaha MODX from a CLAP or VST3 plugin on Linux.
+//!
+//! The plugin passes its audio straight through, so it can sit on any
+//! track. It talks to the MODX over the MODX's own USB MIDI port, on a
+//! thread of its own ([`modx`]), and shows what it reads in its window
+//! ([`editor`]).
+
+use std::sync::Arc;
+
+use nih_plug::prelude::*;
+use nih_plug_egui::{create_egui_editor, EguiState};
+
+pub mod editor;
+pub mod modx;
+
+pub struct OpenModxPlugin {
+    params: Arc<PluginParams>,
+    modx: Arc<modx::Modx>,
+}
+
+#[derive(Params)]
+struct PluginParams {
+    #[persist = "editor-state"]
+    editor_state: Arc<EguiState>,
+}
+
+impl Default for OpenModxPlugin {
+    fn default() -> Self {
+        Self {
+            params: Arc::new(PluginParams {
+                editor_state: EguiState::from_size(720, 520),
+            }),
+            modx: Arc::new(modx::Modx::default()),
+        }
+    }
+}
+
+impl Plugin for OpenModxPlugin {
+    const NAME: &'static str = "OpenMODX";
+    const VENDOR: &'static str = "OpenMODX";
+    const URL: &'static str = "";
+    const EMAIL: &'static str = "";
+    const VERSION: &'static str = env!("CARGO_PKG_VERSION");
+
+    const AUDIO_IO_LAYOUTS: &'static [AudioIOLayout] = &[AudioIOLayout {
+        main_input_channels: NonZeroU32::new(2),
+        main_output_channels: NonZeroU32::new(2),
+        ..AudioIOLayout::const_default()
+    }];
+
+    type SysExMessage = ();
+    type BackgroundTask = ();
+
+    fn params(&self) -> Arc<dyn Params> {
+        self.params.clone()
+    }
+
+    fn initialize(
+        &mut self,
+        _layout: &AudioIOLayout,
+        _config: &BufferConfig,
+        _context: &mut impl InitContext<Self>,
+    ) -> bool {
+        self.modx.start();
+        true
+    }
+
+    fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
+        self.modx.start();
+        let modx = self.modx.clone();
+        create_egui_editor(
+            self.params.editor_state.clone(),
+            (),
+            |_, _| {},
+            move |ctx, _setter, _| editor::ui(ctx, &modx),
+        )
+    }
+
+    fn process(
+        &mut self,
+        _buffer: &mut Buffer,
+        _aux: &mut AuxiliaryBuffers,
+        _context: &mut impl ProcessContext<Self>,
+    ) -> ProcessStatus {
+        // The audio passes through untouched.
+        ProcessStatus::Normal
+    }
+}
+
+impl ClapPlugin for OpenModxPlugin {
+    const CLAP_ID: &'static str = "io.github.harleyganiere.openmodx";
+    const CLAP_DESCRIPTION: Option<&'static str> = Some("Edit the Yamaha MODX");
+    const CLAP_MANUAL_URL: Option<&'static str> = None;
+    const CLAP_SUPPORT_URL: Option<&'static str> = None;
+    const CLAP_FEATURES: &'static [ClapFeature] = &[ClapFeature::AudioEffect, ClapFeature::Utility];
+}
+
+impl Vst3Plugin for OpenModxPlugin {
+    const VST3_CLASS_ID: [u8; 16] = *b"OpenMODXPlugHG01";
+    const VST3_SUBCATEGORIES: &'static [Vst3SubCategory] =
+        &[Vst3SubCategory::Fx, Vst3SubCategory::Tools];
+}
+
+nih_export_clap!(OpenModxPlugin);
+nih_export_vst3!(OpenModxPlugin);

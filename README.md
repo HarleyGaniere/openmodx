@@ -19,6 +19,10 @@ on another editor.
   it, reads the current Performance (name and Parts), requests and sets
   parameters, sends raw bytes, decodes `.syx` files and relay logs, and
   relays (see below).
+- **`openmodx-plugin`** (CLAP/VST3 and standalone): finds the MODX on its
+  USB MIDI port, checks that a MODX answers, and shows the Performance
+  being played with its Parts' names and categories. The audio passes
+  through untouched, so it can sit on any track.
 
 The message formats come from Yamaha's *MODX Data List* ("MIDI Data
 Format") and are confirmed against a MODX. What's known of its addresses
@@ -64,6 +68,40 @@ sudo dnf install -y cargo rust gcc alsa-lib-devel
 
 ```bash
 cargo build --release
+```
+
+### The plugin
+
+The plugin also needs the X11, OpenGL and JACK headers. In the toolbox:
+
+```bash
+sudo dnf install -y pipewire-jack-audio-connection-kit-devel libX11-devel libxcb-devel xcb-util-wm-devel libXcursor-devel mesa-libGL-devel
+```
+
+```bash
+cargo xtask bundle openmodx-plugin --release
+```
+
+That makes `target/bundled/OpenMODX.clap` and `OpenMODX.vst3`. Put them
+where the DAW looks:
+
+```bash
+mkdir -p ~/.clap ~/.vst3
+```
+
+```bash
+cp -r target/bundled/OpenMODX.clap ~/.clap/
+```
+
+```bash
+cp -r target/bundled/OpenMODX.vst3 ~/.vst3/
+```
+
+To work on the window without a DAW or a MODX, there is a preview with a
+made-up Performance (`--empty` shows it with nothing connected):
+
+```bash
+cargo run -p openmodx-plugin --example preview
 ```
 
 ## Using it
@@ -174,12 +212,13 @@ target/release/xdrive diff before.png after.png
 ## Plan
 
 1. ~~Confirm the message formats against the MODX.~~ Done.
-2. Map the Performance's address space from the Data List and from relay
-   logs, into tables in `modx-sysex`.
-3. A Performance model: read the whole edit buffer, keep it in sync with
-   what changes on the instrument, send changes back.
+2. ~~Map the Performance's address space from the Data List and from relay
+   logs, into tables in `modx-sysex`.~~ Done.
+3. ~~A Performance model: read the whole edit buffer, write it back, store
+   it in a User slot.~~ Done.
 4. The plugin: `nih-plug` and `egui` like openaxe-plugin, a CLAP/VST3
-   bundled with `cargo xtask`, and a standalone build.
+   bundled with `cargo xtask`, and a standalone build. Started: it finds
+   the MODX and shows the Performance.
 
 ## License
 
