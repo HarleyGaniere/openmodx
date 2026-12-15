@@ -21,17 +21,17 @@ use crate::theme::{self, Palette, Theme};
 pub enum Page {
     Performance,
     Librarian,
-    System,
+    Utility,
 }
 
 impl Page {
-    pub const ALL: [Page; 3] = [Page::Performance, Page::Librarian, Page::System];
+    pub const ALL: [Page; 3] = [Page::Performance, Page::Librarian, Page::Utility];
 
     pub fn name(self) -> &'static str {
         match self {
             Page::Performance => "Performance",
             Page::Librarian => "Librarian",
-            Page::System => "System",
+            Page::Utility => "Utility",
         }
     }
 }
@@ -96,7 +96,7 @@ impl Editor {
         &mut self.lanes
     }
 
-    /// The Librarian page, to open it on a bank or folder.
+    /// The Librarian page: the takes.
     pub fn librarian(&mut self) -> &mut Librarian {
         &mut self.librarian
     }
@@ -131,7 +131,7 @@ impl Editor {
             .show(ctx, |ui| match self.page {
                 Page::Performance => self.performance.ui(ui, state, send, &pal),
                 Page::Librarian => self.librarian.ui(ui, state, send, &pal, &mut self.lanes),
-                Page::System => self.system.ui(ui, state, send, &pal),
+                Page::Utility => self.system.ui(ui, state, send, &pal),
             });
 
         if self.monitor_open {

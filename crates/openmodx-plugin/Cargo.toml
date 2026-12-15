@@ -28,6 +28,8 @@ rtrb = "0.3"
 # plugin still opens where neither is installed.
 jack = "0.11"
 libc = "0.2"
+# Dragging takes out to the DAW, shared with openaxe-plugin.
+xdnd-drag = { git = "https://github.com/HarleyGaniere/openaxe-plugin", rev = "b46766e508d4fbfc946a8077449d5bd0f401939f" }
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]

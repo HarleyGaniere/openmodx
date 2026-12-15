@@ -175,8 +175,13 @@ pub enum Command {
     },
     /// Stop playing it, and silence every channel.
     StopSong,
-    /// Play a MIDI file into the MODX and record what it plays to a take.
-    Render(Arc<crate::song::Song>),
+    /// Play a song into the MODX and record what it plays to a take in
+    /// `dir` (the Renders folder without one), with a copy in the
+    /// Renders folder.
+    Render {
+        song: Arc<crate::song::Song>,
+        dir: Option<PathBuf>,
+    },
     CancelRender,
     /// Use this MIDI port for the MODX, or with `None` find it by itself.
     UsePort(Option<String>),
@@ -292,19 +297,34 @@ impl Modx {
                 self.player.stop();
                 return;
             }
-            Command::Render(song) => {
-                let (port, dir) = {
+            Command::Render { song, dir } => {
+                let (port, renders) = {
                     let s = self.state.lock().unwrap();
                     (s.port.clone(), s.folders.renders())
                 };
+                let dir = dir.unwrap_or_else(|| renders.clone());
                 let result = port
                     .ok_or_else(|| "The MODX isn't connected.".to_string())
                     .and_then(|p| output(&p));
                 match result {
                     Ok(out) => {
                         let state = self.state.clone();
-                        self.renderer
-                            .start(song, None, out, dir, Box::new(move || rescan(&state)));
+                        let then = move |path: Option<PathBuf>| {
+                            // A copy for other projects.
+                            if let Some(p) = path.filter(|p| p.parent() != Some(renders.as_path()))
+                            {
+                                let name = p
+                                    .file_stem()
+                                    .map(|s| s.to_string_lossy().into_owned())
+                                    .unwrap_or_default();
+                                if std::fs::create_dir_all(&renders).is_ok() {
+                                    let copy = Folders::new_file(&renders, &name, "wav");
+                                    let _ = std::fs::copy(&p, copy);
+                                }
+                            }
+                            rescan(&state)
+                        };
+                        self.renderer.start(song, None, out, dir, Box::new(then));
                     }
                     Err(e) => self.state.lock().unwrap().done = Some(e),
                 }
@@ -617,7 +637,7 @@ impl Worker {
             Command::Stop
             | Command::PlaySong { .. }
             | Command::StopSong
-            | Command::Render(_)
+            | Command::Render { .. }
             | Command::CancelRender => {}
             Command::Import { midi } => {
                 let state = self.state.clone();

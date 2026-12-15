@@ -247,6 +247,28 @@ pub fn choose_file(
     portal::choose_file(title, kind, ext).map_err(|e| e.to_string())
 }
 
+/// Drags `path` from the window to wherever the pointer lets go of it,
+/// such as a DAW's track; what happened, to show.
+#[cfg(target_os = "linux")]
+pub fn drag_out(path: &std::path::Path) -> Option<String> {
+    match xdnd_drag::drag(&[path.to_path_buf()]) {
+        Ok(xdnd_drag::Outcome::Dropped) => Some(format!(
+            "Dropped {}.",
+            path.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        )),
+        Ok(xdnd_drag::Outcome::Cancelled) => None,
+        Ok(xdnd_drag::Outcome::TimedOut) => Some("The drop never finished.".into()),
+        Err(e) => Some(format!("Couldn't drag it out: {e}")),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn drag_out(_: &std::path::Path) -> Option<String> {
+    Some("Dragging out is Linux-only so far.".into())
+}
+
 /// Asks the desktop for a folder.
 pub fn choose_folder(title: &str) -> Result<Option<std::path::PathBuf>, String> {
     choose_file(title, "", "")

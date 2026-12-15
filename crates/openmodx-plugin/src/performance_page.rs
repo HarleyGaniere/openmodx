@@ -116,6 +116,8 @@ struct Adding {
 }
 
 pub struct PerformancePage {
+    /// The MODX's Performances, to choose one.
+    pub browser: crate::browser::Browser,
     /// Part changes not sent yet: the whole Performance as it would be.
     draft: Option<Performance>,
     adding: Option<Adding>,
@@ -143,6 +145,7 @@ pub struct PerformancePage {
 impl PerformancePage {
     pub fn new(kept: Arc<RwLock<Option<Vec<u8>>>>) -> Self {
         PerformancePage {
+            browser: Default::default(),
             draft: None,
             adding: None,
             sending: false,
@@ -176,6 +179,15 @@ impl PerformancePage {
     }
 
     pub fn ui(&mut self, ui: &mut Ui, state: &State, send: &mut dyn FnMut(Command), pal: &Palette) {
+        egui::SidePanel::left("performance-browser")
+            .resizable(true)
+            .default_width(270.0)
+            .width_range(200.0..=480.0)
+            .frame(egui::Frame::NONE.inner_margin(egui::Margin {
+                right: 12,
+                ..Default::default()
+            }))
+            .show_inside(ui, |ui| self.browser.ui(ui, state, send, pal));
         ui.horizontal(|ui| {
             let name = state
                 .edit
@@ -194,6 +206,20 @@ impl PerformancePage {
                     .clicked()
                 {
                     send(Command::Refresh);
+                }
+                if ui
+                    .add_enabled(can, egui::Button::new("Store…"))
+                    .on_hover_text("Store it in a User slot (asks first)")
+                    .clicked()
+                {
+                    self.browser.store_playing(state);
+                }
+                if ui
+                    .add_enabled(can, egui::Button::new("Save to a file"))
+                    .on_hover_text("Reads it into the Performances folder")
+                    .clicked()
+                {
+                    send(Command::Save(modx_sysex::performance::Slot::Edit));
                 }
                 if state.busy {
                     ui.spinner();

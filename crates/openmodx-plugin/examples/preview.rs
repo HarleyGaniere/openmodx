@@ -2,8 +2,8 @@
 //! editor without a DAW or a MODX. It shows a made-up MODX playing a
 //! made-up Performance; `--empty` shows it with nothing connected, and
 //! `--light` and `--dark` pick a theme instead of following the desktop's.
-//! `--page NAME` opens on another page; `--view files`, `--view takes`, `--view midi`,
-//! `--view PRE1` or `--search TEXT` picks what the Librarian shows, and
+//! `--page NAME` opens on another page; `--view library` shows every project's takes in the Librarian,
+//! `--search TEXT` searches the Performances, and
 //! `--ask` opens its store question, and `--monitor` the Monitor dialog;
 //! `--song` puts the play position in bar 6. `--section common|effects|N` and
 //! `--param-page NAME` open the Performance page on a Part and page.
@@ -20,7 +20,7 @@ use modx_sysex::performance::{Performance, Slot};
 use modx_sysex::Address;
 use openmodx_plugin::editor::{Editor, Page};
 use openmodx_plugin::lanes::{Clock, Lanes, Tap};
-use openmodx_plugin::librarian::View;
+use openmodx_plugin::librarian::Scope;
 use openmodx_plugin::library::{Bank, Banks, Entry, MidiFile, PerformanceFile};
 use openmodx_plugin::modx::{PartSummary, State, Summary};
 use openmodx_plugin::performance_page::Section;
@@ -199,6 +199,7 @@ fn demo_lanes() -> Arc<Lanes> {
             beats: 32.0,
             bpm: 92.0,
             date: format!("2026-12-1{} 21.{}4", i + 2, i),
+            performance: ["CFX + FM EP", "Tight Funk Bass", "Saw Lead Mono"][i].into(),
             notes: rec.notes(),
             channels: rec.channels(),
         });
@@ -358,21 +359,9 @@ fn main() -> eframe::Result {
                     .cloned()
             };
             if let Some(v) = arg("--view") {
-                let lib = editor.librarian();
-                lib.view = match v.as_str() {
-                    "files" => View::Files,
-                    "midi" => View::Midi,
-                    "takes" => View::Takes,
-                    s => match s
-                        .parse::<Slot>()
-                        .ok()
-                        .or_else(|| format!("{s}:1").parse().ok())
-                    {
-                        Some(slot) => {
-                            View::Bank(Bank::of(slot).map(|b| b.0).unwrap_or(Bank::User(1)))
-                        }
-                        None => View::Bank(Bank::User(1)),
-                    },
+                editor.librarian().scope = match v.as_str() {
+                    "library" | "midi" => Scope::Library,
+                    _ => Scope::Project,
                 };
             }
             if let Some(sec) = arg("--section") {
@@ -388,10 +377,10 @@ fn main() -> eframe::Result {
                 editor.show_monitor();
             }
             if let Some(s) = arg("--search") {
-                editor.librarian().set_search(&s);
+                editor.performance().browser.set_search(&s);
             }
             if flag("--ask") {
-                editor.librarian().ask_store_demo();
+                editor.performance().browser.ask_store_demo();
             }
             Ok(Box::new(App { state, editor }))
         }),

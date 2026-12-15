@@ -221,13 +221,15 @@ target/release/xdrive diff before.png after.png
    bundled with `cargo xtask`, and a standalone build. Started: it finds
    the MODX and shows the Performance, in KDE's Breeze look, light and
    dark, following the desktop, and follows the DAW's window size. Its
-   pages: Performance (all 16 Parts: add, move and remove them, and every
-   mapped parameter, editable), Librarian (banks, Performance files, the
-   project's MIDI takes and the MIDI library, with lanes that record from
-   the MODX and play back into it in time with the DAW) and System. A
-   hamburger menu holds the Monitor (the MODX heard straight through JACK
-   or PipeWire), the project's folder, the MIDI port and the theme. What
-   it's to become is in [docs/plan.md](docs/plan.md).
+   pages: Performance (the MODX's Presets, Libraries and User banks as a
+   tree to choose from, then all 16 Parts of the one playing: add, move
+   and remove them, and every mapped parameter, editable), Librarian (the
+   MIDI and audio takes, of this project or every project, above lanes
+   that record from the MODX and play back into it in time with the DAW)
+   and Utility (the MODX's UTILITY settings). A hamburger menu holds the
+   Monitor (the MODX heard straight through JACK or PipeWire), the
+   project's folder, the MIDI port and the theme. What it's to become is
+   in [docs/plan.md](docs/plan.md).
 
 ## License
 

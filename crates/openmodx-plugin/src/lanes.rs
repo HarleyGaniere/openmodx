@@ -159,6 +159,8 @@ struct Shared {
     armed: AtomicBool,
     status: Mutex<Status>,
     quit: AtomicBool,
+    /// The Performance being played, noted with each take.
+    performance: Mutex<String>,
 }
 
 pub struct Lanes {
@@ -194,6 +196,7 @@ impl Lanes {
                 armed: AtomicBool::new(false),
                 status: Mutex::new(status),
                 quit: AtomicBool::new(false),
+                performance: Mutex::new(String::new()),
             }),
             thread: Mutex::new(None),
         }
@@ -271,6 +274,21 @@ impl Lanes {
         own.since = Instant::now();
         if !own.playing {
             self.shared.status.lock().unwrap().pos = own.from;
+        }
+    }
+
+    /// Notes the Performance being played, for the takes recorded.
+    pub fn set_performance(&self, name: &str) {
+        let mut p = self.shared.performance.lock().unwrap();
+        if *p != name {
+            *p = name.to_string();
+        }
+    }
+
+    /// Shows a line under the transport.
+    pub fn say(&self, m: Option<String>) {
+        if m.is_some() {
+            self.shared.status.lock().unwrap().message = m;
         }
     }
 
@@ -499,7 +517,8 @@ impl Engine {
         if rec.events.is_empty() {
             return "Nothing was played on the MODX while recording.".into();
         }
-        let result = keep(&self.sh.arr, &self.folders, start, len, rec);
+        let performance = self.sh.performance.lock().unwrap().clone();
+        let result = keep(&self.sh.arr, &self.folders, start, len, rec, &performance);
         self.sh.gen.fetch_add(1, Ordering::Relaxed);
         result.unwrap_or_else(|e| format!("Couldn't keep the take: {e}"))
     }
@@ -513,6 +532,7 @@ pub fn keep(
     start: f64,
     len: f64,
     rec: &Recording,
+    performance: &str,
 ) -> Result<String, String> {
     let mut a = arr.write().unwrap();
     if a.lanes.is_empty() {
@@ -550,6 +570,7 @@ pub fn keep(
             date: library::now(),
             notes: r.notes(),
             channels: r.channels(),
+            performance: performance.to_string(),
         });
         a.place(id, lane, start);
         kept.push(format!("{name} ({} notes)", r.notes()));
@@ -606,6 +627,7 @@ pub fn import(
         date: library::now(),
         notes: song.tracks.iter().map(|t| t.notes.len()).sum(),
         channels,
+        performance: String::new(),
     });
     Ok(id)
 }

@@ -2930,6 +2930,7 @@ dependencies = [
  "serde",
  "serde_json",
  "winreg",
+ "xdnd-drag",
  "zbus",
 ]
 
@@ -4883,6 +4884,14 @@ name = "xcursor"
 version = "0.3.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "083a6e8d274c0502e7dc9b37f9bc26fdaf666efc9002c38815ea50d19a179aac"
+
+[[package]]
+name = "xdnd-drag"
+version = "0.1.0"
+source = "git+https://github.com/HarleyGaniere/openaxe-plugin?rev=b46766e508d4fbfc946a8077449d5bd0f401939f#b46766e508d4fbfc946a8077449d5bd0f401939f"
+dependencies = [
+ "x11rb",
+]
 
 [[package]]
 name = "xdrive"

@@ -44,6 +44,9 @@ pub struct TakeInfo {
     pub notes: usize,
     /// The channels it plays on, 0..15.
     pub channels: Vec<u8>,
+    /// The Performance the MODX was playing when it was recorded.
+    #[serde(default)]
+    pub performance: String,
 }
 
 /// A take placed on a lane.
@@ -217,13 +220,24 @@ impl Arrangement {
         self.project.clone()
     }
 
-    /// Where the project's takes are written.
+    /// Where the project's MIDI takes are written.
     pub fn dir(&mut self, folders: &Folders) -> PathBuf {
         match &self.folder {
             Some(f) => f.join("OpenMODX MIDI"),
             None => {
                 let name = self.project_name();
                 folders.project(&name).join("MIDI")
+            }
+        }
+    }
+
+    /// Where the project's audio takes (renders) are written.
+    pub fn audio_dir(&mut self, folders: &Folders) -> PathBuf {
+        match &self.folder {
+            Some(f) => f.join("OpenMODX Audio"),
+            None => {
+                let name = self.project_name();
+                folders.project(&name).join("Audio")
             }
         }
     }
@@ -466,6 +480,7 @@ mod tests {
             date: String::new(),
             notes: 1,
             channels: vec![1],
+            performance: String::new(),
         });
         arr.place(7, 0, 4.0);
         arr.place(7, 1, 0.0);

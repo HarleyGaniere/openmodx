@@ -1,4 +1,4 @@
-//! The System page: every System and Sequencer setting of the MODX (the
+//! The Utility page: every System and Sequencer setting of the MODX (the
 //! Data List's System block), read from it and changed in place. A change
 //! goes to the MODX at once and is read back to check it took.
 
@@ -146,7 +146,7 @@ impl SystemPage {
             send(Command::ReadSystem);
         }
         ui.horizontal(|ui| {
-            ui.label(RichText::new("System").size(22.0).color(pal.text));
+            ui.label(RichText::new("Utility").size(22.0).color(pal.text));
             ui.add_space(8.0);
             let what = if state.system.is_empty() {
                 "not read yet".to_string()

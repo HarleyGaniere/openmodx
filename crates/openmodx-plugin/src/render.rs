@@ -58,7 +58,7 @@ impl Renderer {
         source: Option<(String, String)>,
         out: Out,
         dir: PathBuf,
-        then: Box<dyn FnOnce() + Send>,
+        then: Box<dyn FnOnce(Option<PathBuf>) + Send>,
     ) {
         if self.progress().done.is_some() {
             return;
@@ -74,19 +74,20 @@ impl Renderer {
         let handle = std::thread::Builder::new()
             .name("openmodx-render".into())
             .spawn(move || {
-                let said = match render(&song, source, out, &dir, &cancel, &|f| {
+                let result = render(&song, source, out, &dir, &cancel, &|f| {
                     done.store(f.to_bits(), Ordering::Relaxed)
-                }) {
+                });
+                let said = match &result {
                     Ok(path) => format!(
                         "Rendered \"{}\" to {}.",
                         song.name,
-                        crate::library::short(&path)
+                        crate::library::short(path)
                     ),
-                    Err(e) => e,
+                    Err(e) => e.clone(),
                 };
                 *message.lock().unwrap() = Some(said);
                 done.store(f32::NAN.to_bits(), Ordering::Relaxed);
-                then();
+                then(result.ok());
             })
             .expect("start the render");
         *self.thread.lock().unwrap() = Some(handle);

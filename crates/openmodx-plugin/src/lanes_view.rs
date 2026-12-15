@@ -29,6 +29,15 @@ const COLORS: [Color32; 6] = [
     Color32::from_rgb(26, 188, 156),
 ];
 
+/// A take being dragged from the Librarian's list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DragTake {
+    pub path: std::path::PathBuf,
+    /// The project's take, when it's one; a library file otherwise.
+    pub take: Option<TakeId>,
+    pub midi: bool,
+}
+
 /// A take's notes in beats, to draw in its blocks: start, length, key.
 type Notes = Arc<Vec<(f64, f64, u8)>>;
 
@@ -42,6 +51,8 @@ pub struct LanesView {
     /// caught, in beats.
     drag: Option<(BlockId, f64)>,
     notes: HashMap<PathBuf, Option<Notes>>,
+    /// A take let go over a lane: which, the lane and the beat.
+    dropped: Option<(Arc<DragTake>, usize, f64)>,
 }
 
 impl LanesView {
@@ -52,6 +63,7 @@ impl LanesView {
             lane: 0,
             drag: None,
             notes: HashMap::new(),
+            dropped: None,
         }
     }
 
@@ -106,8 +118,24 @@ impl LanesView {
         self.notes
             .retain(|p, n| n.is_some() || !arr.takes.iter().any(|t| &t.file == p));
 
-        self.transport(ui, &st, &mut arr, state, send, pal);
-        ui.add_space(4.0);
+        if let Some(p) = &state.performance {
+            self.lanes.set_performance(p.name.trim_end());
+        }
+        egui::TopBottomPanel::bottom("lanes-transport")
+            .frame(
+                egui::Frame::NONE
+                    .fill(pal.header)
+                    .inner_margin(egui::Margin::symmetric(8, 6)),
+            )
+            .show_inside(ui, |ui| self.transport(ui, &st, &mut arr, state, send, pal));
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("LANES").small().strong().color(pal.dim));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button("+ Lane").clicked() {
+                    self.lane = arr.add_lane();
+                }
+            });
+        });
         let (bar, sig) = if st.host || !arr.follow_host {
             (crate::takes::bar_beats(st.sig), st.sig)
         } else {
@@ -181,6 +209,29 @@ impl LanesView {
             );
         }
 
+        // A take let go over a lane goes there (MIDI takes; audio can only
+        // go out to the DAW for now).
+        if let Some((drag, lane, beat)) = self.dropped.take() {
+            if drag.midi {
+                let id = match drag.take {
+                    Some(id) => Ok(id),
+                    None => crate::lanes::import(&mut arr, &state.folders, &drag.path),
+                };
+                match id {
+                    Ok(id) => {
+                        let at = if arr.snap { beat.round() } else { beat };
+                        self.picked = Some(arr.place(id, lane, at.max(0.0)));
+                        self.lane = lane;
+                    }
+                    Err(e) => self.lanes.say(Some(e)),
+                }
+            } else {
+                self.lanes.say(Some(
+                    "Audio takes go onto the DAW's tracks: drag them out of the window.".into(),
+                ));
+            }
+        }
+
         // Delete takes the picked block off its lane.
         if ui.input(|i| i.key_pressed(egui::Key::Delete)) && !ui.ctx().wants_keyboard_input() {
             if let Some(id) = self.picked.take() {
@@ -206,109 +257,6 @@ impl LanesView {
         send: &mut dyn FnMut(Command),
         pal: &Palette,
     ) {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Lanes").size(17.0).color(pal.text));
-            ui.add_space(10.0);
-            if icon(ui, Icon::Start, false, pal).on_hover_text("Back to the start").clicked() {
-                self.lanes.locate(0.0);
-            }
-            if icon(ui, Icon::Play, st.playing, pal)
-                .on_hover_text(if arr.follow_host {
-                    "Play (the DAW's Play plays the lanes too)"
-                } else {
-                    "Play"
-                })
-                .clicked()
-            {
-                self.lanes.play();
-            }
-            if icon(ui, Icon::Stop, false, pal).on_hover_text("Stop; again goes back to the start").clicked() {
-                self.lanes.stop();
-            }
-            if icon(ui, Icon::Rec, st.armed, pal)
-                .on_hover_text("Record what's played on the MODX onto the armed lanes, while playing")
-                .clicked()
-            {
-                self.lanes.arm(!st.armed);
-            }
-            ui.add_space(6.0);
-            let pos = st.pos.max(0.0);
-            let bar = crate::takes::bar_beats(st.sig);
-            ui.label(
-                RichText::new(format!(
-                    "{}.{}",
-                    (pos / bar).floor() as u64 + 1,
-                    ((pos % bar).floor() as u64) + 1
-                ))
-                .monospace()
-                .size(15.0)
-                .color(pal.text),
-            )
-            .on_hover_text("Bar and beat");
-            ui.add_space(6.0);
-            ui.checkbox(&mut arr.follow_host, "Follow the DAW")
-                .on_hover_text("Play along with the DAW's transport, at its tempo");
-            if st.host || (arr.follow_host && st.tempo != arr.bpm) {
-                ui.label(
-                    RichText::new(format!("{:.1} BPM  {}/{}", st.tempo, st.sig.0, st.sig.1))
-                        .color(pal.dim),
-                );
-            } else {
-                ui.add(
-                    egui::DragValue::new(&mut arr.bpm)
-                        .range(20.0..=300.0)
-                        .speed(0.2)
-                        .max_decimals(1)
-                        .suffix(" BPM"),
-                );
-                ui.add(egui::DragValue::new(&mut arr.sig.0).range(1..=16));
-                ui.label("/");
-                egui::ComboBox::from_id_salt("sig-den")
-                    .width(40.0)
-                    .selected_text(arr.sig.1.to_string())
-                    .show_ui(ui, |ui| {
-                        for d in [2u32, 4, 8, 16] {
-                            ui.selectable_value(&mut arr.sig.1, d, d.to_string());
-                        }
-                    });
-            }
-            ui.checkbox(&mut arr.looping, "Loop");
-            if arr.looping {
-                let bar = arr.bar_beats();
-                let mut from = (arr.loop_range.0 / bar).round() as u32 + 1;
-                let mut to = (arr.loop_range.1 / bar).round() as u32;
-                ui.add(egui::DragValue::new(&mut from).range(1..=999).prefix("bars "));
-                ui.add(egui::DragValue::new(&mut to).range(from..=999).prefix("to "));
-                arr.loop_range = ((from - 1) as f64 * bar, to.max(from) as f64 * bar);
-            }
-            ui.checkbox(&mut arr.snap, "Snap");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("+ Lane").clicked() {
-                    self.lane = arr.add_lane();
-                }
-                let rendering = state.render.done.is_some();
-                let can = !arr.blocks.is_empty() && state.port.is_some() && !rendering;
-                if ui
-                    .add_enabled(can, egui::Button::new("Render to audio"))
-                    .on_hover_text(format!(
-                        "Play the lanes into the MODX and record what it sounds like, to a WAV file in {}",
-                        short(&state.folders.renders())
-                    ))
-                    .clicked()
-                {
-                    send(Command::Render(Arc::new(lanes::song(arr, st.tempo))));
-                }
-                if rendering && ui.button("Cancel").clicked() {
-                    send(Command::CancelRender);
-                }
-                if let Some(id) = self.picked {
-                    if ui.button("Remove the take").on_hover_text("Delete").clicked() {
-                        arr.blocks.retain(|b| b.id != id);
-                        self.picked = None;
-                    }
-                }
-            });
-        });
         let line = if let Some(f) = state.render.done {
             Some((format!("Rendering… {:.0}%", f * 100.0), pal.dim))
         } else if st.recording.is_some() {
@@ -326,6 +274,125 @@ impl LanesView {
         if let Some((text, color)) = line {
             ui.label(RichText::new(text).color(color));
         }
+        ui.horizontal(|ui| {
+            if icon(ui, Icon::Start, false, pal).on_hover_text("Back to the start").clicked() {
+                self.lanes.locate(0.0);
+            }
+            if icon(ui, Icon::Play, st.playing, pal)
+                .on_hover_text(if arr.follow_host {
+                    "Play (the DAW's Play plays the lanes too)"
+                } else {
+                    "Play"
+                })
+                .clicked()
+            {
+                self.lanes.play();
+            }
+            if icon(ui, Icon::Stop, false, pal)
+                .on_hover_text("Stop; again goes back to the start")
+                .clicked()
+            {
+                self.lanes.stop();
+            }
+            if icon(ui, Icon::Rec, st.armed, pal)
+                .on_hover_text("Record what's played on the MODX onto the armed lanes, while playing")
+                .clicked()
+            {
+                self.lanes.arm(!st.armed);
+            }
+            ui.separator();
+            ui.toggle_value(&mut arr.looping, "Loop");
+            if arr.looping {
+                let bar = arr.bar_beats();
+                let mut from = (arr.loop_range.0 / bar).round() as u32 + 1;
+                let mut to = (arr.loop_range.1 / bar).round() as u32;
+                ui.add(egui::DragValue::new(&mut from).range(1..=999).prefix("bars "));
+                ui.add(egui::DragValue::new(&mut to).range(from..=999).prefix("to "));
+                arr.loop_range = ((from - 1) as f64 * bar, to.max(from) as f64 * bar);
+            }
+            ui.toggle_value(&mut arr.snap, "Snap beat");
+            ui.toggle_value(&mut arr.follow_host, "Follow the DAW")
+                .on_hover_text("Play along with the DAW's transport, at its tempo");
+            ui.separator();
+            let rendering = state.render.done.is_some();
+            let can = !arr.blocks.is_empty() && state.port.is_some() && !rendering;
+            let dir = arr.audio_dir(&state.folders);
+            if ui
+                .add_enabled(can, egui::Button::new("Render"))
+                .on_hover_text(format!(
+                    "Play the lanes into the MODX and record what it sounds like, as an audio take in {}",
+                    short(&dir)
+                ))
+                .clicked()
+            {
+                send(Command::Render {
+                    song: Arc::new(lanes::song(arr, st.tempo)),
+                    dir: Some(dir),
+                });
+            }
+            if rendering && ui.button("Cancel").clicked() {
+                send(Command::CancelRender);
+            }
+            if let Some(id) = self.picked {
+                if ui.button("Delete").on_hover_text("Take the picked take off its lane").clicked() {
+                    arr.blocks.retain(|b| b.id != id);
+                    self.picked = None;
+                }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let pos = st.pos.max(0.0);
+                let bar = crate::takes::bar_beats(st.sig);
+                ui.label(
+                    RichText::new(format!(
+                        "{}.{}",
+                        (pos / bar).floor() as u64 + 1,
+                        ((pos % bar).floor() as u64) + 1
+                    ))
+                    .monospace()
+                    .color(pal.accent),
+                );
+                ui.label(RichText::new("Bar").small().color(pal.dim));
+                if st.host || (arr.follow_host && st.tempo != arr.bpm) {
+                    ui.label(RichText::new(format!("{:.1}", st.tempo)).monospace().color(pal.accent));
+                    ui.label(RichText::new("BPM").small().color(pal.dim));
+                    ui.label(
+                        RichText::new(format!("{}/{}", st.sig.0, st.sig.1))
+                            .monospace()
+                            .color(pal.accent),
+                    );
+                } else {
+                    ui.add(
+                        egui::DragValue::new(&mut arr.bpm)
+                            .range(20.0..=300.0)
+                            .speed(0.2)
+                            .max_decimals(1),
+                    );
+                    ui.label(RichText::new("BPM").small().color(pal.dim));
+                    egui::ComboBox::from_id_salt("sig-den")
+                        .width(36.0)
+                        .selected_text(arr.sig.1.to_string())
+                        .show_ui(ui, |ui| {
+                            for d in [2u32, 4, 8, 16] {
+                                ui.selectable_value(&mut arr.sig.1, d, d.to_string());
+                            }
+                        });
+                    ui.label("/");
+                    ui.add(egui::DragValue::new(&mut arr.sig.0).range(1..=16));
+                }
+                ui.label(RichText::new("Sig").small().color(pal.dim));
+                ui.add_space(8.0);
+                let what = if st.recording.is_some() {
+                    "Recording"
+                } else if st.playing && st.host {
+                    "Playing with the DAW"
+                } else if st.playing {
+                    "Playing"
+                } else {
+                    "Stopped"
+                };
+                ui.label(RichText::new(what).color(pal.dim));
+            });
+        });
     }
 
     fn ruler(&self, ui: &Ui, track: Rect, span: f64, bar: f64, arr: &Arrangement, pal: &Palette) {
@@ -463,6 +530,19 @@ impl LanesView {
         if bg.clicked() {
             self.lane = i;
             self.picked = None;
+        }
+        if let (Some(_), Some(p)) = (
+            bg.dnd_hover_payload::<DragTake>(),
+            ui.ctx().pointer_hover_pos(),
+        ) {
+            let x = p.x;
+            p_line(ui, rect, x, pal);
+        }
+        if let (Some(d), Some(p)) = (
+            bg.dnd_release_payload::<DragTake>(),
+            ui.ctx().pointer_interact_pos(),
+        ) {
+            self.dropped = Some((d, i, beat_of(p.x).max(0.0)));
         }
         // Recording in progress on an armed lane.
         if let Some(from) = st.recording.filter(|_| arr.lanes[i].rec) {
@@ -654,4 +734,18 @@ fn toggle(ui: &mut Ui, text: &str, on: &mut bool, lit: Color32, pal: &Palette) -
         *on = !*on;
     }
     r
+}
+
+/// Where a dragged take would land.
+fn p_line(ui: &Ui, rect: Rect, x: f32, pal: &Palette) {
+    ui.painter().rect_stroke(
+        rect,
+        3.0,
+        Stroke::new(2.0_f32, pal.accent),
+        egui::StrokeKind::Inside,
+    );
+    ui.painter().line_segment(
+        [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
+        Stroke::new(2.0_f32, pal.accent),
+    );
 }

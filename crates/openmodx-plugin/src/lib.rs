@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use nih_plug::prelude::*;
 use nih_plug_egui::{create_egui_editor, EguiState};
 
+pub mod browser;
 mod desktop;
 pub mod editor;
 pub mod lanes;

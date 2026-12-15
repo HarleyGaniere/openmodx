@@ -20,6 +20,10 @@ looks like it.
   Monitor tabs (the Monitor and the theme in a hamburger menu like
   Dolphin's); all 16 Parts on the Performance page, with + and − and any
   channel.
+- Then: the Librarian is for the recorded takes, MIDI and audio, like
+  openaxe-plugin's Takes tab; the MODX's Performances go on the
+  Performance page, nested as Presets, Libraries, User; System is called
+  Utility, as on the MODX.
 - **Monitor through JACK/PipeWire**: hear the MODX directly instead of
   through the DAW.
 
@@ -76,7 +80,7 @@ finds the MODX and shows the Performance being played.
    the kept one back (asking first).
    - Save the Performance with the DAW project and offer to send it back
      when the project opens.
-5. **System page.** Every system parameter (the Data List's System
+5. **Utility page** (was System). Every system parameter (the Data List's System
    block: tuning, MIDI, controllers, audio I/O, and so on), read from the
    MODX and changed in place. *Built, not yet tried on the MODX:* the
    System page reads all 33 System and 11 Sequencer settings by parameter
