@@ -8,6 +8,7 @@ description = "Talk to the Yamaha MODX over MIDI from Linux"
 
 [dependencies]
 modx-sysex = { path = "../modx-sysex" }
+ysfc = { path = "../ysfc" }
 midir = "0.10"
 clap = { version = "4", features = ["derive"] }
 ctrlc = "3"

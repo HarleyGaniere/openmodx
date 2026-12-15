@@ -1,5 +1,6 @@
 //! `openmodx`: talk to the Yamaha MODX over MIDI from Linux.
 
+mod libfile;
 mod ports;
 mod relay;
 
@@ -125,6 +126,21 @@ enum Command {
         #[arg(long, default_value = "3000")]
         wait_ms: u64,
     },
+    /// Look inside a MODX or Montage library file (.X8U, .X8L, .X8A, .X7U,
+    /// .X7L, .X7A): its Performances, Live Sets, waveforms and the rest.
+    /// Read only: the file is never changed.
+    File {
+        path: String,
+        /// List everything, not just the first few of each.
+        #[arg(long)]
+        all: bool,
+        /// Check that writing the file again gives the very same bytes.
+        #[arg(long)]
+        check: bool,
+        /// Save every waveform's zones as WAV files in this folder.
+        #[arg(long)]
+        export: Option<String>,
+    },
     /// Decode a .syx file, or with --hex a relay log or hex text.
     Decode {
         file: String,
@@ -228,6 +244,17 @@ fn run(cli: Cli) -> ports::Result<()> {
             all,
         ),
         Command::Decode { file, hex } => decode(&file, hex),
+        Command::File {
+            path,
+            all,
+            check,
+            export,
+        } => libfile::run(libfile::Options {
+            path: &path,
+            all,
+            check,
+            export: export.as_deref(),
+        }),
     }
 }
 

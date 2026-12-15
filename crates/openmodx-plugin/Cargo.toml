@@ -15,6 +15,7 @@ path = "src/main.rs"
 
 [dependencies]
 modx-sysex = { path = "../modx-sysex" }
+ysfc = { path = "../ysfc" }
 nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git", features = ["standalone"] }
 nih_plug_egui = { git = "https://github.com/robbert-vdh/nih-plug.git" }
 midir = "0.10"

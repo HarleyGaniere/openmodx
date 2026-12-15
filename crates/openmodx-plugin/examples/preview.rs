@@ -441,6 +441,9 @@ fn main() -> eframe::Result {
                     .and_then(|i| args.get(i + 1))
                     .cloned()
             };
+            if let Some(path) = arg("--open") {
+                editor.open_file(path.into());
+            }
             if let Some(v) = arg("--view") {
                 editor.librarian().scope = match v.as_str() {
                     "library" | "midi" => Scope::Library,

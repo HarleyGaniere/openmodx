@@ -21,14 +21,16 @@ use crate::theme::{self, Palette, Theme};
 pub enum Page {
     Performance,
     LiveSets,
+    Editor,
     Librarian,
     Utility,
 }
 
 impl Page {
-    pub const ALL: [Page; 4] = [
+    pub const ALL: [Page; 5] = [
         Page::Performance,
         Page::LiveSets,
+        Page::Editor,
         Page::Librarian,
         Page::Utility,
     ];
@@ -37,6 +39,7 @@ impl Page {
         match self {
             Page::Performance => "Performance",
             Page::LiveSets => "Live Sets",
+            Page::Editor => "Editor",
             Page::Librarian => "Librarian",
             Page::Utility => "Utility",
         }
@@ -52,6 +55,7 @@ pub struct Editor {
     librarian: Librarian,
     system: SystemPage,
     live_sets: crate::live_sets_page::LiveSetsPage,
+    edit: crate::edit_page::EditPage,
     performance: PerformancePage,
     monitor: MonitorPage,
     /// Whether the Monitor dialog is open.
@@ -85,6 +89,7 @@ impl Editor {
             librarian: Librarian::default(),
             system: SystemPage::default(),
             live_sets: Default::default(),
+            edit: Default::default(),
             performance: PerformancePage::new(kept),
         }
     }
@@ -92,6 +97,12 @@ impl Editor {
     /// Shows `page`.
     pub fn show_page(&mut self, page: Page) {
         self.page = page;
+    }
+
+    /// Shows the Editor page with a library file opening in it.
+    pub fn open_file(&mut self, path: std::path::PathBuf) {
+        self.page = Page::Editor;
+        self.edit.open(path);
     }
 
     /// Opens the Monitor dialog.
@@ -144,6 +155,7 @@ impl Editor {
             .show(ctx, |ui| match self.page {
                 Page::Performance => self.performance.ui(ui, state, send, &pal),
                 Page::LiveSets => self.live_sets.ui(ui, state, send, &pal),
+                Page::Editor => self.edit.ui(ui, &pal),
                 Page::Librarian => self.librarian.ui(ui, state, send, &pal, &mut self.lanes),
                 Page::Utility => self.system.ui(ui, state, send, &pal),
             });

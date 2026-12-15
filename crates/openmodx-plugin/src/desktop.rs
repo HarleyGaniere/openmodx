@@ -112,7 +112,7 @@ mod portal {
     pub fn choose_file(
         title: &str,
         kind: &str,
-        ext: &str,
+        exts: &[&str],
     ) -> zbus::Result<Option<std::path::PathBuf>> {
         use std::collections::HashMap;
         use zbus::zvariant::ObjectPath;
@@ -147,15 +147,19 @@ mod portal {
         )?;
         let filter: Vec<(String, Vec<(u32, String)>)> = vec![(
             kind.into(),
-            vec![
-                (0, format!("*.{}", ext.to_lowercase())),
-                (0, format!("*.{}", ext.to_uppercase())),
-            ],
+            exts.iter()
+                .flat_map(|e| {
+                    [
+                        (0, format!("*.{}", e.to_lowercase())),
+                        (0, format!("*.{}", e.to_uppercase())),
+                    ]
+                })
+                .collect(),
         )];
         let mut options: HashMap<&str, Value> = HashMap::new();
         options.insert("handle_token", Value::from(token.as_str()));
         options.insert("modal", Value::from(true));
-        if ext.is_empty() {
+        if exts.is_empty() {
             options.insert("directory", Value::from(true));
         } else {
             options.insert("filters", Value::from(filter));
@@ -244,7 +248,18 @@ pub fn choose_file(
     kind: &str,
     ext: &str,
 ) -> Result<Option<std::path::PathBuf>, String> {
-    portal::choose_file(title, kind, ext).map_err(|e| e.to_string())
+    choose_any(title, kind, &[ext])
+}
+
+/// Like [`choose_file`], for files ending in any of `exts`.
+#[cfg(target_os = "linux")]
+pub fn choose_any(
+    title: &str,
+    kind: &str,
+    exts: &[&str],
+) -> Result<Option<std::path::PathBuf>, String> {
+    let exts: Vec<&str> = exts.iter().copied().filter(|e| !e.is_empty()).collect();
+    portal::choose_file(title, kind, &exts).map_err(|e| e.to_string())
 }
 
 /// Drags `path` from the window to wherever the pointer lets go of it,
@@ -279,6 +294,15 @@ pub fn choose_file(
     _title: &str,
     _kind: &str,
     _ext: &str,
+) -> Result<Option<std::path::PathBuf>, String> {
+    Err("No file chooser here yet; type the file's path instead.".into())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn choose_any(
+    _title: &str,
+    _kind: &str,
+    _exts: &[&str],
 ) -> Result<Option<std::path::PathBuf>, String> {
     Err("No file chooser here yet; type the file's path instead.".into())
 }

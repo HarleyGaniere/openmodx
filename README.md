@@ -148,6 +148,18 @@ take any address from [docs/protocol.md](docs/protocol.md) or a relay log
 (`31 00 49` is a parameter of Part 1). `--device` sets the device number
 (0..F) if the MODX isn't left on "All".
 
+```bash
+openmodx file "MY LIBRARY.X8L" --check --export wavs
+```
+
+`file` looks inside a MODX or Montage library file (`.X8U`, `.X8L`,
+`.X8A`, `.X7U`, `.X7L`, `.X7A`) without changing it: its Performances,
+Live Sets, Arpeggios and waveforms with their key and velocity zones.
+`--check` makes sure writing it again gives the same bytes, `--export`
+saves each waveform's zones as WAV files with their root key and loop,
+and `--all` lists everything. The layout is in
+[docs/files.md](docs/files.md).
+
 ### Listening in on another editor
 
 `openmodx relay` opens a virtual port called **OpenMODX Relay** and passes
@@ -225,7 +237,10 @@ target/release/xdrive diff before.png after.png
    tree to choose from, then all 16 Parts of the one playing: add, move
    and remove them, and every mapped parameter, editable), Live Sets (the
    Preset, User and Library Live Set banks, their pages and slots; the User
-   banks can be changed, with a backup first), Librarian (the
+   banks can be changed, with a backup first), Editor (opens MODX and
+   Montage library files and shows what they hold: Performances, Live
+   Sets and each waveform's zones drawn over the keys, with their sound,
+   saved as WAV on request), Librarian (the
    MIDI and audio takes, of this project or every project, above lanes
    that record from the MODX and play back into it in time with the DAW)
    and Utility (the MODX's UTILITY settings). A hamburger menu holds the

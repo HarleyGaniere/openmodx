@@ -12,6 +12,7 @@ use nih_plug_egui::{create_egui_editor, EguiState};
 
 pub mod browser;
 mod desktop;
+pub mod edit_page;
 pub mod editor;
 pub mod lanes;
 pub mod lanes_view;

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/modx-sysex", "crates/openmodx", "crates/openmodx-plugin", "tools/xdrive", "xtask"]
+members = ["crates/modx-sysex", "crates/ysfc", "crates/openmodx", "crates/openmodx-plugin", "tools/xdrive", "xtask"]
 exclude = ["vendor"]
 
 [workspace.package]

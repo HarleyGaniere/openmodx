@@ -2912,6 +2912,7 @@ dependencies = [
  "ctrlc",
  "midir 0.10.4",
  "modx-sysex",
+ "ysfc",
 ]
 
 [[package]]
@@ -2931,6 +2932,7 @@ dependencies = [
  "serde_json",
  "winreg",
  "xdnd-drag",
+ "ysfc",
  "zbus",
 ]
 
@@ -4956,6 +4958,10 @@ dependencies = [
  "syn 3.0.10",
  "synstructure",
 ]
+
+[[package]]
+name = "ysfc"
+version = "0.1.0"
 
 [[package]]
 name = "zbus"
