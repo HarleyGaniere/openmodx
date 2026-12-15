@@ -216,6 +216,27 @@ impl Performance {
         self.blocks.get(&PERFORMANCE_COMMON).map(|d| text(d))
     }
 
+    /// Rename the Performance: up to 20 printable ASCII characters,
+    /// padded with spaces as the MODX does.
+    pub fn set_name(&mut self, name: &str) -> Result<(), String> {
+        if name.len() > NAME_LEN || !name.bytes().all(|c| (0x20..0x7F).contains(&c)) {
+            return Err(format!(
+                "a name is up to {NAME_LEN} plain ASCII characters: {name:?}"
+            ));
+        }
+        let block = self
+            .blocks
+            .get_mut(&PERFORMANCE_COMMON)
+            .ok_or("the Performance has no Common block")?;
+        if block.len() < NAME_LEN {
+            return Err("the Common block is too short".into());
+        }
+        let mut bytes = name.as_bytes().to_vec();
+        bytes.resize(NAME_LEN, b' ');
+        block[..NAME_LEN].copy_from_slice(&bytes);
+        Ok(())
+    }
+
     /// The Parts in use, 0..15.
     pub fn parts(&self) -> Vec<u8> {
         (0..16)
@@ -344,6 +365,13 @@ mod slot_tests {
     #[test]
     fn slots_and_headers() {
         assert_eq!(text(b"HG Choir\0\0\0\0\0\0\0\0\0\0\0\0"), "HG Choir");
+        let mut p = Performance::default();
+        p.blocks.insert(PERFORMANCE_COMMON, vec![0; 32]);
+        p.set_name("My Piano").unwrap();
+        assert_eq!(p.name().unwrap(), "My Piano");
+        assert_eq!(p.blocks[&PERFORMANCE_COMMON][19], b' ');
+        assert!(p.set_name("This name is far too long").is_err());
+        assert!(p.set_name("Café").is_err());
         let s: Slot = "user2:5".parse().unwrap();
         assert_eq!(s, Slot::User(2, 5));
         assert_eq!(s.header(), Address::new(0x0E, 0x21, 0x04));

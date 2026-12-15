@@ -105,6 +105,9 @@ enum Command {
         /// USER1:12, which stores it there in place of what the slot holds.
         #[arg(long, default_value = "EDIT")]
         slot: Slot,
+        /// Rename it on the way: up to 20 plain ASCII characters.
+        #[arg(long)]
+        name: Option<String>,
         /// Really send it: this replaces the Performance being edited.
         #[arg(long)]
         yes: bool,
@@ -164,10 +167,20 @@ fn run(cli: Cli) -> ports::Result<()> {
         Command::Write {
             file,
             slot,
+            name,
             yes,
             gap_ms,
             wait_ms,
-        } => write(&cli.port, cli.device, &file, slot, yes, gap_ms, wait_ms),
+        } => write(
+            &cli.port,
+            cli.device,
+            &file,
+            slot,
+            name.as_deref(),
+            yes,
+            gap_ms,
+            wait_ms,
+        ),
         Command::List { bank, wait_ms } => list(&cli.port, cli.device, &bank, wait_ms),
         Command::Request {
             address,
@@ -335,6 +348,7 @@ fn write(
     device: u8,
     path: &str,
     slot: Slot,
+    name: Option<&str>,
     yes: bool,
     gap_ms: u64,
     wait_ms: u64,
@@ -346,20 +360,29 @@ fn write(
     }
     let raw = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
     let dumps = dumps_of(&SysexAssembler::new().push(&raw));
-    let sent = Performance::from_dumps(&dumps).map_err(|e| format!("{path}: {e}"))?;
+    let mut sent = Performance::from_dumps(&dumps).map_err(|e| format!("{path}: {e}"))?;
     let from = sent.slot.expect("from_dumps found a header");
+    let old_name = sent.name().unwrap_or_default();
+    if let Some(name) = name {
+        sent.set_name(name)?;
+    }
     // Every block in the file's order, between this slot's header and footer.
     let mut out_dumps = vec![modx_sysex::BulkDump::new(device, slot.header(), vec![])];
     let mut seen = std::collections::BTreeSet::new();
     for d in &dumps {
-        if sent.blocks.contains_key(&d.address) && seen.insert(d.address) {
-            out_dumps.push(modx_sysex::BulkDump::new(device, d.address, d.data.clone()));
+        if let Some(data) = sent.blocks.get(&d.address) {
+            if seen.insert(d.address) {
+                out_dumps.push(modx_sysex::BulkDump::new(device, d.address, data.clone()));
+            }
         }
     }
     out_dumps.push(modx_sysex::BulkDump::new(device, slot.footer(), vec![]));
+    let renamed = match name {
+        Some(_) => format!(" as \"{}\"", sent.name().unwrap_or_default()),
+        None => String::new(),
+    };
     println!(
-        "{path}: \"{}\" (from {from}), {} blocks, {} Parts; to {slot}.",
-        sent.name().unwrap_or_default(),
+        "{path}: \"{old_name}\" (from {from}), {} blocks, {} Parts; to {slot}{renamed}.",
         sent.blocks.len(),
         sent.parts().len()
     );

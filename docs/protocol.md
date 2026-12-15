@@ -1029,15 +1029,21 @@ completely: "Init Normal (AWM2)" (1 Part, 130 dumps) written over
 "CFX + FM EP" (5 Parts) read back as that one Part alone, all 128 blocks
 the same. Writing "CFX + FM EP" again brought all 5 Parts back.
 
-## Performance slots (from the Data List)
+## Performance slots (confirmed)
 
 Every Performance has its own bulk header `0E mm nn` and footer `0F mm nn`:
 Preset banks 1..32 are `mm` = `00`..`1F`, User banks 1..5 `20`..`24`, the
 edit buffer `25 00`, GM `26`, GM Drum `27 00` and Library 1..40 `28`..`4F`;
-`nn` is the number less 1. A dump request for a header reads that slot.
-Sending the blocks between a User slot's header and footer should store
-them there (`openmodx write FILE --slot USER1:12`); `openmodx list USER1`
-lists a bank's names. Not yet checked on the MODX.
+`nn` is the number less 1. A dump request for a header reads that slot
+(PRE1:1 came back as "CFX + FM EP"). An empty User slot gets no answer at
+all. `openmodx list USER1` lists a bank's names.
+
+Sending the blocks between a User slot's header and footer stores them
+there, straight away, with no Store button: "CFX + FM EP" sent to the empty
+USER1:9 read back 385 of 385 blocks the same. `openmodx write FILE --slot
+USER1:9 --name "New name"` does it, renaming on the way (the name is the
+first 20 bytes of `30 40 00`, padded with spaces), and saves what the slot
+held first.
 
 ## Choosing a Performance (confirmed)
 
