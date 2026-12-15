@@ -164,6 +164,38 @@ impl Performance {
         crate::values::sub_category(*d.get(0x14)? as u16, *d.get(0x15)? as u16)
     }
 
+    /// A catalog name for the parameter's value, where it has one: the
+    /// preset Waveform of an AWM2 element, an Arp 1..8 Number, or an effect
+    /// block's Preset under its current Type.
+    pub fn catalog_name(&self, param: &crate::params::Param, part: u8) -> Option<String> {
+        let a = param.address(part);
+        let v = self.param(param, part)?;
+        let block = self.blocks.get(&Address::new(a.high(), a.mid(), 0))?;
+        match (a.high(), a.low()) {
+            (0x41, 0x03) => Some(match *block.get(0x01)? {
+                0 => crate::catalog::wave(v)?.name.to_string(),
+                1 => format!("User {v}"),
+                b => format!("Library{} {v}", b - 1),
+            }),
+            (0x31, low)
+                if a.mid() >> 4 == 6 && (0x45..=0x5A).contains(&low) && (low - 0x45) % 3 == 0 =>
+            {
+                Some(crate::catalog::arp_number(v))
+            }
+            (_, 0x02) if crate::effects::Block::of(a).is_some() => {
+                let t = block.get(crate::effects::TYPE_OFFSET as usize..2)?;
+                let t = crate::effects::find(
+                    crate::effects::Block::of(a)?,
+                    (t[0] as u16) << 7 | t[1] as u16,
+                )?;
+                crate::catalog::effect_presets(t.name)?
+                    .get(v as usize)
+                    .map(|p| p.to_string())
+            }
+            _ => None,
+        }
+    }
+
     pub fn part_name(&self, part: u8) -> Option<String> {
         self.blocks.get(&part_common(part)).map(|d| text(d))
     }

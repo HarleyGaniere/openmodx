@@ -976,6 +976,14 @@ columns split apart and its rows compared with the tables in `modx-sysex`:
   Piano / Acoustic (0 / 0) and the KEYBOARD Part Keyboard / FM Piano
   (1 / 1). No Assign as 8 is not yet checked.
 
+- Catalogs (`modx-sysex::catalog`, lists in `crates/modx-sysex/data`): the
+  Waveform List (6347 waves), the Arpeggio Type List (10239 types) and the
+  Effect Preset List (97 Types, 501 Presets). A preset Wave Number
+  (`41 eP 03`, Wave Bank Preset) shows its wave's name. Arp 1..8 Number
+  (`31 6P 45` + 3n) shows 0 as Off, then the preset Types, User 001..256 from
+  10240 and Library1..8 001..256 from 10496. An effect Preset shows its name
+  under the block's Type, counted from 0: not yet checked on the MODX.
+
 ### Disagreements
 
 - Reserved in the Data List, but sent by the editor and kept: Motion Seq
