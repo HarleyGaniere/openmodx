@@ -2,6 +2,10 @@
 //! its Parts and then every mapped parameter, by Part and by the pages of
 //! Yamaha's editor. A change goes to the MODX at once (into the
 //! Performance being played; nothing is stored) and is read back.
+//!
+//! Parts can be added on any of the 16 channels, moved to another, and
+//! taken out. Those change the whole Performance, so they're gathered in a
+//! draft and sent together, after asking.
 
 use modx_sysex::params::{self, Kind, Param};
 use modx_sysex::performance::Performance;
@@ -93,7 +97,32 @@ enum Choices {
     Drag(u16, u16),
 }
 
+/// Where an added Part comes from.
+#[derive(Clone, Debug, PartialEq)]
+enum From {
+    /// An empty AWM2 Part, as in Init Normal (AWM2).
+    Init,
+    /// A copy of a Part of this Performance.
+    Copy(u8),
+    /// A Part of a Performance file.
+    File(std::path::PathBuf, u8),
+}
+
+/// The Add a Part dialog.
+#[derive(Clone, Debug, PartialEq)]
+struct Adding {
+    to: u8,
+    from: From,
+}
+
 pub struct PerformancePage {
+    /// Part changes not sent yet: the whole Performance as it would be.
+    draft: Option<Performance>,
+    adding: Option<Adding>,
+    /// Asking before sending the draft.
+    sending: bool,
+    /// Why the last Part couldn't be added.
+    error: Option<String>,
     /// The Performance kept with the DAW project, as `.syx` bytes.
     kept: Arc<RwLock<Option<Vec<u8>>>>,
     /// The Performance being played as `.syx` bytes, for comparing with
@@ -114,6 +143,10 @@ pub struct PerformancePage {
 impl PerformancePage {
     pub fn new(kept: Arc<RwLock<Option<Vec<u8>>>>) -> Self {
         PerformancePage {
+            draft: None,
+            adding: None,
+            sending: false,
+            error: None,
             kept,
             playing: None,
             asking: false,
@@ -168,11 +201,22 @@ impl PerformancePage {
             });
         });
         self.keeping(ui, state, send, pal);
-        ui.add_space(8.0);
-        let Some(p) = state.edit.clone() else {
+        let Some(edit) = state.edit.clone() else {
+            ui.add_space(8.0);
             ui.label(RichText::new("No Performance read yet.").color(pal.dim));
             return;
         };
+        self.drafting(ui, state, &edit, send, pal);
+        ui.add_space(8.0);
+        let p = match &self.draft {
+            Some(d) => Arc::new(d.clone()),
+            None => edit.clone(),
+        };
+        if let Section::Part(n) = self.section {
+            if !p.parts().contains(&n) {
+                self.section = Section::Overview;
+            }
+        }
         egui::TopBottomPanel::bottom("performance-status")
             .frame(egui::Frame::NONE.inner_margin(egui::Margin { top: 6, ..Default::default() }))
             .show_inside(ui, |ui| {
@@ -188,13 +232,296 @@ impl PerformancePage {
                 right: 12,
                 ..Default::default()
             }))
-            .show_inside(ui, |ui| self.sections(ui, &p, pal));
+            .show_inside(ui, |ui| self.sections(ui, &p, state, pal));
+        let drafting = self.draft.is_some();
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show_inside(ui, |ui| match self.section {
-                Section::Overview => overview(ui, state, pal),
-                section => self.params(ui, section, &p, state, send, pal),
+                Section::Overview => overview(ui, &p, state, pal),
+                section => {
+                    if let Section::Part(n) = section {
+                        self.part_channel(ui, n, &p, pal);
+                    }
+                    // Values wait until the Part changes are sent.
+                    ui.add_enabled_ui(!drafting, |ui| {
+                        self.params(ui, section, &p, state, send, pal)
+                    });
+                }
             });
+        self.add_dialog(ui.ctx(), &p, state, pal);
+    }
+
+    /// The draft's line: what's changed, and sending it.
+    fn drafting(
+        &mut self,
+        ui: &mut Ui,
+        state: &State,
+        edit: &Performance,
+        send: &mut dyn FnMut(Command),
+        pal: &Palette,
+    ) {
+        let Some(d) = self.draft.clone() else {
+            return;
+        };
+        if &d == edit {
+            self.draft = None;
+            return;
+        }
+        let parts = |p: &Performance| {
+            p.parts()
+                .iter()
+                .map(|n| (n + 1).to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let free = state.port.is_some() && !state.busy && state.reading.is_none();
+        ui.add_space(6.0);
+        egui::Frame::NONE
+            .fill(crate::theme::NEUTRAL.gamma_multiply(0.18))
+            .corner_radius(3.0)
+            .inner_margin(egui::Margin::symmetric(10, 6))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(format!(
+                            "Parts changed, not sent yet: channels {} (was {}).",
+                            parts(&d),
+                            parts(edit)
+                        ))
+                        .color(pal.text),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("Undo the changes").clicked() {
+                            self.draft = None;
+                        }
+                        if ui
+                            .add_enabled(free, egui::Button::new("Send to the MODX…"))
+                            .clicked()
+                        {
+                            self.sending = true;
+                        }
+                    });
+                });
+            });
+        if !self.sending {
+            return;
+        }
+        let mut answer = None;
+        let modal = egui::Modal::new(egui::Id::new("send-parts")).show(ui.ctx(), |ui| {
+            ui.set_width(440.0);
+            ui.label(RichText::new("Send the changed Parts?").size(17.0).color(pal.text));
+            ui.add_space(6.0);
+            ui.label(format!(
+                "\"{}\" with Parts on channels {} replaces the Performance being played. Nothing is stored: store it from the Librarian to keep it.",
+                d.name().unwrap_or_default(),
+                parts(&d)
+            ));
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if ui.button("Send it").clicked() {
+                    answer = Some(true);
+                }
+                if ui.button("Cancel").clicked() {
+                    answer = Some(false);
+                }
+            });
+        });
+        if modal.should_close() && answer.is_none() {
+            answer = Some(false);
+        }
+        if let Some(yes) = answer {
+            self.sending = false;
+            if yes {
+                if let Some(d) = self.draft.take() {
+                    send(Command::PlayBytes(Arc::new(syx(&d))));
+                }
+            }
+        }
+    }
+
+    /// Changes the draft (made from `p` if there's none yet).
+    fn change(&mut self, p: &Performance, f: impl FnOnce(&mut Performance)) {
+        let mut d = self.draft.take().unwrap_or_else(|| p.clone());
+        f(&mut d);
+        self.draft = Some(d);
+    }
+
+    /// A Part's channel, to move it to another.
+    fn part_channel(&mut self, ui: &mut Ui, n: u8, p: &Performance, pal: &Palette) {
+        let used = p.parts();
+        let mut to = n;
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Channel").color(pal.dim));
+            egui::ComboBox::from_id_salt("part-channel")
+                .width(170.0)
+                .selected_text(format!("{}", n + 1))
+                .show_ui(ui, |ui| {
+                    for c in 0..16u8 {
+                        let text = match (c == n, used.contains(&c)) {
+                            (true, _) => format!("{}", c + 1),
+                            (false, true) => format!(
+                                "{}: swap with {}",
+                                c + 1,
+                                p.part_name(c).unwrap_or_default().trim_end()
+                            ),
+                            (false, false) => format!("{}", c + 1),
+                        };
+                        ui.selectable_value(&mut to, c, text);
+                    }
+                })
+                .response
+                .on_hover_text(
+                    "Each Part plays on its own MIDI channel: Part 1 on channel 1, and so on",
+                );
+            ui.add_space(8.0);
+            if ui
+                .add_enabled(used.len() > 1, egui::Button::new("Remove this Part"))
+                .on_hover_text("Takes it out of the Performance (sent after asking)")
+                .clicked()
+            {
+                self.change(p, |d| d.remove_part(n));
+                self.section = Section::Overview;
+            }
+        });
+        if to != n {
+            self.change(p, |d| d.move_part(n, to));
+            self.section = Section::Part(to);
+        }
+        ui.add_space(6.0);
+    }
+
+    /// The Add a Part dialog: what goes in, and on which channel.
+    fn add_dialog(&mut self, ctx: &egui::Context, p: &Performance, state: &State, pal: &Palette) {
+        let Some(mut a) = self.adding.clone() else {
+            return;
+        };
+        let used = p.parts();
+        let mut answer = None;
+        let modal = egui::Modal::new(egui::Id::new("add-part")).show(ctx, |ui| {
+            ui.set_width(460.0);
+            ui.label(RichText::new("Add a Part").size(17.0).color(pal.text));
+            ui.add_space(8.0);
+            egui::Grid::new("add-part-grid")
+                .num_columns(2)
+                .spacing([12.0, 8.0])
+                .show(ui, |ui| {
+                    ui.label(RichText::new("On channel").color(pal.dim));
+                    egui::ComboBox::from_id_salt("add-to")
+                        .width(220.0)
+                        .selected_text(channel_text(a.to, p))
+                        .show_ui(ui, |ui| {
+                            for c in 0..16u8 {
+                                ui.selectable_value(&mut a.to, c, channel_text(c, p));
+                            }
+                        });
+                    ui.end_row();
+                    ui.label(RichText::new("What").color(pal.dim));
+                    let what = match &a.from {
+                        From::Init => "An empty AWM2 Part".to_string(),
+                        From::Copy(n) => format!(
+                            "A copy of Part {}: {}",
+                            n + 1,
+                            p.part_name(*n).unwrap_or_default().trim_end()
+                        ),
+                        From::File(f, n) => format!(
+                            "{}, Part {}",
+                            f.file_stem()
+                                .map(|s| s.to_string_lossy().into_owned())
+                                .unwrap_or_default(),
+                            n + 1
+                        ),
+                    };
+                    egui::ComboBox::from_id_salt("add-from")
+                        .width(300.0)
+                        .selected_text(what)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(
+                                &mut a.from,
+                                From::Init,
+                                "An empty AWM2 Part (Init Normal)",
+                            );
+                            for n in &used {
+                                ui.selectable_value(
+                                    &mut a.from,
+                                    From::Copy(*n),
+                                    format!(
+                                        "A copy of Part {}: {}",
+                                        n + 1,
+                                        p.part_name(*n).unwrap_or_default().trim_end()
+                                    ),
+                                );
+                            }
+                            for f in state.files.iter() {
+                                for (i, part) in f.summary.parts.iter().enumerate() {
+                                    let n = part.number.saturating_sub(1);
+                                    let _ = i;
+                                    ui.selectable_value(
+                                        &mut a.from,
+                                        From::File(f.path.clone(), n),
+                                        format!(
+                                            "{}, Part {}: {}",
+                                            f.summary.name.trim_end(),
+                                            part.number,
+                                            part.name
+                                        ),
+                                    );
+                                }
+                            }
+                        });
+                    ui.end_row();
+                });
+            if used.contains(&a.to) {
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(format!(
+                        "It goes in place of Part {}: {}.",
+                        a.to + 1,
+                        p.part_name(a.to).unwrap_or_default().trim_end()
+                    ))
+                    .color(crate::theme::NEUTRAL),
+                );
+            }
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if ui.button("Add it").clicked() {
+                    answer = Some(true);
+                }
+                if ui.button("Cancel").clicked() {
+                    answer = Some(false);
+                }
+            });
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new("Nothing is sent until you send the changed Parts.").color(pal.dim),
+            );
+        });
+        if modal.should_close() && answer.is_none() {
+            answer = Some(false);
+        }
+        match answer {
+            None => self.adding = Some(a),
+            Some(false) => self.adding = None,
+            Some(true) => {
+                self.adding = None;
+                let source = match &a.from {
+                    From::Init => Ok(Performance::init()),
+                    From::Copy(_) => Ok(p.clone()),
+                    From::File(f, _) => crate::library::read_file(f).map(|(p, _)| p),
+                };
+                let from = match a.from {
+                    From::Init => 0,
+                    From::Copy(n) | From::File(_, n) => n,
+                };
+                match source {
+                    Ok(src) => {
+                        self.change(p, |d| d.insert_part(a.to, &src, from));
+                        self.section = Section::Part(a.to);
+                    }
+                    Err(e) => self.error = Some(e),
+                }
+            }
+        }
     }
 
     /// The Performance kept with the project: keep the one playing, or
@@ -301,29 +628,91 @@ impl PerformancePage {
         }
     }
 
-    fn sections(&mut self, ui: &mut Ui, p: &Performance, pal: &Palette) {
+    fn sections(&mut self, ui: &mut Ui, p: &Performance, state: &State, pal: &Palette) {
+        let used = p.parts();
+        ui.horizontal(|ui| {
+            let free = p.free_part();
+            if ui
+                .add_enabled(
+                    free.is_some(),
+                    egui::Button::new(RichText::new("+").strong()).min_size(egui::vec2(28.0, 22.0)),
+                )
+                .on_hover_text("Add a Part on the next free channel, or one you choose")
+                .clicked()
+            {
+                self.adding = Some(Adding {
+                    to: free.unwrap_or(0),
+                    from: From::Init,
+                });
+            }
+            let picked = match self.section {
+                Section::Part(n) => Some(n),
+                _ => None,
+            };
+            let last = used.last().copied();
+            let which = picked.or(last);
+            if ui
+                .add_enabled(
+                    used.len() > 1,
+                    egui::Button::new(RichText::new("−").strong()).min_size(egui::vec2(28.0, 22.0)),
+                )
+                .on_hover_text(match which {
+                    Some(n) => format!("Remove Part {}", n + 1),
+                    None => "Remove a Part".into(),
+                })
+                .clicked()
+            {
+                if let Some(n) = which {
+                    self.change(p, |d| d.remove_part(n));
+                    self.section = Section::Overview;
+                }
+            }
+            ui.label(RichText::new(format!("{} of 16 Parts", used.len())).color(pal.dim));
+        });
+        ui.add_space(4.0);
+        if let Some(e) = &self.error {
+            ui.label(RichText::new(e).color(crate::theme::NEUTRAL));
+        }
+        let _ = state;
         list(ui, pal, |ui| {
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    let mut items = vec![
-                        (Section::Overview, "Overview".to_string(), String::new()),
-                        (Section::Common, "Common".to_string(), String::new()),
-                        (Section::Effects, "Effects".to_string(), String::new()),
+                    let items = [
+                        (Section::Overview, "Overview"),
+                        (Section::Common, "Common"),
+                        (Section::Effects, "Effects"),
                     ];
-                    for part in p.parts() {
-                        items.push((
-                            Section::Part(part),
-                            format!("Part {}", part + 1),
-                            p.part_name(part).unwrap_or_default().trim_end().to_string(),
-                        ));
-                    }
-                    for (section, name, extra) in items {
+                    for (section, name) in items {
                         let selected = self.section == section;
-                        if side_row(ui, &name, &extra, selected, pal).clicked() && !selected {
+                        if side_row(ui, name, "", selected, pal).clicked() && !selected {
                             self.section = section;
                             self.page = None;
                             self.unit = 1;
+                        }
+                    }
+                    ui.add_space(4.0);
+                    for part in 0..16u8 {
+                        let section = Section::Part(part);
+                        let selected = self.section == section;
+                        let number = format!("{}", part + 1);
+                        if used.contains(&part) {
+                            let name = p.part_name(part).unwrap_or_default().trim_end().to_string();
+                            if side_row_part(ui, &number, &name, selected, false, pal).clicked()
+                                && !selected
+                            {
+                                self.section = section;
+                                self.page = None;
+                                self.unit = 1;
+                            }
+                        } else if side_row_part(ui, &number, "+ Add a Part", false, true, pal)
+                            .on_hover_text(format!("Add a Part on channel {}", part + 1))
+                            .clicked()
+                        {
+                            self.adding = Some(Adding {
+                                to: part,
+                                from: From::Init,
+                            });
                         }
                     }
                 });
@@ -546,9 +935,19 @@ impl PerformancePage {
 }
 
 /// The Parts as a Breeze list, with names and categories.
-fn overview(ui: &mut Ui, state: &State, pal: &Palette) {
-    let Some(p) = &state.performance else {
-        return;
+fn overview(ui: &mut Ui, p: &Performance, state: &State, pal: &Palette) {
+    // Categories come with the summary read from the MODX.
+    let category = |n: u8, name: &str| {
+        state
+            .performance
+            .as_ref()
+            .and_then(|s| {
+                s.parts
+                    .iter()
+                    .find(|x| x.number == n + 1 && x.name.trim_end() == name)
+            })
+            .map(|x| x.category.clone())
+            .unwrap_or_default()
     };
     list(ui, pal, |ui| {
         let row = |ui: &mut Ui, fill: Color32, cells: [RichText; 3]| {
@@ -559,7 +958,7 @@ fn overview(ui: &mut Ui, state: &State, pal: &Palette) {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
                         let [a, b, c] = cells;
-                        for (text, width) in [(a, 48.0), (b, 220.0)] {
+                        for (text, width) in [(a, 64.0), (b, 220.0)] {
                             ui.allocate_ui_with_layout(
                                 egui::vec2(width, 18.0),
                                 egui::Layout::left_to_right(egui::Align::Center),
@@ -577,20 +976,21 @@ fn overview(ui: &mut Ui, state: &State, pal: &Palette) {
             ui,
             pal.header,
             [
-                RichText::new("Part").strong(),
+                RichText::new("Channel").strong(),
                 RichText::new("Name").strong(),
                 RichText::new("Category").strong(),
             ],
         );
-        for (i, part) in p.parts.iter().enumerate() {
+        for (i, part) in p.parts().into_iter().enumerate() {
             let fill = if i % 2 == 1 { pal.alternate } else { pal.view };
+            let name = p.part_name(part).unwrap_or_default().trim_end().to_string();
             row(
                 ui,
                 fill,
                 [
-                    RichText::new(part.number.to_string()).color(pal.dim),
-                    RichText::new(&part.name),
-                    RichText::new(&part.category).color(pal.dim),
+                    RichText::new((part + 1).to_string()).color(pal.dim),
+                    RichText::new(&name),
+                    RichText::new(category(part, &name)).color(pal.dim),
                 ],
             );
         }
@@ -660,6 +1060,55 @@ fn side_row(ui: &mut Ui, name: &str, extra: &str, selected: bool, pal: &Palette)
         dim,
     );
     r.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A Part's row in the sidebar: its channel and name, or a dim offer to
+/// add one.
+fn side_row_part(
+    ui: &mut Ui,
+    number: &str,
+    name: &str,
+    selected: bool,
+    empty: bool,
+    pal: &Palette,
+) -> egui::Response {
+    let (rect, r) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 22.0), egui::Sense::click());
+    let fill = if selected {
+        pal.accent
+    } else if r.hovered() {
+        pal.hover
+    } else {
+        Color32::TRANSPARENT
+    };
+    ui.painter().rect_filled(rect, 0.0, fill);
+    let text = if selected { pal.on_accent } else { pal.text };
+    let dim = if selected { pal.on_accent } else { pal.dim };
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    ui.painter().text(
+        rect.left_center() + egui::vec2(10.0, 0.0),
+        egui::Align2::LEFT_CENTER,
+        number,
+        font.clone(),
+        dim,
+    );
+    let shown = if empty && !r.hovered() { "—" } else { name };
+    ui.painter().text(
+        rect.left_center() + egui::vec2(36.0, 0.0),
+        egui::Align2::LEFT_CENTER,
+        shown,
+        font,
+        if empty { dim } else { text },
+    );
+    r.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A channel in the Add a Part dialog, with what's on it.
+fn channel_text(c: u8, p: &Performance) -> String {
+    match p.part_name(c) {
+        Some(n) => format!("{}  (in place of {})", c + 1, n.trim_end()),
+        None => format!("{}", c + 1),
+    }
 }
 
 #[cfg(test)]

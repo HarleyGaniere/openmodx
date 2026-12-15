@@ -14,6 +14,12 @@ looks like it.
 - **Have a lane editor.**
 - **Edit MIDI files and render them onto the lanes**: play the MIDI into
   the MODX and record what it plays back as audio on a lane.
+- After trying it in REAPER: follow the DAW's window size; lanes in the
+  Librarian as in openaxe-plugin, recording MIDI instead of audio, with
+  the takes kept in the project's folder and a master folder; no MIDI or
+  Monitor tabs (the Monitor and the theme in a hamburger menu like
+  Dolphin's); all 16 Parts on the Performance page, with + and − and any
+  channel.
 - **Monitor through JACK/PipeWire**: hear the MODX directly instead of
   through the DAW.
 
@@ -44,12 +50,18 @@ finds the MODX and shows the Performance being played.
    values can be changed: the change goes to the Performance being played
    and is read back; nothing is stored. Two-byte values, effect
    parameters, categories and catalog entries are only shown so far.
+   All 16 channels are listed: + adds a Part (an empty AWM2 Part, a copy
+   of one, or a Part of a Performance file) on the next free channel or
+   any other, − takes one out, and a Part's channel can be changed (a
+   Part already there swaps). Those gather in a draft that's sent as the
+   whole Performance, into the edit buffer, after asking.
 4. **Librarian.**
    - Performances: the Preset, User and Library banks by name and
      category, with search; choose one on the MODX; save a Performance to
      a `.syx` file and load one back; store to a User slot with a name;
      keep a library of files on disk.
-   - MIDI files: a library of `.mid` files to open, edit and render.
+   - MIDI: the project's takes, and a library of `.mid` files in
+     `~/OpenMODX/MIDI` (every take is copied there) to use in any project.
 
    *Built, not yet tried on the MODX:* the Librarian page lists the User,
    Preset and Library banks (names read slot by slot on request and kept
@@ -73,39 +85,43 @@ finds the MODX and shows the Performance being played.
    it cuts the MODX off from USB. Choosing a Performance follows the MIDI
    I/O Mode and Channel. Still to do: Micro Tuning, user Curves and Live
    Sets.
-6. **Lane editor.** Lanes like openaxe-plugin's: audio takes on a
-   timeline, laid out against the DAW's tempo, dragged onto the DAW's
-   tracks. *Started:* the Lanes page shows each take in
-   `~/OpenMODX/Renders` as a waveform on a shared timeline, and opens the
-   folder to drag takes from. Dragging straight from the plugin, the
-   DAW's tempo and editing are still to do.
-7. **MIDI editor.** Open a MIDI file (or record one), edit notes, and
-   assign its tracks to the Performance's Parts. *Started:* the MIDI page opens a
-   file from `~/OpenMODX/MIDI` as a piano roll with its tracks, shows
-   which Part each channel plays in the Performance being played, and
-   plays it into the MODX from a marker (on a MIDI connection of its own,
-   silencing every channel when it stops). Editing and recording are
-   still to do.
+6. **Lanes.** Lanes like openaxe-plugin's, under the Librarian, with MIDI
+   takes instead of audio. *Built, checked with a stand-in MODX, not yet
+   with the MODX:* each lane has mute, arm and a channel (as played, or
+   1–16 for a Part); Record with Play (the DAW's, or the lanes' own
+   transport at its own tempo) records what's played on the MODX onto the
+   armed lanes as MIDI files in the project's folder
+   (`~/OpenMODX/Projects/<project>/MIDI`, or a folder chosen in the menu,
+   such as the DAW project's), with a copy in `~/OpenMODX/MIDI`. The lanes
+   play back into the MODX in time with the DAW, on a MIDI connection of
+   their own; takes are moved by dragging (to other lanes too), placed
+   from the project's takes or the library, and taken off with Delete.
+   The arrangement is kept with the DAW project. Still to do: trimming
+   and splitting takes, and making up for the delay between the DAW's
+   audio and the MODX.
+7. **MIDI editor.** Edit a take's notes. Still to do; takes are shown in
+   their blocks as small piano rolls.
 8. **Render.** Play the MIDI into the MODX in time and record the MODX's
    USB audio back onto lanes, one take per run, through JACK/PipeWire as
-   openaxe-plugin renders through the Axe-Fx. *Built:* "Render to a take"
-   on the MIDI page plays the file into the MODX from the start and
+   openaxe-plugin renders through the Axe-Fx. *Built:* "Render to audio"
+   on the lanes plays them into the MODX from the start and
    records the MODX's first two USB outputs, plus a two second tail, to a
    32-bit float WAV in `~/OpenMODX/Renders`. Checked against a JACK server
    with a stand-in MODX that sounds while a note is held; not yet with
    the MODX.
 9. **Monitor.** Route the MODX's USB audio straight to the speakers
    through JACK/PipeWire, so it's heard directly rather than through the
-   DAW, with a switch and a level. *Built:* the Monitor page opens a JACK
+   DAW, with a switch and a level. *Built:* the Monitor (in the menu) opens a JACK
    client (PipeWire answers as JACK) that takes the MODX's first two USB
    outputs to the first two system outputs, or to the pair picked, with a
    level, a mute and meters; it is kept with the project. Checked against
    a JACK server with a stand-in MODX (`cargo test -p openmodx-plugin --
    --ignored --test-threads=1` with `jackd -d dummy` running); not yet with the MODX.
 10. **Settings.** The MIDI port and device number, and where the
-    libraries are kept. *Started:* a Settings menu in the toolbar picks the
-    MIDI port (or finds the MODX by itself), kept with the project. The
-    device number and the folder are fixed for now.
+    libraries are kept. *Started:* the hamburger menu picks the MIDI port
+    (or finds the MODX by itself), kept with the project, and where the
+    project's takes go. The device number and the OpenMODX folder are
+    fixed for now.
 
 Not possible over MIDI, so left out: Songs and Patterns, and user
 waveforms and arpeggios.

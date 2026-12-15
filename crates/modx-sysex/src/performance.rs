@@ -400,6 +400,136 @@ impl Performance {
     pub fn part_name(&self, part: u8) -> Option<String> {
         self.blocks.get(&part_common(part)).map(|d| text(d))
     }
+
+    /// "Init Normal (AWM2)", as a MODX sends it: one AWM2 Part, Part 1.
+    pub fn init() -> Performance {
+        let dumps: Vec<BulkDump> = crate::SysexAssembler::new()
+            .push(INIT_NORMAL_AWM2)
+            .iter()
+            .filter_map(|m| match crate::Message::decode(m) {
+                Ok(crate::Message::BulkDump(d)) => Some(d),
+                _ => None,
+            })
+            .collect();
+        Performance::from_dumps(&dumps).expect("the Init Normal (AWM2) capture reads")
+    }
+
+    /// Part `part`'s blocks, by address.
+    pub fn part_blocks(&self, part: u8) -> BTreeMap<Address, Vec<u8>> {
+        self.blocks
+            .iter()
+            .filter(|(a, _)| part_of(**a) == Some(part))
+            .map(|(a, d)| (*a, d.clone()))
+            .collect()
+    }
+
+    /// Takes Part `part` out; the others stay where they are.
+    pub fn remove_part(&mut self, part: u8) {
+        self.blocks.retain(|a, _| part_of(*a) != Some(part));
+    }
+
+    /// Puts Part `from` of `source` in as Part `to`, in place of what was
+    /// there.
+    pub fn insert_part(&mut self, to: u8, source: &Performance, from: u8) {
+        let blocks = source.part_blocks(from);
+        self.remove_part(to);
+        for (a, d) in blocks {
+            self.blocks.insert(readdress(a, to), d);
+        }
+    }
+
+    /// Moves Part `from` to `to`; a Part already at `to` goes to `from`.
+    pub fn move_part(&mut self, from: u8, to: u8) {
+        if from == to {
+            return;
+        }
+        let a = self.part_blocks(from);
+        let b = self.part_blocks(to);
+        self.remove_part(from);
+        self.remove_part(to);
+        for (addr, d) in a {
+            self.blocks.insert(readdress(addr, to), d);
+        }
+        for (addr, d) in b {
+            self.blocks.insert(readdress(addr, from), d);
+        }
+    }
+
+    /// The first Part not in use, 0..15.
+    pub fn free_part(&self) -> Option<u8> {
+        let used = self.parts();
+        (0..16).find(|p| !used.contains(p))
+    }
+}
+
+/// The edit buffer captured while the MODX held "Init Normal (AWM2)".
+const INIT_NORMAL_AWM2: &[u8] = include_bytes!("../tests/data/edit-buffer.syx");
+
+/// The Part a block or parameter address belongs to, if it belongs to one:
+/// in the middle byte's low nibble for a Part's own blocks, in the high
+/// byte's for a drum Part's keys (`5P kk`).
+pub fn part_of(a: Address) -> Option<u8> {
+    match a.high() {
+        0x31..=0x38 | 0x41 | 0x42 | 0x48 | 0x49 => Some(a.mid() & 0x0F),
+        h if h & 0xF0 == 0x50 => Some(h & 0x0F),
+        _ => None,
+    }
+}
+
+/// `a` moved to Part `part`.
+pub fn readdress(a: Address, part: u8) -> Address {
+    let part = part & 0x0F;
+    match a.high() {
+        0x31..=0x38 | 0x41 | 0x42 | 0x48 | 0x49 => {
+            Address::new(a.high(), (a.mid() & 0xF0) | part, a.low())
+        }
+        h if h & 0xF0 == 0x50 => Address::new(0x50 | part, a.mid(), a.low()),
+        _ => a,
+    }
+}
+
+#[cfg(test)]
+mod part_tests {
+    use super::*;
+
+    #[test]
+    fn parts_move_and_go() {
+        let init = Performance::init();
+        assert_eq!(init.name().as_deref(), Some("Init Normal (AWM2)"));
+        assert_eq!(init.parts(), vec![0]);
+        let part = init.part_blocks(0);
+        // 7 common, 40 element, 1 + 2 more, 16 operator blocks.
+        assert_eq!(part.len(), 66);
+
+        let mut p = init.clone();
+        p.insert_part(9, &init, 0);
+        assert_eq!(p.parts(), vec![0, 9]);
+        assert_eq!(p.part_blocks(9).len(), 66);
+        assert!(p.blocks.contains_key(&Address::new(0x32, 0x79, 0x00)));
+        assert_eq!(p.part_name(9), p.part_name(0));
+        assert_eq!(p.free_part(), Some(1));
+
+        p.move_part(9, 2);
+        assert_eq!(p.parts(), vec![0, 2]);
+        p.move_part(0, 2);
+        assert_eq!(p.parts(), vec![0, 2]);
+        p.remove_part(0);
+        assert_eq!(p.parts(), vec![2]);
+        // The Performance's own blocks stay.
+        assert_eq!(p.blocks.len(), init.blocks.len());
+        assert_eq!(p.name(), init.name());
+
+        assert_eq!(part_of(Address::new(0x57, 0x30, 0x02)), Some(7));
+        assert_eq!(
+            readdress(Address::new(0x57, 0x30, 0x02), 3),
+            Address::new(0x53, 0x30, 0x02)
+        );
+        assert_eq!(part_of(Address::new(0x30, 0x41, 0x00)), None);
+        assert_eq!(
+            readdress(Address::new(0x49, 0x74, 0x1A), 2),
+            Address::new(0x49, 0x72, 0x1A)
+        );
+    }
 }
 
 /// A name: the first 20 bytes as ASCII, up to a 00 byte, trailing spaces trimmed.

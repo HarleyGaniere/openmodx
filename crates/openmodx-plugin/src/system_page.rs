@@ -132,12 +132,19 @@ pub struct SystemPage {
     dragging: Option<(Address, u16)>,
     /// MIDI In/Out about to be set to MIDI, waiting for a yes.
     asking: Option<u16>,
+    /// Read once by itself, the first time the page is shown connected.
+    asked: bool,
 }
 
 impl SystemPage {
     pub fn ui(&mut self, ui: &mut Ui, state: &State, send: &mut dyn FnMut(Command), pal: &Palette) {
         let connected = state.port.is_some();
         let free = connected && !state.busy && state.reading.is_none();
+        if free && state.system.is_empty() && !self.asked {
+            // Reading changes nothing on the MODX.
+            self.asked = true;
+            send(Command::ReadSystem);
+        }
         ui.horizontal(|ui| {
             ui.label(RichText::new("System").size(22.0).color(pal.text));
             ui.add_space(8.0);
@@ -162,6 +169,15 @@ impl SystemPage {
                 }
             });
         });
+        ui.label(
+            RichText::new(
+                "The MODX's own settings, from its UTILITY pages: they apply whatever Performance is \
+                 playing, and the MODX keeps them when it's switched off. Tuning, the keyboard's touch, \
+                 the knobs' and pedals' behaviour, MIDI channels and sync, audio input and USB levels, \
+                 what it starts up with, and the sequencer's click.",
+            )
+            .color(pal.dim),
+        );
         ui.add_space(8.0);
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])

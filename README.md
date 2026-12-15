@@ -220,13 +220,14 @@ target/release/xdrive diff before.png after.png
 4. The plugin: `nih-plug` and `egui` like openaxe-plugin, a CLAP/VST3
    bundled with `cargo xtask`, and a standalone build. Started: it finds
    the MODX and shows the Performance, in KDE's Breeze look, light and
-   dark, following the desktop. Its pages: Performance (every mapped
-   parameter, editable), Librarian (banks, Performance and MIDI files),
-   System, Lanes (rendered takes), MIDI (piano roll, played into the
-   MODX and rendered through it) and Monitor (the MODX heard straight
-   through JACK or PipeWire). What it's to become (librarian, system
-   page, lanes, MIDI editing and rendering, monitoring through
-   JACK/PipeWire) is in [docs/plan.md](docs/plan.md).
+   dark, following the desktop, and follows the DAW's window size. Its
+   pages: Performance (all 16 Parts: add, move and remove them, and every
+   mapped parameter, editable), Librarian (banks, Performance files, the
+   project's MIDI takes and the MIDI library, with lanes that record from
+   the MODX and play back into it in time with the DAW) and System. A
+   hamburger menu holds the Monitor (the MODX heard straight through JACK
+   or PipeWire), the project's folder, the MIDI port and the theme. What
+   it's to become is in [docs/plan.md](docs/plan.md).
 
 ## License
 
