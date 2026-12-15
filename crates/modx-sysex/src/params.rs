@@ -65,6 +65,9 @@ pub enum Kind {
     Doubled,
     /// 64 is 0 dB, in half dB (Envelope Follower Gain, -24..+24 dB).
     HalfDb,
+    /// A control number: 0 is off, 1..95 the number, and from 96 the
+    /// functions listed (a foot switch's Arp SW, Play/Stop and so on).
+    ControlNumber(&'static [&'static str]),
 }
 
 impl Kind {
@@ -167,6 +170,13 @@ impl Param {
                 format!("{sign}{}.{}dB", a / 2, if a % 2 == 1 { 5 } else { 0 })
             }
             Kind::Tenths => format!("{}.{}", v / 10, v % 10),
+            Kind::ControlNumber(extra) => match v {
+                0 => "off".into(),
+                1..=95 => v.to_string(),
+                _ => extra
+                    .get(v as usize - 96)
+                    .map_or_else(|| format!("#{v}"), |n| n.to_string()),
+            },
             Kind::Hz(t) => crate::effects::table(t)
                 .and_then(|t| t.value(v))
                 .map_or_else(|| format!("#{v}"), |f| format!("{f}Hz")),

@@ -4,11 +4,42 @@
 //! Names (Micro Tuning, Curve, Live Set bank, page and slot) are 20 ASCII
 //! bytes from `00`, as Performance and Part names are.
 
+use std::ops::RangeInclusive;
+
 use crate::params::{f, p, Field, Kind, Param, AW, L, PLAIN, S, SW};
 use crate::Address;
 
 /// Bytes in a name.
 pub const NAME_LEN: u8 = 20;
+
+const GAIN: Kind = Kind::Names(&["-6dB", "+0dB", "+6dB", "+12dB"]);
+const OFF_ON: Kind = SW;
+
+/// Bulk Interval, 0..900 ms in steps of 50.
+const BULK_INTERVAL: &[&str] = &[
+    "0ms", "50ms", "100ms", "150ms", "200ms", "250ms", "300ms", "350ms", "400ms", "450ms", "500ms",
+    "550ms", "600ms", "650ms", "700ms", "750ms", "800ms", "850ms", "900ms",
+];
+
+const LIVE_SET_BANK: &[&str] = &[
+    "Preset",
+    "User 1",
+    "User 2",
+    "User 3",
+    "User 4",
+    "User 5",
+    "User 6",
+    "User 7",
+    "User 8",
+    "Library 1",
+    "Library 2",
+    "Library 3",
+    "Library 4",
+    "Library 5",
+    "Library 6",
+    "Library 7",
+    "Library 8",
+];
 
 /// System settings, block `00 00`. Tune is -102.4..+102.3 cents in tenths.
 pub const SYSTEM: &[Param] = &[
@@ -23,51 +54,160 @@ pub const SYSTEM: &[Param] = &[
             zero: 1024,
         },
     ),
-    p("Controller Reset", "System", [0x00, 0x00, 0x06], L),
+    p(
+        "Controller Reset",
+        "System",
+        [0x00, 0x00, 0x06],
+        Kind::Names(&["Hold", "Reset"]),
+    ),
     p("Keyboard Transpose", "System", [0x00, 0x00, 0x07], S),
     p("Keyboard Octave", "System", [0x00, 0x00, 0x08], S),
     p("Local Control", "System", [0x00, 0x00, 0x09], SW),
     p("Touch Panel Sound", "System", [0x00, 0x00, 0x0C], SW),
-    p("Analog Output Gain", "System", [0x00, 0x00, 0x0D], L),
-    p("USB Main Output Gain", "System", [0x00, 0x00, 0x0F], L),
+    p("Analog Output Gain", "System", [0x00, 0x00, 0x0D], GAIN),
+    p("USB Main Output Gain", "System", [0x00, 0x00, 0x0F], GAIN),
     p(
         "USB Individual Output Gain",
         "System",
         [0x00, 0x00, 0x10],
-        L,
+        GAIN,
     ),
-    p("Velocity Curve", "System", [0x00, 0x00, 0x11], L),
+    p(
+        "Velocity Curve",
+        "System",
+        [0x00, 0x00, 0x11],
+        Kind::Names(&["Normal", "Soft", "Hard", "Wide", "Fixed"]),
+    ),
     p("Fixed Velocity", "System", [0x00, 0x00, 0x12], PLAIN),
     p("Bank Select", "System", [0x00, 0x00, 0x14], SW),
     p("Program Change", "System", [0x00, 0x00, 0x15], SW),
-    p("Foot Switch CC", "System", [0x00, 0x00, 0x16], PLAIN),
-    p("Super Knob CC", "System", [0x00, 0x00, 0x17], PLAIN),
-    p("MIDI In/Out", "System", [0x00, 0x00, 0x18], L),
-    p("Scene Select CC", "System", [0x00, 0x00, 0x19], PLAIN),
+    p(
+        "Foot Switch CC",
+        "System",
+        [0x00, 0x00, 0x16],
+        Kind::ControlNumber(&[
+            "Arp SW",
+            "MS SW",
+            "Play/Stop",
+            "Live Set +",
+            "Live Set -",
+            "Oct Reset",
+        ]),
+    ),
+    p(
+        "Super Knob CC",
+        "System",
+        [0x00, 0x00, 0x17],
+        Kind::ControlNumber(&[]),
+    ),
+    p(
+        "MIDI In/Out",
+        "System",
+        [0x00, 0x00, 0x18],
+        Kind::Names(&["MIDI", "USB"]),
+    ),
+    p(
+        "Scene Select CC",
+        "System",
+        [0x00, 0x00, 0x19],
+        Kind::ControlNumber(&[]),
+    ),
     p("Audition Lock", "System", [0x00, 0x00, 0x1D], SW),
-    p("Power On Mode", "System", [0x00, 0x00, 0x1E], L),
-    p("Bulk Interval", "System", [0x00, 0x00, 0x1F], L),
-    p("Power On Live Set Bank", "System", [0x00, 0x00, 0x20], L),
-    p("Power On Live Set Page", "System", [0x00, 0x00, 0x21], L),
-    p("Power On Live Set Slot", "System", [0x00, 0x00, 0x22], L),
-    p("A/D Input Gain", "System", [0x00, 0x00, 0x24], L),
-    p("LED Half Glow", "System", [0x00, 0x00, 0x26], L),
+    p(
+        "Power On Mode",
+        "System",
+        [0x00, 0x00, 0x1E],
+        Kind::Names(&["Performance", "Live Set"]),
+    ),
+    p(
+        "Bulk Interval",
+        "System",
+        [0x00, 0x00, 0x1F],
+        Kind::Names(BULK_INTERVAL),
+    ),
+    p(
+        "Power On Live Set Bank",
+        "System",
+        [0x00, 0x00, 0x20],
+        Kind::Names(LIVE_SET_BANK),
+    ),
+    p(
+        "Power On Live Set Page",
+        "System",
+        [0x00, 0x00, 0x21],
+        Kind::Number,
+    ),
+    p(
+        "Power On Live Set Slot",
+        "System",
+        [0x00, 0x00, 0x22],
+        Kind::Number,
+    ),
+    p(
+        "A/D Input Gain",
+        "System",
+        [0x00, 0x00, 0x24],
+        Kind::Names(&["Mic", "Line"]),
+    ),
+    p(
+        "LED Half Glow",
+        "System",
+        [0x00, 0x00, 0x26],
+        Kind::Names(&["Off", "1/4", "1/2"]),
+    ),
     p("Direct Monitor", "System", [0x00, 0x00, 0x27], SW),
     p("Arp MIDI Out", "System", [0x00, 0x00, 0x28], SW),
     p("MIDI Thru", "System", [0x00, 0x00, 0x29], SW),
-    p("MIDI I/O Mode", "System", [0x00, 0x00, 0x30], L),
-    p("MIDI I/O Channel", "System", [0x00, 0x00, 0x31], L),
-    p("Sustain Pedal", "System", [0x00, 0x00, 0x3B], L),
+    p(
+        "MIDI I/O Mode",
+        "System",
+        [0x00, 0x00, 0x30],
+        Kind::Names(&["Multi", "Single"]),
+    ),
+    p(
+        "MIDI I/O Channel",
+        "System",
+        [0x00, 0x00, 0x31],
+        Kind::Number,
+    ),
+    p(
+        "Sustain Pedal",
+        "System",
+        [0x00, 0x00, 0x3B],
+        Kind::Names(&["FC3A (Half On)", "FC3A (Half Off)", "FC4A/FC5"]),
+    ),
 ];
 
 /// Sequencer settings, block `00 05`.
 pub const SEQUENCER: &[Param] = &[
-    p("Click Mode", "Sequencer", [0x00, 0x05, 0x00], L),
-    p("Click Output", "Sequencer", [0x00, 0x05, 0x01], L),
+    p(
+        "Click Mode",
+        "Sequencer",
+        [0x00, 0x05, 0x00],
+        Kind::Names(&["Off", "Rec", "Rec/Play", "Always"]),
+    ),
+    p(
+        "Click Output",
+        "Sequencer",
+        [0x00, 0x05, 0x01],
+        Kind::Sparse(&[(0, "Main L&R"), (8, "Assign L&R")]),
+    ),
     p("Click Volume", "Sequencer", [0x00, 0x05, 0x02], PLAIN),
-    p("Click Type", "Sequencer", [0x00, 0x05, 0x03], L),
-    p("Click Beat", "Sequencer", [0x00, 0x05, 0x04], L),
-    p("Recording Count", "Sequencer", [0x00, 0x05, 0x05], L),
+    p("Click Type", "Sequencer", [0x00, 0x05, 0x03], Kind::Number),
+    p(
+        "Click Beat",
+        "Sequencer",
+        [0x00, 0x05, 0x04],
+        Kind::Names(&["16th", "8th", "4th", "2nd", "Whole"]),
+    ),
+    p(
+        "Recording Count",
+        "Sequencer",
+        [0x00, 0x05, 0x05],
+        Kind::Names(&[
+            "Off", "1 meas", "2 meas", "3 meas", "4 meas", "5 meas", "6 meas", "7 meas", "8 meas",
+        ]),
+    ),
     p(
         "Transmit Sequencer Control",
         "Sequencer",
@@ -80,8 +220,18 @@ pub const SEQUENCER: &[Param] = &[
         [0x00, 0x05, 0x08],
         SW,
     ),
-    p("Song Event Chase", "Sequencer", [0x00, 0x05, 0x09], L),
-    p("MIDI Sync", "Sequencer", [0x00, 0x05, 0x0B], L),
+    p(
+        "Song Event Chase",
+        "Sequencer",
+        [0x00, 0x05, 0x09],
+        Kind::Names(&["Off", "PC", "PC+PB+Ctrl"]),
+    ),
+    p(
+        "MIDI Sync",
+        "Sequencer",
+        [0x00, 0x05, 0x0B],
+        Kind::Names(&["Internal", "MIDI", "A/D In"]),
+    ),
     p("MIDI Clock Out", "Sequencer", [0x00, 0x05, 0x0C], SW),
 ];
 
@@ -94,6 +244,36 @@ pub fn micro_tuning(table: u8) -> Option<Address> {
 /// The name of user Micro Tuning table `table` (0..=7).
 pub fn micro_tuning_name(table: u8) -> Option<Address> {
     (table < 8).then(|| Address::new(0x00, 0x50 | table, 0))
+}
+
+/// The values a System or Sequencer setting takes, from the Data List;
+/// `None` for one whose values aren't all known (Click Output).
+pub fn range(param: &Param) -> Option<RangeInclusive<u16>> {
+    let [_, block, at] = param.address.0;
+    Some(match (block, at) {
+        (0x00, 0x00) => 0..=127,
+        (0x00, 0x01) => 0x28..=0x58,
+        (0x00, 0x02) => 0..=2047,
+        (0x00, 0x07) => 0x35..=0x4B,
+        (0x00, 0x08) => 0x3D..=0x43,
+        (0x00, 0x0D | 0x0F | 0x10) => 0..=3,
+        (0x00, 0x11) => 0..=4,
+        (0x00, 0x12) => 1..=127,
+        (0x00, 0x16) => 0..=0x65,
+        (0x00, 0x17 | 0x19) => 0..=0x5F,
+        (0x00, 0x1F) => 0..=0x12,
+        (0x00, 0x20) => 0..=0x10,
+        (0x00, 0x21 | 0x22 | 0x31) => 0..=0x0F,
+        (0x00, 0x26 | 0x3B) => 0..=2,
+        (0x05, 0x00) => 0..=3,
+        (0x05, 0x01) => return None,
+        (0x05, 0x02) => 0..=127,
+        (0x05, 0x03) => 0..=9,
+        (0x05, 0x04) => 0..=4,
+        (0x05, 0x05) => 0..=8,
+        (0x05, 0x09 | 0x0B) => 0..=2,
+        _ => 0..=1,
+    })
 }
 
 /// The fields of a Micro Tuning table.
@@ -177,6 +357,33 @@ mod tests {
         assert_eq!(tune.value(&[0, 4, 0, 0]), Some(1024));
         assert_eq!(tune.show(1024), "0");
         assert_eq!(tune.value(&[0, 3, 0x0F, 0x0F]), Some(1023));
+    }
+
+    #[test]
+    fn names_and_ranges() {
+        let find = |n: &str| {
+            SYSTEM
+                .iter()
+                .chain(SEQUENCER)
+                .find(|p| p.name == n)
+                .unwrap()
+        };
+        assert_eq!(find("Foot Switch CC").show(0), "off");
+        assert_eq!(find("Foot Switch CC").show(95), "95");
+        assert_eq!(find("Foot Switch CC").show(0x65), "Oct Reset");
+        assert_eq!(find("Bulk Interval").show(0x12), "900ms");
+        assert_eq!(find("Power On Live Set Bank").show(0x10), "Library 8");
+        assert_eq!(find("MIDI I/O Channel").show(0), "1");
+        assert_eq!(find("Keyboard Transpose").show(0x35), "-11");
+        assert_eq!(range(find("Keyboard Octave")), Some(0x3D..=0x43));
+        assert_eq!(range(find("Local Control")), Some(0..=1));
+        assert_eq!(range(find("Click Output")), None);
+        // Every name a list setting can take is in its list.
+        for p in SYSTEM.iter().chain(SEQUENCER) {
+            if let (Kind::Names(names), Some(r)) = (p.kind, range(p)) {
+                assert_eq!(names.len(), *r.end() as usize + 1, "{}", p.name);
+            }
+        }
     }
 
     #[test]
