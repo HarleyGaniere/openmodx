@@ -214,6 +214,11 @@ fn demo_banks() -> Banks {
             },
         );
     }
+    // Library banks: their long labels ("LIB7-12") must not run into names.
+    for n in 1..=24u8 {
+        let (name, parts, cat) = names[(n as usize * 5) % names.len()];
+        b.set(Bank::Library(7), n, filled(name, parts, cat));
+    }
     b
 }
 
@@ -442,6 +447,12 @@ fn main() -> eframe::Result {
                     .and_then(|i| args.get(i + 1))
                     .cloned()
             };
+            if arg("--search").is_some() || arg("--category").is_some() {
+                editor.performance().browser.search_for(
+                    &arg("--search").unwrap_or_default(),
+                    arg("--category").as_deref(),
+                );
+            }
             if let Some(path) = arg("--open") {
                 editor.open_file(path.into());
             }

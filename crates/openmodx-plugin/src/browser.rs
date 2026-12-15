@@ -40,6 +40,9 @@ const ROW: f32 = 22.0;
 
 pub struct Browser {
     search: String,
+    /// Only Performances in this Main Category (an index into
+    /// `MAIN_CATEGORY`), as the MODX's Category Search shows them.
+    category: Option<usize>,
     /// The slot or file picked.
     slot: Option<Slot>,
     file: Option<PathBuf>,
@@ -53,10 +56,23 @@ pub struct Browser {
     renaming: Option<(String, String)>,
 }
 
+impl Browser {
+    /// Starts a search, as if typed: `text` and a Main Category by name.
+    pub fn search_for(&mut self, text: &str, category: Option<&str>) {
+        self.search = text.into();
+        self.category = category.and_then(|c| {
+            modx_sysex::values::MAIN_CATEGORY
+                .iter()
+                .position(|m| m.eq_ignore_ascii_case(c))
+        });
+    }
+}
+
 impl Default for Browser {
     fn default() -> Self {
         Browser {
             search: String::new(),
+            category: None,
             slot: None,
             file: None,
             ask: None,
@@ -112,6 +128,28 @@ impl Browser {
                 .hint_text("Search Performances")
                 .desired_width(f32::INFINITY),
         );
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Category").color(pal.dim));
+            let cats = modx_sysex::values::MAIN_CATEGORY;
+            egui::ComboBox::from_id_salt("browser-category")
+                .width(ui.available_width() - 8.0)
+                .selected_text(
+                    self.category
+                        .and_then(|c| cats.get(c).copied())
+                        .unwrap_or("Any"),
+                )
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.category, None, "Any");
+                    for (i, c) in cats.iter().enumerate() {
+                        ui.selectable_value(&mut self.category, Some(i), *c);
+                    }
+                })
+                .response
+                .on_hover_text(
+                    "The first Part's Main Category, as the MODX's Category Search uses",
+                );
+        });
         ui.add_space(6.0);
         if let Some((b, n)) = state.reading {
             ui.horizontal(|ui| {
@@ -135,7 +173,7 @@ impl Browser {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        if self.search.trim().is_empty() {
+                        if self.search.trim().is_empty() && self.category.is_none() {
                             self.tree(ui, state, send, pal);
                         } else {
                             self.results(ui, state, send, pal);
@@ -441,13 +479,15 @@ impl Browser {
                 egui::Stroke::NONE,
             ));
         }
-        ui.painter().text(
+        let shown = ui.painter().text(
             rect.left_center() + egui::vec2(14.0, 0.0),
             egui::Align2::LEFT_CENTER,
             &label,
             font.clone(),
             dim,
         );
+        // Long labels ("LIB7-1:12") push the name along rather than under it.
+        let name_x = (rect.left() + 56.0).max(shown.right() + 8.0);
         let (name, color) = match entry {
             Entry::Filled { name, .. } => (name.trim_end().to_string(), text),
             Entry::Empty => ("(empty)".to_string(), dim),
@@ -456,11 +496,11 @@ impl Browser {
         let galley = egui::WidgetText::from(RichText::new(name).color(color)).into_galley(
             ui,
             Some(egui::TextWrapMode::Truncate),
-            (rect.width() - 64.0).max(10.0),
+            (rect.right() - name_x - 8.0).max(10.0),
             egui::TextStyle::Body,
         );
         ui.painter().galley(
-            egui::pos2(rect.left() + 56.0, rect.center().y - galley.size().y / 2.0),
+            egui::pos2(name_x, rect.center().y - galley.size().y / 2.0),
             galley,
             text,
         );
@@ -517,15 +557,50 @@ impl Browser {
         send: &mut dyn FnMut(Command),
         pal: &Palette,
     ) {
+        let main = self
+            .category
+            .and_then(|c| modx_sysex::values::MAIN_CATEGORY.get(c).copied());
         let found: Vec<(Bank, u8, Entry)> = state
             .banks
             .search(self.search.trim())
             .into_iter()
+            .filter(|(_, _, e)| match (main, e) {
+                (None, _) => true,
+                (Some(m), Entry::Filled { category, .. }) => {
+                    category == m || category.starts_with(&format!("{m} /"))
+                }
+                _ => false,
+            })
             .map(|(b, n, e)| (b, n, e.clone()))
             .collect();
         ui.label(
             RichText::new(format!("{} found in the banks read so far", found.len())).color(pal.dim),
         );
+        // Banks never read can't be searched: offer to read them all.
+        let unread: Vec<Bank> = (1..=Bank::PRESETS)
+            .map(Bank::Preset)
+            .chain((1..=Bank::USERS).map(Bank::User))
+            .chain((1..=Bank::LIBRARIES).map(Bank::Library))
+            .filter(|&b| state.banks.count(b).0 < 128)
+            .collect();
+        let free = state.port.is_some() && !state.busy && state.reading.is_none();
+        if !unread.is_empty() && state.reading.is_none() {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(format!("{} banks not read yet", unread.len())).color(pal.dim),
+                );
+                if ui
+                    .add_enabled(free, egui::Button::new("Read them"))
+                    .on_hover_text(
+                        "Reads every slot's name and category from the MODX, bank after bank; \
+                         nothing is changed. Stop halts it.",
+                    )
+                    .clicked()
+                {
+                    send(Command::ReadBanks(unread));
+                }
+            });
+        }
         for (bank, n, entry) in found {
             self.slot_row(
                 ui,

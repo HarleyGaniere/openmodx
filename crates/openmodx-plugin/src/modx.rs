@@ -148,6 +148,9 @@ pub enum Command {
         bank: Bank,
         again: bool,
     },
+    /// Read the names in these banks, one after another, skipping slots
+    /// already read. [`Command::Stop`] stops them all.
+    ReadBanks(Vec<Bank>),
     /// Choose a Performance on the MODX, as its Bank Select and Program
     /// Change would.
     Choose(Slot),
@@ -687,7 +690,18 @@ impl Worker {
                     .name("openmodx-import".into())
                     .spawn(move || import(&state, midi));
             }
-            Command::ReadBank { bank, again } => self.read_bank(bank, again),
+            Command::ReadBank { bank, again } => {
+                self.stop.store(false, Ordering::Relaxed);
+                self.read_bank(bank, again);
+            }
+            Command::ReadBanks(banks) => {
+                self.stop.store(false, Ordering::Relaxed);
+                for bank in banks {
+                    if self.read_bank(bank, false) {
+                        break;
+                    }
+                }
+            }
             Command::ReadLiveSets(bank) => self.read_live_sets(bank),
             Command::WriteLiveSet { bank, set } => self.write_live_set(bank, &set),
             Command::ReadSystem => self.read_system(),
@@ -974,8 +988,10 @@ impl Worker {
         }
     }
 
-    fn read_bank(&mut self, bank: Bank, again: bool) {
-        self.stop.store(false, Ordering::Relaxed);
+    /// Reads a bank's names; `true` if it was stopped or the MODX was lost.
+    /// The caller clears the stop flag first, so a Stop pressed between
+    /// two banks of [`Command::ReadBanks`] still counts.
+    fn read_bank(&mut self, bank: Bank, again: bool) -> bool {
         let mut stopped = false;
         for n in 1..=128u8 {
             if self.stop.swap(false, Ordering::Relaxed) {
@@ -987,6 +1003,7 @@ impl Worker {
                 continue;
             }
             if self.link.is_none() {
+                stopped = true;
                 break;
             }
             self.set(|s| s.reading = Some((bank, n)));
@@ -1002,6 +1019,7 @@ impl Worker {
                 },
                 Err(e) => {
                     self.lost(&e);
+                    stopped = true;
                     break;
                 }
             };
@@ -1017,6 +1035,7 @@ impl Worker {
             bank.name(),
             if stopped { "stopped" } else { "read" },
         ));
+        stopped
     }
 
     /// Reads Live Set banks. A Library without one leaves the MODX on the

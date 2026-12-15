@@ -249,7 +249,9 @@ target/release/xdrive diff before.png after.png
    the MODX and shows the Performance, in KDE's Breeze look, light and
    dark, following the desktop, and follows the DAW's window size. Its
    pages: Performance (the MODX's Presets, Libraries and User banks as a
-   tree to choose from, then all 16 Parts of the one playing: add, move
+   tree to choose from, searched by name and by the MODX's Main Category
+   (Piano, Organ, Pad/Choir…) once their names are read, with a button
+   that reads every bank not read yet; then all 16 Parts of the one playing: add, move
    and remove them, and every mapped parameter, editable), Live Sets (the
    Preset, User and Library Live Set banks, their pages and slots; the User
    banks can be changed, with a backup first), Editor (opens MODX and
