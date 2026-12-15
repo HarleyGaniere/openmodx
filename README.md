@@ -98,7 +98,8 @@ cp -r target/bundled/OpenMODX.vst3 ~/.vst3/
 ```
 
 To work on the window without a DAW or a MODX, there is a preview with a
-made-up Performance (`--empty` shows it with nothing connected):
+made-up Performance (`--empty` shows it with nothing connected, `--light`
+or `--dark` picks a theme, `--page Librarian` opens another page):
 
 ```bash
 cargo run -p openmodx-plugin --example preview
@@ -218,7 +219,10 @@ target/release/xdrive diff before.png after.png
    it in a User slot.~~ Done.
 4. The plugin: `nih-plug` and `egui` like openaxe-plugin, a CLAP/VST3
    bundled with `cargo xtask`, and a standalone build. Started: it finds
-   the MODX and shows the Performance.
+   the MODX and shows the Performance, in KDE's Breeze look, light and
+   dark, following the desktop. What it's to become (librarian, system
+   page, lanes, MIDI editing and rendering, monitoring through
+   JACK/PipeWire) is in [docs/plan.md](docs/plan.md).
 
 ## License
 

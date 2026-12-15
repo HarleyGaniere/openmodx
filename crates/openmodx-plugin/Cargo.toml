@@ -3,6 +3,7 @@ name = "openmodx-plugin"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
+authors.workspace = true
 description = "Edit the Yamaha MODX from a CLAP or VST3 plugin"
 
 [lib]
@@ -17,6 +18,13 @@ modx-sysex = { path = "../modx-sysex" }
 nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git", features = ["standalone"] }
 nih_plug_egui = { git = "https://github.com/robbert-vdh/nih-plug.git" }
 midir = "0.10"
+serde = { version = "1", features = ["derive"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+winreg = "0.55"
 
 [dev-dependencies]
 eframe = { version = "0.31", default-features = false, features = ["glow", "default_fonts", "x11"] }

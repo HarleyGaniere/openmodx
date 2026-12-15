@@ -1,0 +1,64 @@
+# The OpenMODX plugin: plan
+
+What the plugin is meant to become, in the owner's words first and then
+as pieces of work. It works in the manner of
+[openaxe-plugin](https://github.com/HarleyGaniere/openaxe-plugin) and
+looks like it.
+
+## What it should do
+
+- **Look like KDE Breeze**, light and dark, following the desktop's day
+  and night setting, just like openaxe-plugin.
+- **Be a librarian** for both MIDI files and Performances.
+- **Have every system parameter** on a page of its own.
+- **Have a lane editor.**
+- **Edit MIDI files and render them onto the lanes**: play the MIDI into
+  the MODX and record what it plays back as audio on a lane.
+- **Monitor through JACK/PipeWire**: hear the MODX directly instead of
+  through the DAW.
+
+## Pieces of work
+
+Done so far: the MODX's whole Performance is mapped (`modx-sysex`), it can
+be read, written back, stored to a User slot and renamed, and the plugin
+finds the MODX and shows the Performance being played.
+
+1. **Breeze look.** openaxe-plugin's theme (Breeze colours, Noto Sans) and
+   its desktop watcher (the XDG portal's `color-scheme`, so it follows
+   Plasma's day and night switch as it happens). A toolbar along the top
+   with the pages, and a button to follow the desktop or pick light or
+   dark. *Started.*
+2. **Follow the MODX.** Read the new Performance by itself when one is
+   chosen on the MODX (it sends Bank Select and Program Change), and keep
+   up with edits made on its panel if it sends them.
+3. **Performance page.** Parts with their names and categories; then the
+   Part settings (volume, pan, note range, octave, arpeggio...), Elements
+   and FM-X operators, effects, Motion Sequencer and control assignments,
+   from the tables in `modx-sysex`.
+4. **Librarian.**
+   - Performances: the Preset, User and Library banks by name and
+     category, with search; choose one on the MODX; save a Performance to
+     a `.syx` file and load one back; store to a User slot with a name;
+     keep a library of files on disk.
+   - MIDI files: a library of `.mid` files to open, edit and render.
+   - Save the Performance with the DAW project and offer to send it back
+     when the project opens.
+5. **System page.** Every system parameter (the Data List's System
+   block: tuning, MIDI, controllers, audio I/O, and so on), read from the
+   MODX and changed in place.
+6. **Lane editor.** Lanes like openaxe-plugin's: audio takes on a
+   timeline, laid out against the DAW's tempo, dragged onto the DAW's
+   tracks.
+7. **MIDI editor.** Open a MIDI file (or record one), edit notes, and
+   assign its tracks to the Performance's Parts.
+8. **Render.** Play the MIDI into the MODX in time and record the MODX's
+   USB audio back onto lanes, one take per run, through JACK/PipeWire as
+   openaxe-plugin renders through the Axe-Fx.
+9. **Monitor.** Route the MODX's USB audio straight to the speakers
+   through JACK/PipeWire, so it's heard directly rather than through the
+   DAW, with a switch and a level.
+10. **Settings.** The MIDI port and device number, and where the
+    libraries are kept.
+
+Not possible over MIDI, so left out: Songs and Patterns, and user
+waveforms and arpeggios.

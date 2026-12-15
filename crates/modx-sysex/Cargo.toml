@@ -3,6 +3,7 @@ name = "modx-sysex"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
+authors.workspace = true
 description = "Encode and decode the Yamaha MODX's SysEx messages"
 
 [dependencies]

@@ -3,6 +3,7 @@ name = "xdrive"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
+authors.workspace = true
 description = "Screenshots, clicks and keys on an X11 display, for driving other editors in Xephyr"
 publish = false
 

@@ -3,15 +3,17 @@
 //! The plugin passes its audio straight through, so it can sit on any
 //! track. It talks to the MODX over the MODX's own USB MIDI port, on a
 //! thread of its own ([`modx`]), and shows what it reads in its window
-//! ([`editor`]).
+//! ([`editor`]), in KDE's Breeze look ([`theme`]).
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, RwLock};
 
 use nih_plug::prelude::*;
 use nih_plug_egui::{create_egui_editor, EguiState};
 
+mod desktop;
 pub mod editor;
 pub mod modx;
+pub mod theme;
 
 pub struct OpenModxPlugin {
     params: Arc<PluginParams>,
@@ -22,13 +24,17 @@ pub struct OpenModxPlugin {
 struct PluginParams {
     #[persist = "editor-state"]
     editor_state: Arc<EguiState>,
+    /// Breeze Light or Dark; none follows the desktop.
+    #[persist = "theme"]
+    theme: Arc<RwLock<Option<theme::Theme>>>,
 }
 
 impl Default for OpenModxPlugin {
     fn default() -> Self {
         Self {
             params: Arc::new(PluginParams {
-                editor_state: EguiState::from_size(720, 520),
+                editor_state: EguiState::from_size(900, 600),
+                theme: Arc::new(RwLock::new(None)),
             }),
             modx: Arc::new(modx::Modx::default()),
         }
@@ -68,11 +74,18 @@ impl Plugin for OpenModxPlugin {
     fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
         self.modx.start();
         let modx = self.modx.clone();
+        let editor = Mutex::new(editor::Editor::new(self.params.theme.clone()));
         create_egui_editor(
             self.params.editor_state.clone(),
             (),
-            |_, _| {},
-            move |ctx, _setter, _| editor::ui(ctx, &modx),
+            |ctx, _| theme::load_fonts(ctx),
+            move |ctx, _setter, _| {
+                let state = modx.state();
+                editor
+                    .lock()
+                    .unwrap()
+                    .ui(ctx, &state, &mut |c| modx.send(c));
+            },
         )
     }
 
