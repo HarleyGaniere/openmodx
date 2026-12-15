@@ -33,8 +33,8 @@ Performance, 387 for five.
 
 | Address      | Size  | What it is |
 |--------------|-------|------------|
-| `00 7F 00`   | 4     | unknown (`01 00 00 00` every time); not in the Data List |
-| `30 70 00`, `30 71 00` | 4 | unknown (all 0 every time); not in the Data List |
+| `00 7F 00`   | 4     | not in the Data List. `01 00 00 00` in all 23 Performances read (User, Preset banks 1..16, GM, GM Drum); a parameter request for it answers `01`, so it is a live value, likely a format version. Left alone: it is outside the Performance area |
+| `30 70 00`, `30 71 00` | 4 | reserved: all 0 in every Performance read; the MODX ignores parameter changes and requests for them, and zeroes them when a full dump carries other values (checked) |
 | `30 mm 00`   | 4–128 | Performance common, 58 blocks |
 | `30 ls 00`, l = 0..3, s = 0..7 | 50 | A/D Input Motion SEQ lane l + 1, sequence s + 1 |
 | `30 43 00`, `30 44 00` | 68 | A/D Input Insertion Effect A and B |
