@@ -76,6 +76,7 @@ impl Editor {
         monitor_settings: Arc<RwLock<Settings>>,
         monitor: Arc<Monitor>,
         lanes: Arc<Lanes>,
+        audition: Arc<crate::audition::Audition>,
     ) -> Self {
         Editor {
             port,
@@ -89,7 +90,7 @@ impl Editor {
             librarian: Librarian::default(),
             system: SystemPage::default(),
             live_sets: Default::default(),
-            edit: Default::default(),
+            edit: crate::edit_page::EditPage::new(audition),
             performance: PerformancePage::new(kept),
         }
     }

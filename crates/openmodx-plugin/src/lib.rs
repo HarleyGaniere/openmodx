@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use nih_plug::prelude::*;
 use nih_plug_egui::{create_egui_editor, EguiState};
 
+pub mod audition;
 pub mod browser;
 mod desktop;
 pub mod edit_page;
@@ -34,6 +35,7 @@ pub struct OpenModxPlugin {
     params: Arc<PluginParams>,
     modx: Arc<modx::Modx>,
     monitor: Arc<monitor::Monitor>,
+    audition: Arc<audition::Audition>,
     /// Where the DAW is, from the audio thread, for the lanes.
     clock: Arc<lanes::Clock>,
     lanes: Arc<lanes::Lanes>,
@@ -81,6 +83,7 @@ impl Default for OpenModxPlugin {
             }),
             modx,
             monitor: Arc::new(monitor::Monitor::default()),
+            audition: Arc::default(),
             clock,
             lanes,
         }
@@ -129,9 +132,10 @@ impl Plugin for OpenModxPlugin {
     fn initialize(
         &mut self,
         _layout: &AudioIOLayout,
-        _config: &BufferConfig,
+        config: &BufferConfig,
         _context: &mut impl InitContext<Self>,
     ) -> bool {
+        self.audition.set_rate(config.sample_rate);
         self.start_modx();
         // The monitor is as last chosen in any project, not as this one was
         // saved.
@@ -151,6 +155,7 @@ impl Plugin for OpenModxPlugin {
             self.params.monitor.clone(),
             self.monitor.clone(),
             self.lanes.clone(),
+            self.audition.clone(),
         ));
         create_egui_editor(
             self.params.editor_state.clone(),
@@ -168,7 +173,7 @@ impl Plugin for OpenModxPlugin {
 
     fn process(
         &mut self,
-        _buffer: &mut Buffer,
+        buffer: &mut Buffer,
         _aux: &mut AuxiliaryBuffers,
         context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
@@ -183,7 +188,9 @@ impl Plugin for OpenModxPlugin {
             t.pos_beats().unwrap_or(0.0),
             t.playing,
         );
-        // The audio passes through untouched.
+        // The audio passes through untouched, with the Editor's audition
+        // added.
+        self.audition.mix(buffer.as_slice());
         ProcessStatus::Normal
     }
 }

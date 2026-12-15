@@ -19,6 +19,7 @@ use ysfc::wav::Sound;
 use ysfc::wave::{key_name, Loop, Zone};
 use ysfc::{File, Keybank, Kind, Waveform};
 
+use crate::audition::{Audition, Voice};
 use crate::theme::Palette;
 
 /// The extensions of the files this page opens.
@@ -186,11 +187,40 @@ pub struct EditPage {
     queued: Vec<Change>,
     /// Leave out the Performance a new waveform otherwise comes with.
     no_performance: bool,
+    /// Plays zones through the plugin's output.
+    audition: Arc<Audition>,
+    /// The key and zone held down on the keymap.
+    held: Option<(u8, usize)>,
 }
 
 type Change = Box<dyn FnOnce(&mut Opened) -> Result<(), String> + Send>;
 
 impl EditPage {
+    pub fn new(audition: Arc<Audition>) -> Self {
+        EditPage {
+            audition,
+            ..Default::default()
+        }
+    }
+
+    /// Plays waveform `i`'s `zone` as `key` plays it.
+    fn play(&self, op: &Opened, i: usize, zone: &Zone, key: u8) {
+        let (Some(w), Some(sound)) = (op.waves.get(i), op.sound(i)) else {
+            return;
+        };
+        let Some(&first) = zone.keybanks.first() else {
+            return;
+        };
+        let samples: Option<Vec<Vec<i16>>> =
+            zone.keybanks.iter().map(|&k| w.samples(sound, k)).collect();
+        if !w.keybanks[first].plain() {
+            return;
+        }
+        if let Some(v) = samples.and_then(|s| Voice::new(w.keybanks[first], s, key)) {
+            self.audition.play(v);
+        }
+    }
+
     pub fn ui(&mut self, ui: &mut Ui, pal: &Palette) {
         self.poll(ui.ctx());
         self.top(ui, pal);
@@ -826,8 +856,22 @@ impl EditPage {
             }
         });
         ui.add_space(8.0);
-        if let Some(z) = keymap(ui, w, &zones, self.zone, pal) {
+        let press = keymap(ui, w, &zones, self.zone, pal);
+        if let Some(z) = press.picked {
             self.zone = z;
+        }
+        match press.held {
+            Some((key, z)) if self.held != Some((key, z)) => {
+                self.zone = z;
+                self.held = Some((key, z));
+                self.play(op, i, &zones[z], key);
+            }
+            Some(_) => {}
+            None => {
+                if self.held.take().is_some() {
+                    self.audition.stop();
+                }
+            }
         }
         ui.add_space(10.0);
         self.zone_table(ui, w, &zones, pal);
@@ -837,6 +881,33 @@ impl EditPage {
         ui.add_space(10.0);
         let k = w.keybanks[zone.keybanks[0]];
         ui.horizontal(|ui| {
+            let playing = self.audition.playing();
+            if playing {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(100));
+            }
+            let can_play = self.audition.ready() && w.sounds.is_some() && k.plain();
+            let play = ui
+                .add_enabled(
+                    can_play,
+                    egui::Button::new(if playing { "■ Stop" } else { "▶ Play" }),
+                )
+                .on_hover_text(
+                    "Plays this zone at its root key through the plugin's output. Hold a \
+                     key on the keymap above to hear any key.",
+                )
+                .on_disabled_hover_text(if self.audition.ready() {
+                    "Its sound can't be read."
+                } else {
+                    "Heard once the plugin's audio is running in the host."
+                });
+            if play.clicked() {
+                if playing {
+                    self.audition.stop();
+                } else {
+                    self.play(op, i, &zone, k.root());
+                }
+            }
             ui.label(RichText::new(format!("Zone {}", self.zone + 1)).strong());
             ui.label(
                 RichText::new(format!(
@@ -1382,15 +1453,9 @@ fn list_row(ui: &mut Ui, selected: bool, text: String) -> egui::Response {
 
 /// The zones drawn over keys (across) and velocity (up); a click picks
 /// one.
-fn keymap(
-    ui: &mut Ui,
-    w: &Waveform,
-    zones: &[Zone],
-    picked: usize,
-    pal: &Palette,
-) -> Option<usize> {
+fn keymap(ui: &mut Ui, w: &Waveform, zones: &[Zone], picked: usize, pal: &Palette) -> KeyPress {
     let width = (ui.available_width() - 14.0).max(256.0);
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 150.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 150.0), Sense::click_and_drag());
     let p = ui.painter_at(rect.expand(1.0));
     let map = Rect::from_min_max(rect.min, pos2(rect.max.x, rect.max.y - 16.0));
     p.rect_filled(map, 3.0, pal.view);
@@ -1453,21 +1518,38 @@ fn keymap(
         Stroke::new(1.0_f32, pal.line),
         egui::StrokeKind::Inside,
     );
+    let key_at = |at: egui::Pos2| ((at.x - map.min.x) / key_w).clamp(0.0, 127.0) as u8;
     let hover = response.hover_pos();
     if let Some(at) = hover {
         if map.contains(at) {
-            let key = ((at.x - map.min.x) / key_w).clamp(0.0, 127.0) as u8;
             let vel = (1.0 + (map.max.y - at.y) / map.height() * 126.0).round() as u8;
-            response
-                .clone()
-                .on_hover_text(format!("{} · velocity {vel}", key_name(key)));
+            response.clone().on_hover_text(format!(
+                "{} · velocity {vel} · hold to hear it",
+                key_name(key_at(at))
+            ));
         }
     }
-    if response.clicked() {
-        let at = response.interact_pointer_pos()?;
-        return rects.iter().rposition(|r| r.contains(at));
+    let mut press = KeyPress::default();
+    if let Some(at) = response.interact_pointer_pos() {
+        if response.clicked() {
+            press.picked = rects.iter().rposition(|r| r.contains(at));
+        }
+        if response.is_pointer_button_down_on() {
+            let at = pos2(at.x.clamp(map.min.x, map.max.x - 0.5), at.y);
+            press.held = rects
+                .iter()
+                .rposition(|r| r.contains(at))
+                .map(|z| (key_at(at), z));
+        }
     }
-    None
+    press
+}
+
+/// What the keymap was asked: a zone picked, and the key held down.
+#[derive(Default)]
+struct KeyPress {
+    picked: Option<usize>,
+    held: Option<(u8, usize)>,
 }
 
 /// Each channel's lowest and highest sample in `columns` columns.

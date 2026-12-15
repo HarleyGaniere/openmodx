@@ -421,6 +421,7 @@ fn main() -> eframe::Result {
                 Arc::new(RwLock::new(Default::default())),
                 Arc::new(Default::default()),
                 demo_lanes(),
+                Arc::default(),
             );
             let args: Vec<String> = std::env::args().collect();
             if let Some(name) = args

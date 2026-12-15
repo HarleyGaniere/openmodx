@@ -257,7 +257,9 @@ target/release/xdrive diff before.png after.png
    Sets and each waveform's zones drawn over the keys, with their sound;
    makes new files, and waveforms in them from WAV files, with a
    Performance that plays each; sets each
-   zone's keys, velocities, root, level, pan, tuning and loop; saves
+   zone's keys, velocities, root, level, pan, tuning and loop; plays
+   zones through the plugin's output (Play, or hold a key on the keymap
+   to hear any key); saves
    zones as WAV and the whole as a new file), Librarian (the
    MIDI and audio takes, of this project or every project, above lanes
    that record from the MODX and play back into it in time with the DAW)
