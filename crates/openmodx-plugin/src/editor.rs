@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use nih_plug_egui::egui::{self, Color32, RichText, Ui};
 
-use crate::lanes_page::LanesPage;
+use crate::lanes::Lanes;
+use crate::lanes_view::LanesView;
 use crate::librarian::Librarian;
-use crate::midi_page::MidiPage;
 use crate::modx::{Command, State};
 use crate::monitor::{Monitor, Settings};
 use crate::monitor_page::MonitorPage;
@@ -22,29 +22,16 @@ pub enum Page {
     Performance,
     Librarian,
     System,
-    Lanes,
-    Midi,
-    Monitor,
 }
 
 impl Page {
-    pub const ALL: [Page; 6] = [
-        Page::Performance,
-        Page::Librarian,
-        Page::System,
-        Page::Lanes,
-        Page::Midi,
-        Page::Monitor,
-    ];
+    pub const ALL: [Page; 3] = [Page::Performance, Page::Librarian, Page::System];
 
     pub fn name(self) -> &'static str {
         match self {
             Page::Performance => "Performance",
             Page::Librarian => "Librarian",
             Page::System => "System",
-            Page::Lanes => "Lanes",
-            Page::Midi => "MIDI",
-            Page::Monitor => "Monitor",
         }
     }
 }
@@ -59,8 +46,11 @@ pub struct Editor {
     system: SystemPage,
     performance: PerformancePage,
     monitor: MonitorPage,
-    midi: MidiPage,
-    lanes: LanesPage,
+    /// Whether the Monitor dialog is open.
+    monitor_open: bool,
+    lanes: LanesView,
+    /// A folder chooser asked for, for the project's takes.
+    choosing: Option<std::sync::mpsc::Receiver<Option<std::path::PathBuf>>>,
 }
 
 impl Editor {
@@ -70,12 +60,14 @@ impl Editor {
         kept: Arc<RwLock<Option<Vec<u8>>>>,
         monitor_settings: Arc<RwLock<Settings>>,
         monitor: Arc<Monitor>,
+        lanes: Arc<Lanes>,
     ) -> Self {
         Editor {
             port,
             monitor: MonitorPage::new(monitor_settings, monitor),
-            midi: MidiPage::default(),
-            lanes: LanesPage::default(),
+            monitor_open: false,
+            lanes: LanesView::new(lanes),
+            choosing: None,
             theme,
             page: Page::Performance,
             librarian: Librarian::default(),
@@ -89,14 +81,19 @@ impl Editor {
         self.page = page;
     }
 
+    /// Opens the Monitor dialog.
+    pub fn show_monitor(&mut self) {
+        self.monitor_open = true;
+    }
+
     /// The Performance page, to open it on a section.
     pub fn performance(&mut self) -> &mut PerformancePage {
         &mut self.performance
     }
 
-    /// The MIDI page, to open a song on it.
-    pub fn midi(&mut self) -> &mut MidiPage {
-        &mut self.midi
+    /// The lanes under the Librarian.
+    pub fn lanes(&mut self) -> &mut LanesView {
+        &mut self.lanes
     }
 
     /// The Librarian page, to open it on a bank or folder.
@@ -133,12 +130,21 @@ impl Editor {
             )
             .show(ctx, |ui| match self.page {
                 Page::Performance => self.performance.ui(ui, state, send, &pal),
-                Page::Librarian => self.librarian.ui(ui, state, send, &pal),
+                Page::Librarian => self.librarian.ui(ui, state, send, &pal, &mut self.lanes),
                 Page::System => self.system.ui(ui, state, send, &pal),
-                Page::Monitor => self.monitor.ui(ui, &pal),
-                Page::Midi => self.midi.ui(ui, state, send, &pal),
-                Page::Lanes => self.lanes.ui(ui, state, send, &pal),
             });
+
+        if self.monitor_open {
+            let mut open = true;
+            egui::Window::new("Monitor")
+                .open(&mut open)
+                .collapsible(false)
+                .resizable(false)
+                .default_width(560.0)
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                .show(ctx, |ui| self.monitor.ui(ui, &pal));
+            self.monitor_open = open;
+        }
     }
 
     fn toolbar(
@@ -157,8 +163,7 @@ impl Editor {
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                self.theme_menu(ui);
-                self.settings_menu(ui, state, send, pal);
+                self.main_menu(ui, state, send, pal);
                 ui.add_space(8.0);
                 status(ui, state, pal);
             });
@@ -168,14 +173,129 @@ impl Editor {
         }
     }
 
-    fn settings_menu(
+    /// The hamburger menu, as in KDE's apps: what isn't a page.
+    fn main_menu(
         &mut self,
         ui: &mut Ui,
         state: &State,
         send: &mut dyn FnMut(Command),
         pal: &Palette,
     ) {
-        ui.menu_button("Settings", |ui| {
+        let button = egui::Button::new("    ").min_size(egui::vec2(30.0, 26.0));
+        let r = egui::menu::menu_custom_button(ui, button, |ui| {
+            ui.set_min_width(230.0);
+            let monitoring = self.monitor.is_on();
+            if ui
+                .add(egui::Button::new("Monitor…").shortcut_text(if monitoring {
+                    "on"
+                } else {
+                    ""
+                }))
+                .on_hover_text("Hear the MODX straight from its USB audio")
+                .clicked()
+            {
+                self.monitor_open = true;
+                ui.close_menu();
+            }
+            self.project_menu(ui, state, pal);
+            ui.separator();
+            self.port_menu(ui, state, send, pal);
+            self.theme_menu(ui);
+            ui.separator();
+            if ui.button("Open the OpenMODX folder").clicked() {
+                let root = &state.folders.root;
+                let _ = std::fs::create_dir_all(root);
+                let _ = std::process::Command::new("xdg-open").arg(root).spawn();
+                ui.close_menu();
+            }
+            ui.menu_button("About OpenMODX", |ui| {
+                ui.label(RichText::new(format!("OpenMODX {}", env!("CARGO_PKG_VERSION"))).strong());
+                ui.label(
+                    RichText::new("Edit and keep the Yamaha MODX's Performances.").color(pal.dim),
+                );
+                ui.label(RichText::new("GPL-3.0-or-later").color(pal.dim));
+            });
+        });
+        // Three lines, as Breeze draws the menu icon.
+        let r = r.response.on_hover_text("Menu");
+        let c = r.rect.center();
+        let color = if r.hovered() { pal.text } else { pal.dim };
+        for dy in [-5.0, 0.0, 5.0] {
+            ui.painter().line_segment(
+                [
+                    egui::pos2(c.x - 7.0, c.y + dy),
+                    egui::pos2(c.x + 7.0, c.y + dy),
+                ],
+                egui::Stroke::new(1.5_f32, color),
+            );
+        }
+    }
+
+    /// The project's name and where its takes are kept.
+    fn project_menu(&mut self, ui: &mut Ui, state: &State, pal: &Palette) {
+        if let Some(rx) = &self.choosing {
+            if let Ok(chosen) = rx.try_recv() {
+                self.choosing = None;
+                if let Some(dir) = chosen {
+                    self.lanes.lanes().edit(|a| a.folder = Some(dir));
+                }
+            }
+        }
+        ui.menu_button("Project", |ui| {
+            let lanes = self.lanes.lanes().clone();
+            let mut arr = lanes.arrangement();
+            ui.label(RichText::new("The project's name").strong());
+            let mut name = arr.project.clone();
+            if ui
+                .add(egui::TextEdit::singleline(&mut name).hint_text("Named at the first take"))
+                .changed()
+            {
+                lanes.edit(|a| a.project = name.clone());
+            }
+            ui.add_space(4.0);
+            ui.label(RichText::new("Its takes are kept in").strong());
+            let dir = arr.dir(&state.folders);
+            ui.label(RichText::new(crate::library::short(&dir)).color(pal.dim));
+            ui.label(
+                RichText::new(format!(
+                    "and every take is copied to {} for other projects.",
+                    crate::library::short(&state.folders.midi())
+                ))
+                .color(pal.dim),
+            );
+            if ui
+                .add_enabled(self.choosing.is_none(), egui::Button::new("Keep them in the DAW project's folder…"))
+                .on_hover_text("Choose the folder the DAW project is saved in; the takes go in an OpenMODX MIDI folder there")
+                .clicked()
+            {
+                let (tx, rx) = std::sync::mpsc::channel();
+                self.choosing = Some(rx);
+                let _ = std::thread::Builder::new()
+                    .name("openmodx-choose".into())
+                    .spawn(move || {
+                        let chosen = crate::desktop::choose_folder("The DAW project's folder");
+                        let _ = tx.send(chosen.ok().flatten());
+                    });
+                ui.close_menu();
+            }
+            if arr.folder.is_some()
+                && ui
+                    .button("Keep them in the OpenMODX folder")
+                    .clicked()
+            {
+                lanes.edit(|a| a.folder = None);
+            }
+        });
+    }
+
+    fn port_menu(
+        &mut self,
+        ui: &mut Ui,
+        state: &State,
+        send: &mut dyn FnMut(Command),
+        pal: &Palette,
+    ) {
+        ui.menu_button("MIDI port", |ui| {
             ui.label(RichText::new("The MODX's MIDI port").strong());
             let current = self.port.read().unwrap().clone();
             let mut choice = current.clone();
@@ -201,28 +321,16 @@ impl Editor {
                 )
                 .color(pal.dim),
             );
-            ui.label(
-                RichText::new(format!(
-                    "Files are kept in {}.",
-                    crate::library::short(&state.folders.root)
-                ))
-                .color(pal.dim),
-            );
         });
     }
 
     fn theme_menu(&mut self, ui: &mut Ui) {
         let current = *self.theme.read().unwrap();
-        let label = match current {
-            None => "Theme: Desktop",
-            Some(Theme::Light) => "Theme: Light",
-            Some(Theme::Dark) => "Theme: Dark",
-        };
-        ui.menu_button(label, |ui| {
+        ui.menu_button("Theme", |ui| {
             for (choice, name) in [
                 (None, "Follow the desktop"),
-                (Some(Theme::Light), "Light"),
-                (Some(Theme::Dark), "Dark"),
+                (Some(Theme::Light), "Breeze Light"),
+                (Some(Theme::Dark), "Breeze Dark"),
             ] {
                 if ui.radio(current == choice, name).clicked() {
                     *self.theme.write().unwrap() = choice;

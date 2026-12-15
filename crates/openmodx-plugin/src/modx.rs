@@ -205,6 +205,8 @@ pub struct Modx {
     player: crate::song::Player,
     renderer: crate::render::Renderer,
     stop: Arc<AtomicBool>,
+    /// What's played on the MODX, for the lanes to record.
+    tap: Arc<crate::lanes::Tap>,
     tx: Mutex<Option<Sender<Command>>>,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
@@ -215,6 +217,7 @@ impl Default for Modx {
             state: Arc::new(Mutex::new(State::default())),
             player: crate::song::Player::new(),
             renderer: crate::render::Renderer::new(),
+            tap: Arc::default(),
             stop: Arc::new(AtomicBool::new(false)),
             tx: Mutex::new(None),
             thread: Mutex::new(None),
@@ -234,12 +237,23 @@ impl Modx {
         let (t, rx) = mpsc::channel();
         let state = self.state.clone();
         let stop = self.stop.clone();
+        let tap = self.tap.clone();
         let handle = std::thread::Builder::new()
             .name("openmodx-midi".into())
-            .spawn(move || Worker::new(state, stop).run(rx))
+            .spawn(move || Worker::new(state, stop, tap).run(rx))
             .expect("start the MIDI thread");
         *tx = Some(t);
         *self.thread.lock().unwrap() = Some(handle);
+    }
+
+    /// What's played on the MODX, for the lanes to record.
+    pub fn tap(&self) -> Arc<crate::lanes::Tap> {
+        self.tap.clone()
+    }
+
+    /// The MODX's port, while connected.
+    pub fn port(&self) -> Option<String> {
+        self.state.lock().unwrap().port.clone()
     }
 
     /// Whether [`Modx::start`] has been called.
@@ -329,7 +343,7 @@ struct Link {
 }
 
 impl Link {
-    fn open(port: &str) -> Result<Link, String> {
+    fn open(port: &str, tap: Arc<crate::lanes::Tap>) -> Result<Link, String> {
         let mut input = MidiInput::new(CLIENT).map_err(|e| format!("MIDI input: {e}"))?;
         input.ignore(Ignore::None);
         let output = MidiOutput::new(CLIENT).map_err(|e| format!("MIDI output: {e}"))?;
@@ -349,6 +363,7 @@ impl Link {
                 &in_port,
                 "in",
                 move |_, bytes, asm: &mut SysexAssembler| {
+                    tap.push(bytes);
                     for m in asm.push(bytes) {
                         let _ = tx.send(m);
                     }
@@ -511,7 +526,7 @@ pub fn syx_name(bytes: &[u8]) -> Option<String> {
 }
 
 /// A connection of its own to `port`, for the player.
-fn output(port: &str) -> Result<crate::song::Out, String> {
+pub fn output(port: &str) -> Result<crate::song::Out, String> {
     let output = MidiOutput::new(CLIENT).map_err(|e| format!("MIDI output: {e}"))?;
     let p = output
         .ports()
@@ -546,15 +561,17 @@ pub fn pick(ports: &[String]) -> Option<&String> {
 struct Worker {
     state: Arc<Mutex<State>>,
     stop: Arc<AtomicBool>,
+    tap: Arc<crate::lanes::Tap>,
     link: Option<Link>,
     last_look: Option<Instant>,
 }
 
 impl Worker {
-    fn new(state: Arc<Mutex<State>>, stop: Arc<AtomicBool>) -> Self {
+    fn new(state: Arc<Mutex<State>>, stop: Arc<AtomicBool>, tap: Arc<crate::lanes::Tap>) -> Self {
         Worker {
             state,
             stop,
+            tap,
             link: None,
             last_look: None,
         }
@@ -660,7 +677,7 @@ impl Worker {
             if let Some(w) = wanted {
                 self.set(|s| {
                     s.message = Some(format!(
-                        "{w} isn't there: is the MODX on? (Settings picks another port.)"
+                        "{w} isn't there: is the MODX on? (The menu picks another port.)"
                     ))
                 });
                 return false;
@@ -670,7 +687,8 @@ impl Worker {
             });
             return false;
         };
-        let result = Link::open(&port).and_then(|mut l| l.identify().map(|v| (l, v)));
+        let result =
+            Link::open(&port, self.tap.clone()).and_then(|mut l| l.identify().map(|v| (l, v)));
         match result {
             Ok((link, version)) => {
                 self.set(|s| {

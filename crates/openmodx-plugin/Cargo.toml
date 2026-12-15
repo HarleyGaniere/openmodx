@@ -27,6 +27,7 @@ rtrb = "0.3"
 # The monitor, straight to JACK or PipeWire; loaded at run time, so the
 # plugin still opens where neither is installed.
 jack = "0.11"
+libc = "0.2"
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]

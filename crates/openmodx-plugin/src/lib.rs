@@ -12,10 +12,10 @@ use nih_plug_egui::{create_egui_editor, EguiState};
 
 mod desktop;
 pub mod editor;
-pub mod lanes_page;
+pub mod lanes;
+pub mod lanes_view;
 pub mod librarian;
 pub mod library;
-pub mod midi_page;
 pub mod modx;
 pub mod monitor;
 pub mod monitor_page;
@@ -23,12 +23,16 @@ pub mod performance_page;
 pub mod render;
 pub mod song;
 pub mod system_page;
+pub mod takes;
 pub mod theme;
 
 pub struct OpenModxPlugin {
     params: Arc<PluginParams>,
     modx: Arc<modx::Modx>,
     monitor: Arc<monitor::Monitor>,
+    /// Where the DAW is, from the audio thread, for the lanes.
+    clock: Arc<lanes::Clock>,
+    lanes: Arc<lanes::Lanes>,
 }
 
 #[derive(Params)]
@@ -47,20 +51,34 @@ struct PluginParams {
     kept: Arc<RwLock<Option<Vec<u8>>>>,
     #[persist = "monitor"]
     monitor: Arc<RwLock<monitor::Settings>>,
+    /// The MIDI takes and the lanes they're on.
+    #[persist = "lanes"]
+    arrangement: Arc<RwLock<takes::Arrangement>>,
 }
 
 impl Default for OpenModxPlugin {
     fn default() -> Self {
+        let arrangement = Arc::new(RwLock::new(takes::Arrangement::default()));
+        let modx = Arc::new(modx::Modx::default());
+        let clock = Arc::new(lanes::Clock::default());
+        let lanes = Arc::new(lanes::Lanes::new(
+            arrangement.clone(),
+            clock.clone(),
+            modx.tap(),
+        ));
         Self {
             params: Arc::new(PluginParams {
+                arrangement,
                 editor_state: EguiState::from_size_resizable(1100, 720, 760, 480),
                 theme: Arc::new(RwLock::new(None)),
                 monitor: Arc::new(RwLock::new(monitor::Settings::default())),
                 port: Arc::new(RwLock::new(None)),
                 kept: Arc::new(RwLock::new(None)),
             }),
-            modx: Arc::new(modx::Modx::default()),
+            modx,
             monitor: Arc::new(monitor::Monitor::default()),
+            clock,
+            lanes,
         }
     }
 }
@@ -70,6 +88,12 @@ impl OpenModxPlugin {
     fn start_modx(&self) {
         let fresh = !self.modx.started();
         self.modx.start();
+        let modx = self.modx.clone();
+        self.lanes.start(
+            library::Folders::default(),
+            Box::new(move || modx.port()),
+            Box::new(|port| modx::output(port)),
+        );
         if fresh {
             if let Some(p) = self.params.port.read().unwrap().clone() {
                 self.modx.send(modx::Command::UsePort(Some(p)));
@@ -120,6 +144,7 @@ impl Plugin for OpenModxPlugin {
             self.params.kept.clone(),
             self.params.monitor.clone(),
             self.monitor.clone(),
+            self.lanes.clone(),
         ));
         create_egui_editor(
             self.params.editor_state.clone(),
@@ -139,8 +164,19 @@ impl Plugin for OpenModxPlugin {
         &mut self,
         _buffer: &mut Buffer,
         _aux: &mut AuxiliaryBuffers,
-        _context: &mut impl ProcessContext<Self>,
+        context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
+        let t = context.transport();
+        let sig = (
+            t.time_sig_numerator.unwrap_or(4).max(1) as u32,
+            t.time_sig_denominator.unwrap_or(4).max(1) as u32,
+        );
+        self.clock.store(
+            t.tempo.unwrap_or(120.0),
+            sig,
+            t.pos_beats().unwrap_or(0.0),
+            t.playing,
+        );
         // The audio passes through untouched.
         ProcessStatus::Normal
     }

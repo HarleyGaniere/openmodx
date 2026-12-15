@@ -26,20 +26,21 @@ impl MonitorPage {
         }
     }
 
+    /// Whether the monitor is switched on.
+    pub fn is_on(&self) -> bool {
+        self.settings.read().unwrap().on
+    }
+
     pub fn ui(&mut self, ui: &mut Ui, pal: &Palette) {
         let before = self.settings.read().unwrap().clone();
         let mut s = before.clone();
         let status = self.monitor.status();
 
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Monitor").size(22.0).color(pal.text));
-            ui.add_space(8.0);
-            ui.label(
-                RichText::new("Hear the MODX straight from its USB audio, not through the DAW.")
-                    .color(pal.dim),
-            );
-        });
-        ui.add_space(12.0);
+        ui.label(
+            RichText::new("Hear the MODX straight from its USB audio, not through the DAW.")
+                .color(pal.dim),
+        );
+        ui.add_space(8.0);
 
         egui::Frame::NONE
             .fill(pal.view)

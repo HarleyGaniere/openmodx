@@ -1,5 +1,6 @@
 //! The Librarian page: the MODX's banks on the left with the computer's
-//! Performance and MIDI files under them, and what's picked on the right.
+//! Performance files and MIDI takes under them, what's picked on the
+//! right, and the lanes along the bottom.
 //!
 //! Reading names and choosing a Performance only read from the MODX and
 //! change what it plays. Playing a file replaces the Performance being
@@ -11,6 +12,7 @@ use std::path::PathBuf;
 use modx_sysex::performance::{Slot, NAME_LEN};
 use nih_plug_egui::egui::{self, Color32, RichText, Ui};
 
+use crate::lanes_view::LanesView;
 use crate::library::{date, short, Bank, Entry};
 use crate::modx::{Command, Source, State};
 use crate::theme::{self, Palette};
@@ -20,6 +22,9 @@ use crate::theme::{self, Palette};
 pub enum View {
     Bank(Bank),
     Files,
+    /// The project's MIDI takes.
+    Takes,
+    /// Every take and MIDI file, in the OpenMODX folder's MIDI folder.
     Midi,
 }
 
@@ -48,6 +53,8 @@ pub struct Librarian {
     file: Option<PathBuf>,
     search: String,
     ask: Option<Ask>,
+    /// How the last action on the MIDI library went.
+    note: Option<String>,
     /// The Preset banks to list. The MODX has 16 unless a firmware adds
     /// more, which show once read.
     presets: u8,
@@ -61,6 +68,7 @@ impl Default for Librarian {
             file: None,
             search: String::new(),
             ask: None,
+            note: None,
             presets: 16,
         }
     }
@@ -69,7 +77,14 @@ impl Default for Librarian {
 const ROW: f32 = 24.0;
 
 impl Librarian {
-    pub fn ui(&mut self, ui: &mut Ui, state: &State, send: &mut dyn FnMut(Command), pal: &Palette) {
+    pub fn ui(
+        &mut self,
+        ui: &mut Ui,
+        state: &State,
+        send: &mut dyn FnMut(Command),
+        pal: &Palette,
+        lanes: &mut LanesView,
+    ) {
         let connected = state.port.is_some();
         egui::TopBottomPanel::bottom("librarian-status")
             .frame(egui::Frame::NONE.inner_margin(egui::Margin {
@@ -77,6 +92,16 @@ impl Librarian {
                 ..Default::default()
             }))
             .show_inside(ui, |ui| status_line(ui, state, pal));
+        let tall = ui.available_height();
+        egui::TopBottomPanel::bottom("librarian-lanes")
+            .resizable(true)
+            .default_height((tall * 0.45).max(200.0))
+            .height_range(150.0..=(tall - 160.0).max(160.0))
+            .frame(egui::Frame::NONE.inner_margin(egui::Margin {
+                top: 10,
+                ..Default::default()
+            }))
+            .show_inside(ui, |ui| lanes.ui(ui, state, send, pal));
         egui::SidePanel::left("librarian-banks")
             .resizable(false)
             .exact_width(190.0)
@@ -84,7 +109,7 @@ impl Librarian {
                 right: 12,
                 ..Default::default()
             }))
-            .show_inside(ui, |ui| self.sidebar(ui, state, pal));
+            .show_inside(ui, |ui| self.sidebar(ui, state, pal, lanes));
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show_inside(ui, |ui| {
@@ -94,14 +119,15 @@ impl Librarian {
                     match self.view {
                         View::Bank(bank) => self.bank(ui, bank, state, send, pal, connected),
                         View::Files => self.files(ui, state, send, pal, connected),
-                        View::Midi => self.midi(ui, state, send, pal),
+                        View::Takes => self.takes(ui, state, send, pal, lanes),
+                        View::Midi => self.midi(ui, state, send, pal, lanes),
                     }
                 }
             });
         self.asking(ui.ctx(), state, send, pal);
     }
 
-    fn sidebar(&mut self, ui: &mut Ui, state: &State, pal: &Palette) {
+    fn sidebar(&mut self, ui: &mut Ui, state: &State, pal: &Palette, lanes: &LanesView) {
         ui.add(
             egui::TextEdit::singleline(&mut self.search)
                 .hint_text("Search")
@@ -145,8 +171,21 @@ impl Librarian {
                     {
                         self.show(View::Files);
                     }
+                    let takes = format!("{}", lanes.lanes().arrangement().takes.len());
+                    if side_row(
+                        ui,
+                        "This project's takes",
+                        &takes,
+                        self.showing(View::Takes),
+                        pal,
+                    )
+                    .clicked()
+                    {
+                        self.show(View::Takes);
+                    }
                     let midi = format!("{}", state.midi.len());
-                    if side_row(ui, "MIDI files", &midi, self.showing(View::Midi), pal).clicked() {
+                    if side_row(ui, "MIDI library", &midi, self.showing(View::Midi), pal).clicked()
+                    {
                         self.show(View::Midi);
                     }
                 });
@@ -528,9 +567,130 @@ impl Librarian {
         });
     }
 
-    fn midi(&mut self, ui: &mut Ui, state: &State, send: &mut dyn FnMut(Command), pal: &Palette) {
+    /// The project's takes: what's been recorded, and MIDI files brought
+    /// in from the library.
+    fn takes(
+        &mut self,
+        ui: &mut Ui,
+        state: &State,
+        send: &mut dyn FnMut(Command),
+        pal: &Palette,
+        lanes: &mut LanesView,
+    ) {
+        let mut arr = lanes.lanes().arrangement();
+        let dir = arr.dir(&state.folders);
+        let picked = arr
+            .takes
+            .iter()
+            .find(|t| self.file.as_ref() == Some(&t.file))
+            .cloned();
         ui.horizontal(|ui| {
-            ui.label(RichText::new("MIDI files").size(22.0).color(pal.text));
+            ui.label(
+                RichText::new("This project's takes")
+                    .size(22.0)
+                    .color(pal.text),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .button("Open the folder")
+                    .on_hover_text("Drag takes from there onto the DAW's tracks")
+                    .clicked()
+                {
+                    let _ = std::fs::create_dir_all(&dir);
+                    let _ = std::process::Command::new("xdg-open").arg(&dir).spawn();
+                }
+                if let Some(t) = &picked {
+                    if ui
+                        .button("Forget")
+                        .on_hover_text(
+                            "Take it out of the project and off the lanes; the file stays",
+                        )
+                        .clicked()
+                    {
+                        let id = t.id;
+                        lanes.lanes().edit(|a| a.forget(id));
+                        self.file = None;
+                    }
+                    preview_buttons(ui, state, send, &t.file);
+                    if ui
+                        .button(format!("Place on lane {}", lanes.lane + 1))
+                        .on_hover_text("At the play position")
+                        .clicked()
+                    {
+                        lanes.place(t.id);
+                    }
+                }
+            });
+        });
+        let where_ = if arr.folder.is_some() {
+            format!("{} (the folder chosen for the project)", short(&dir))
+        } else {
+            short(&dir)
+        };
+        ui.label(RichText::new(where_).color(pal.dim));
+        ui.add_space(8.0);
+        let cols = [250.0, 80.0, 90.0, 140.0];
+        let height = ui.available_height() - 4.0;
+        list_frame(ui, pal, |ui| {
+            ui.set_height(height);
+            header_row(ui, pal, &cols, ["Name", "Bars", "Channels", "Recorded"]);
+            if arr.takes.is_empty() {
+                empty(
+                    ui,
+                    pal,
+                    "No takes yet. Arm a lane (R), press Record, and play the MODX while the DAW or the lanes play.",
+                );
+            }
+            let bar = arr.bar_beats();
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show_rows(ui, ROW, arr.takes.len(), |ui, range| {
+                    for i in range {
+                        let t = &arr.takes[i];
+                        let is = self.file.as_ref() == Some(&t.file);
+                        let channels = t
+                            .channels
+                            .iter()
+                            .map(|c| (c + 1).to_string())
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        let r = row5(
+                            ui,
+                            pal,
+                            &cols,
+                            i,
+                            is,
+                            [
+                                cell(&t.name, pal, is, false),
+                                cell(&format!("{:.1}", t.beats / bar), pal, is, true),
+                                cell(&channels, pal, is, true),
+                                cell(&t.date, pal, is, true),
+                                cell(&format!("{} notes", t.notes), pal, is, true),
+                            ],
+                        );
+                        if r.clicked() {
+                            self.file = Some(t.file.clone());
+                        }
+                        if r.double_clicked() {
+                            lanes.place(t.id);
+                        }
+                    }
+                });
+        });
+    }
+
+    /// The MIDI folder: every take recorded, from any project, and MIDI
+    /// files added.
+    fn midi(
+        &mut self,
+        ui: &mut Ui,
+        state: &State,
+        send: &mut dyn FnMut(Command),
+        pal: &Palette,
+        lanes: &mut LanesView,
+    ) {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("MIDI library").size(22.0).color(pal.text));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("Look again").clicked() {
                     send(Command::Rescan);
@@ -538,12 +698,43 @@ impl Librarian {
                 if ui.button("Add a file…").clicked() {
                     send(Command::Import { midi: true });
                 }
+                if let Some(f) = self.file.clone().filter(|f| state.midi.iter().any(|m| &m.path == f)) {
+                    preview_buttons(ui, state, send, &f);
+                    if ui
+                        .button("Use in this project")
+                        .on_hover_text(format!(
+                            "Copy it into the project's takes and place it on lane {} at the play position",
+                            lanes.lane + 1
+                        ))
+                        .clicked()
+                    {
+                        let result = lanes
+                            .lanes()
+                            .edit(|a| crate::lanes::import(a, &state.folders, &f));
+                        match result {
+                            Ok(id) => {
+                                lanes.place(id);
+                                self.note = Some(format!("Added {} to the project.", short(&f)));
+                            }
+                            Err(e) => self.note = Some(e),
+                        }
+                    }
+                }
             });
         });
-        ui.label(RichText::new(short(&state.folders.midi())).color(pal.dim));
+        ui.label(
+            RichText::new(format!(
+                "{}: every take recorded, from any project, and MIDI files added",
+                short(&state.folders.midi())
+            ))
+            .color(pal.dim),
+        );
+        if let Some(n) = &self.note {
+            ui.label(RichText::new(n).color(pal.dim));
+        }
         ui.add_space(8.0);
         let cols = [300.0, 90.0];
-        let height = ui.available_height() - 30.0;
+        let height = ui.available_height() - 4.0;
         let files = state.midi.clone();
         list_frame(ui, pal, |ui| {
             ui.set_height(height);
@@ -552,7 +743,7 @@ impl Librarian {
                 empty(
                     ui,
                     pal,
-                    "No MIDI files yet. Add a .mid file, or put some in the folder.",
+                    "No MIDI files yet. Takes recorded on the lanes are copied here; add a .mid file, or put some in the folder.",
                 );
             }
             egui::ScrollArea::vertical()
@@ -583,15 +774,11 @@ impl Librarian {
                         );
                         if r.clicked() {
                             self.file = Some(f.path.clone());
+                            self.note = None;
                         }
                     }
                 });
         });
-        ui.add_space(6.0);
-        ui.label(
-            RichText::new("Opening, editing and rendering them comes with the MIDI page.")
-                .color(pal.dim),
-        );
     }
 
     /// The question before playing a file or storing, as a dialog.
@@ -924,6 +1111,59 @@ fn slot_row_named(
                 pal.accent,
             );
         }
+    }
+    r
+}
+
+/// Play and Stop for a MIDI file, into the MODX as it's set up now.
+fn preview_buttons(
+    ui: &mut Ui,
+    state: &State,
+    send: &mut dyn FnMut(Command),
+    file: &std::path::Path,
+) {
+    if state.playing.is_some() {
+        if ui.button("Stop").clicked() {
+            send(Command::StopSong);
+        }
+    } else if ui
+        .add_enabled(state.port.is_some(), egui::Button::new("Play"))
+        .on_hover_text("Play it into the MODX, on the channels it was recorded on")
+        .clicked()
+    {
+        if let Ok(song) = crate::song::Song::load(file) {
+            send(Command::PlaySong {
+                song: std::sync::Arc::new(song),
+                from: 0.0,
+            });
+        }
+    }
+}
+
+/// A list row of five cells; clickable.
+fn row5(
+    ui: &mut Ui,
+    pal: &Palette,
+    cols: &[f32],
+    i: usize,
+    picked: bool,
+    cells: [RichText; 5],
+) -> egui::Response {
+    let [a, b, c, d, e] = cells;
+    let r = row(ui, pal, cols, i, picked, [a, b, c, d]);
+    let x = r.rect.left() + 10.0 + cols.iter().sum::<f32>();
+    if x < r.rect.right() - 20.0 {
+        let galley = egui::WidgetText::from(e).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Truncate),
+            r.rect.right() - x - 10.0,
+            egui::TextStyle::Body,
+        );
+        ui.painter().galley(
+            egui::pos2(x, r.rect.center().y - galley.size().y / 2.0),
+            galley,
+            pal.text,
+        );
     }
     r
 }

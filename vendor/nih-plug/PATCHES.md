@@ -16,3 +16,4 @@ Host-driven editor resizing, so the plugin window follows the DAW's window:
   ask the editor.
 - `nih_plug_egui`: `EguiState::from_size_resizable()` takes a minimum size; the editor
   accepts any size from there up and applies it on its next frame.
+- Two small fixes so newer compilers build it without warnings.

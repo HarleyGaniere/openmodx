@@ -240,6 +240,10 @@ impl Folders {
     pub fn backups(&self) -> PathBuf {
         self.root.join("Backups")
     }
+    /// A project's folder.
+    pub fn project(&self, name: &str) -> PathBuf {
+        self.root.join("Projects").join(safe_name(name, "Project"))
+    }
     /// Audio takes rendered from MIDI files through the MODX.
     pub fn renders(&self) -> PathBuf {
         self.root.join("Renders")
@@ -260,22 +264,7 @@ impl Folders {
 
     /// A new file in `dir` named after `name`, not overwriting one there.
     pub fn new_file(dir: &Path, name: &str, ext: &str) -> PathBuf {
-        let base: String = name
-            .trim()
-            .chars()
-            .map(|c| {
-                if c.is_alphanumeric() || " -_+&()".contains(c) {
-                    c
-                } else {
-                    '_'
-                }
-            })
-            .collect();
-        let base = if base.trim().is_empty() {
-            "Performance".to_string()
-        } else {
-            base.trim().to_string()
-        };
+        let base = safe_name(name, "Performance");
         let mut path = dir.join(format!("{base}.{ext}"));
         let mut n = 2;
         while path.exists() {
@@ -283,6 +272,27 @@ impl Folders {
             n += 1;
         }
         path
+    }
+}
+
+/// `name` with only characters safe in a file name, or `otherwise`.
+pub fn safe_name(name: &str, otherwise: &str) -> String {
+    let base: String = name
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || " -_+&().".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let base = base.trim().trim_start_matches('.').to_string();
+    if base.is_empty() {
+        otherwise.to_string()
+    } else {
+        base
     }
 }
 
@@ -387,6 +397,39 @@ pub fn midi_files(dir: &Path) -> Vec<MidiFile> {
 /// Today's date as YYYY-MM-DD (UTC), for backup names.
 pub fn today() -> String {
     date(SystemTime::now())
+}
+
+/// The local date and time as `2026-12-15 14.03`, for names.
+pub fn now() -> String {
+    let secs = SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let offset = utc_offset(secs);
+    let local = secs + offset;
+    let (y, m, d) = civil(local.div_euclid(86_400));
+    let s = local.rem_euclid(86_400);
+    format!("{y:04}-{m:02}-{d:02} {:02}.{:02}", s / 3600, s / 60 % 60)
+}
+
+/// Seconds the local time is ahead of UTC at `secs`.
+#[cfg(target_os = "linux")]
+fn utc_offset(secs: i64) -> i64 {
+    // SAFETY: localtime_r only writes the tm it's given.
+    unsafe {
+        let t = secs as libc::time_t;
+        let mut tm: libc::tm = std::mem::zeroed();
+        if libc::localtime_r(&t, &mut tm).is_null() {
+            0
+        } else {
+            tm.tm_gmtoff
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn utc_offset(_: i64) -> i64 {
+    0
 }
 
 /// A time's date as YYYY-MM-DD (UTC).
