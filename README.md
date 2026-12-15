@@ -223,7 +223,9 @@ target/release/xdrive diff before.png after.png
    dark, following the desktop, and follows the DAW's window size. Its
    pages: Performance (the MODX's Presets, Libraries and User banks as a
    tree to choose from, then all 16 Parts of the one playing: add, move
-   and remove them, and every mapped parameter, editable), Librarian (the
+   and remove them, and every mapped parameter, editable), Live Sets (the
+   Preset, User and Library Live Set banks, their pages and slots; the User
+   banks can be changed, with a backup first), Librarian (the
    MIDI and audio takes, of this project or every project, above lanes
    that record from the MODX and play back into it in time with the DAW)
    and Utility (the MODX's UTILITY settings). A hamburger menu holds the

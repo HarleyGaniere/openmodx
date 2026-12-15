@@ -16,6 +16,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
+use modx_sysex::liveset::{self, Bank as LiveBank, LiveSet};
 use modx_sysex::params::{Kind, Param};
 use modx_sysex::performance::{part_common, Performance, Slot};
 use modx_sysex::{system, values, Address, BulkDump, Message, SysexAssembler};
@@ -76,6 +77,10 @@ pub struct State {
     pub ports: Vec<String>,
     /// The port picked in Settings; `None` finds the MODX by itself.
     pub wanted: Option<String>,
+    /// The Live Set banks read.
+    pub live_sets: Arc<crate::livesets::LiveSets>,
+    /// The Live Set bank being read or written.
+    pub live_busy: Option<LiveBank>,
 }
 
 /// The parts of a Performance the editor shows.
@@ -164,6 +169,14 @@ pub enum Command {
     },
     /// Look at the folders again.
     Rescan,
+    /// Read Live Set banks: one, or with `None` every one there is.
+    ReadLiveSets(Option<LiveBank>),
+    /// Make a User Live Set bank as `set` is, by parameter changes. What
+    /// it held is saved in the Backups folder first.
+    WriteLiveSet {
+        bank: LiveBank,
+        set: Arc<LiveSet>,
+    },
     /// Stop reading a bank, after the slot being read.
     Stop,
     /// Read every System and Sequencer setting.
@@ -452,8 +465,19 @@ impl Link {
     /// The messages `slot` answers with, header to footer, as they came;
     /// `None` when it doesn't answer, which is how an empty slot is told.
     fn read_raw(&mut self, slot: Slot) -> Result<Option<Vec<Vec<u8>>>, String> {
+        self.read_between(slot.header(), slot.footer(), &slot.to_string())
+    }
+
+    /// What a bulk request for `header` answers with, up to `footer`.
+    fn read_between(
+        &mut self,
+        header: Address,
+        footer: Address,
+        what: &str,
+    ) -> Result<Option<Vec<Vec<u8>>>, String> {
+        let slot = what;
         self.drain();
-        self.send(&Message::bulk_request(DEVICE, slot.header()))?;
+        self.send(&Message::bulk_request(DEVICE, header))?;
         let mut got = Vec::new();
         let start = Instant::now();
         loop {
@@ -465,7 +489,7 @@ impl Link {
                 break;
             };
             if let Ok(Message::BulkDump(d)) = Message::decode(&m) {
-                let end = d.address == slot.footer();
+                let end = d.address == footer;
                 got.push(m);
                 if end {
                     return Ok(Some(got));
@@ -510,6 +534,20 @@ impl Link {
             std::thread::sleep(GAP);
         }
         Ok(())
+    }
+
+    /// Points the Live Set addresses at `bank` and reads it whole.
+    fn read_live(&mut self, bank: LiveBank) -> Result<LiveSet, String> {
+        self.send(&Message::parameter_change(
+            DEVICE,
+            liveset::SELECT,
+            vec![bank.number()],
+        ))?;
+        std::thread::sleep(Duration::from_millis(30));
+        let raw = self
+            .read_between(liveset::HEADER, liveset::FOOTER, &bank.name())?
+            .ok_or_else(|| format!("Live Set {}: the MODX didn't answer", bank.name()))?;
+        LiveSet::from_dumps(&library::dumps_of(&raw.concat()))
     }
 
     /// Bank Select MSB, LSB and Program Change on `channel` (0..15).
@@ -602,7 +640,10 @@ impl Worker {
     }
 
     fn run(mut self, rx: Receiver<Command>) {
-        self.set(|s| s.banks = Arc::new(Banks::load()));
+        self.set(|s| {
+            s.banks = Arc::new(Banks::load());
+            s.live_sets = Arc::new(crate::livesets::LiveSets::load());
+        });
         rescan(&self.state);
         loop {
             let due = self.last_look.is_none_or(|t| t.elapsed() >= LOOK_EVERY);
@@ -647,6 +688,8 @@ impl Worker {
                     .spawn(move || import(&state, midi));
             }
             Command::ReadBank { bank, again } => self.read_bank(bank, again),
+            Command::ReadLiveSets(bank) => self.read_live_sets(bank),
+            Command::WriteLiveSet { bank, set } => self.write_live_set(bank, &set),
             Command::ReadSystem => self.read_system(),
             Command::SetSystem { address, value } => self.set_system(address, value),
             Command::SetParam { param, part, value } => self.set_param(param, part, value),
@@ -974,6 +1017,113 @@ impl Worker {
             bank.name(),
             if stopped { "stopped" } else { "read" },
         ));
+    }
+
+    /// Reads Live Set banks. A Library without one leaves the MODX on the
+    /// bank it was on, so each Library is read just after the Preset bank
+    /// and is missing if it reads the same.
+    fn read_live_sets(&mut self, only: Option<LiveBank>) {
+        let banks: Vec<LiveBank> = match only {
+            Some(b) => vec![b],
+            None => LiveBank::all().collect(),
+        };
+        let mut sets = (*self.state.lock().unwrap().live_sets).clone();
+        let mut message = None;
+        let mut read = 0;
+        for bank in banks {
+            if self.link.is_none() {
+                break;
+            }
+            self.set(|s| s.live_busy = Some(bank));
+            let result = (|| {
+                let link = self.link()?;
+                if let LiveBank::Library(_) = bank {
+                    let preset = link.read_live(LiveBank::Preset)?;
+                    let set = link.read_live(bank)?;
+                    Ok(if set == preset { None } else { Some(set) })
+                } else {
+                    link.read_live(bank).map(Some)
+                }
+            })();
+            match result {
+                Ok(Some(set)) => {
+                    sets.missing.remove(&bank);
+                    sets.banks.insert(bank, set);
+                    read += 1;
+                }
+                Ok(None) => {
+                    sets.banks.remove(&bank);
+                    sets.missing.insert(bank);
+                }
+                Err(e) => {
+                    message = Some(e);
+                    break;
+                }
+            }
+            let snapshot = Arc::new(sets.clone());
+            self.set(|s| s.live_sets = snapshot);
+        }
+        sets.save();
+        self.set(|s| {
+            s.live_busy = None;
+            s.done = Some(message.unwrap_or_else(|| match only {
+                Some(b) => format!("Live Set {} read.", b.name()),
+                None => format!("{read} Live Set banks read."),
+            }));
+        });
+    }
+
+    fn write_live_set(&mut self, bank: LiveBank, to: &LiveSet) {
+        let result = (|| -> Result<String, String> {
+            if !bank.writable() {
+                return Err(format!("{} can't be changed.", bank.name()));
+            }
+            self.set(|s| {
+                s.live_busy = Some(bank);
+                s.doing = Some(format!("Saving what Live Set {} holds first…", bank.name()));
+            });
+            let folders = self.state.lock().unwrap().folders.clone();
+            folders.make().map_err(|e| e.to_string())?;
+            let now = self.link()?.read_live(bank)?;
+            let label = format!("{} Live Set {} {}", today(), bank.name(), now.name);
+            let path = Folders::new_file(&folders.backups(), label.trim_end(), "syx");
+            std::fs::write(&path, crate::livesets::syx(&now))
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            let changes = now.changes(to);
+            self.set(|s| {
+                s.doing = Some(format!(
+                    "Writing {} changes to Live Set {}…",
+                    changes.len(),
+                    bank.name()
+                ))
+            });
+            let link = self.link()?;
+            for (address, byte) in &changes {
+                link.send(&Message::parameter_change(DEVICE, *address, vec![*byte]))?;
+                std::thread::sleep(Duration::from_millis(3));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+            let back = link.read_live(bank)?;
+            let left = back.changes(to).len();
+            let mut sets = (*self.state.lock().unwrap().live_sets).clone();
+            sets.banks.insert(bank, back);
+            sets.save();
+            self.set(|s| s.live_sets = Arc::new(sets));
+            let kept = format!("What it held is in {}.", library::short(&path));
+            Ok(if left == 0 {
+                format!("Live Set {} changed. {kept}", bank.name())
+            } else {
+                format!(
+                    "Live Set {}: {left} values didn't take; it reads back as the MODX has it. {kept}",
+                    bank.name()
+                )
+            })
+        })();
+        self.set(|s| {
+            s.live_busy = None;
+            s.doing = None;
+            s.done = Some(result.unwrap_or_else(|e| e));
+        });
     }
 
     fn link(&mut self) -> Result<&mut Link, String> {

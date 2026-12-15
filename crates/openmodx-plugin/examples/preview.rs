@@ -73,8 +73,91 @@ fn demo() -> State {
         midi: Arc::new(demo_midi()),
         system: Arc::new(demo_system()),
         edit: Some(Arc::new(demo_edit())),
+        live_sets: Arc::new(demo_live_sets()),
         ..State::default()
     }
+}
+
+/// Live Set banks like the MODX's: the Preset bank's pages, User 1 as
+/// read from a MODX, and two Libraries with Live Sets.
+fn demo_live_sets() -> openmodx_plugin::livesets::LiveSets {
+    use modx_sysex::liveset::{Bank as L, LiveSet};
+    let mut out = openmodx_plugin::livesets::LiveSets::default();
+    let mut preset = LiveSet {
+        name: "Preset".into(),
+        ..Default::default()
+    };
+    for (p, name) in [
+        "Best of MODX 1",
+        "Best of MODX 2",
+        "Best of V2.5",
+        "Spiralizer + Synth",
+        "Motion Synth",
+        "FM",
+        "Motion Control",
+        "KEYBOARD 1",
+        "KEYBOARD 2",
+        "ORGAN",
+        "SYNTH 1",
+        "SYNTH 2",
+        "SYNTH 3",
+        "ORCHESTRA",
+        "GUITAR/BASS",
+        "C.PERC/DRUM&PERC",
+    ]
+    .iter()
+    .enumerate()
+    {
+        preset.pages[p] = name.to_string();
+    }
+    let names = [
+        ("A.PIANO CFX+FM EP", 4),
+        ("SYN PAD w/ Auto SK", 6),
+        ("CHILL OUT Style ARP", 15),
+        ("DANCE Style ARP", 1),
+        ("E.PIANO RD", 4),
+        ("SYN PAD", 6),
+        ("SYN PAD", 6),
+        ("DANCE Style ARP", 1),
+        ("E.PIANO WR", 4),
+        ("STRINGS Ensemble", 11),
+        ("SYN PAD", 6),
+        ("SYN PAD", 6),
+        ("ORGAN", 7),
+        ("E.GUITAR Clean", 5),
+        ("SYN COMP", 8),
+        ("SYN COMP w/ M.SEQ", 8),
+    ];
+    for (i, (name, color)) in names.iter().enumerate() {
+        let s = preset.slot_mut(0, i as u8);
+        s.set_performance(Some(Slot::Preset(1, i as u8 + 1)));
+        s.set_name(name);
+        s.set_color(*color);
+        s.set_volume(100 + (i as u8 * 3) % 27);
+    }
+    out.banks.insert(L::Preset, preset);
+    let raw = include_bytes!("../../modx-sysex/tests/data/liveset-user1.syx");
+    let mut user = openmodx_plugin::livesets::parse(raw).unwrap();
+    for i in 3..9u8 {
+        let s = user.slot_mut(0, i);
+        s.set_performance(Some(Slot::Preset(1, i + 4)));
+        s.set_color(i);
+    }
+    user.slot_mut(0, 4).set_name("Verse pad");
+    out.banks.insert(L::User(1), user);
+    for (n, name) in [(7, "SFAM"), (8, "IMAGES&WORDS")] {
+        out.banks.insert(
+            L::Library(n),
+            LiveSet {
+                name: name.into(),
+                ..Default::default()
+            },
+        );
+    }
+    for n in 1..=6 {
+        out.missing.insert(L::Library(n));
+    }
+    out
 }
 
 fn filled(name: &str, parts: u8, category: &str) -> Entry {

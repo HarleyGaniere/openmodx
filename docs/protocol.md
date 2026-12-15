@@ -1062,3 +1062,33 @@ held first. Renaming is confirmed too: the same file stored again with
 Plain MIDI on channel 1: Bank Select MSB (CC 0) 64, Bank Select LSB
 (CC 32), then Program Change. The editor sent LSB 0 with programs 0 and 1,
 and LSB 79 with program 127.
+
+## Live Sets (confirmed)
+
+From a relay capture of another Live Set editor, then read back.
+
+- Parameter `09 00 00` says which Live Set bank the addresses below mean:
+  0 Preset, 1..8 User 1..8, 9..16 Library 1..8. It can't be read back. A
+  Library with no Live Set ignores it, so the bank stays as it was (here
+  Library 7 = 0F was "SFAM" and Library 8 = 10 "IMAGES&WORDS"; 9..0E left
+  it on the bank before). The other editor also sets `09 00 01` = 0 now
+  and then; what it does isn't known.
+- A bulk request for `0E 51 00` reads that bank whole: 275 dumps, the
+  header, the bank name `02 00`, the 16 page names `03 0p`, the 256 slots
+  `04 ps` (pages 1..8) and `05 ps` (9..16), the footer `0F 51 00`.
+  `0E 54 pp` reads page pp + 1 alone (its name and 16 slots). Asking for
+  `02 00 00` etc. by bulk request gets no answer; by parameter request
+  one byte at a time it does.
+- A slot is 30 bytes: name (20, empty for the Performance's own), colour
+  `14` (0..15; the Preset bank uses 1..15), Bank Select MSB `15` (64) and
+  LSB `16` (the Performance bulk header's bank byte), Program `17`, volume
+  `18`, `19` 1 when the slot holds a Performance, and 4 bytes `1A`..`1D`
+  left at 0. An empty slot is all 0 but volume 100.
+- Parameter changes to these addresses change a User bank straight away:
+  the other editor wrote one byte at a time, a name as 20 bytes padded
+  with spaces, and MSB, LSB and Program together. Bank 2 renamed "Test",
+  its pages "Test Page" and "Test Page 2", and slot 1 "Test Live Set Name"
+  playing PRE8:1 all read back so.
+- The other editor plays a slot with Bank Select MSB 62 (`3E`), LSB the
+  page (0..15) and Program Change the slot, and plays a Performance with
+  MSB 64 as usual.

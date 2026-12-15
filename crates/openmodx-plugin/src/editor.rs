@@ -20,16 +20,23 @@ use crate::theme::{self, Palette, Theme};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Performance,
+    LiveSets,
     Librarian,
     Utility,
 }
 
 impl Page {
-    pub const ALL: [Page; 3] = [Page::Performance, Page::Librarian, Page::Utility];
+    pub const ALL: [Page; 4] = [
+        Page::Performance,
+        Page::LiveSets,
+        Page::Librarian,
+        Page::Utility,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Page::Performance => "Performance",
+            Page::LiveSets => "Live Sets",
             Page::Librarian => "Librarian",
             Page::Utility => "Utility",
         }
@@ -44,6 +51,7 @@ pub struct Editor {
     page: Page,
     librarian: Librarian,
     system: SystemPage,
+    live_sets: crate::live_sets_page::LiveSetsPage,
     performance: PerformancePage,
     monitor: MonitorPage,
     /// Whether the Monitor dialog is open.
@@ -76,6 +84,7 @@ impl Editor {
             page: Page::Performance,
             librarian: Librarian::default(),
             system: SystemPage::default(),
+            live_sets: Default::default(),
             performance: PerformancePage::new(kept),
         }
     }
@@ -134,6 +143,7 @@ impl Editor {
             )
             .show(ctx, |ui| match self.page {
                 Page::Performance => self.performance.ui(ui, state, send, &pal),
+                Page::LiveSets => self.live_sets.ui(ui, state, send, &pal),
                 Page::Librarian => self.librarian.ui(ui, state, send, &pal, &mut self.lanes),
                 Page::Utility => self.system.ui(ui, state, send, &pal),
             });

@@ -205,7 +205,15 @@ impl Browser {
         let mut cs =
             egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, playing);
         let header = cs.show_header(ui, |ui| {
-            let r = self.head_label(ui, &key, format!("Library {number}"), pal);
+            // A Library's Live Set carries its name.
+            let default = state
+                .live_sets
+                .banks
+                .get(&modx_sysex::liveset::Bank::Library(number))
+                .map(|s| s.name.clone())
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| format!("Library {number}"));
+            let r = self.head_label(ui, &key, default, pal);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_space(6.0);
                 let count = if read == 0 {

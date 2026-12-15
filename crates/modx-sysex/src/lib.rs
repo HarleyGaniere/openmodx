@@ -23,6 +23,7 @@ pub mod catalog;
 pub mod control;
 pub mod drum;
 pub mod effects;
+pub mod liveset;
 pub mod params;
 pub mod performance;
 pub mod sequence;

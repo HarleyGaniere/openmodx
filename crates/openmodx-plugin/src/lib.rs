@@ -17,6 +17,8 @@ pub mod lanes;
 pub mod lanes_view;
 pub mod librarian;
 pub mod library;
+pub mod live_sets_page;
+pub mod livesets;
 pub mod modx;
 pub mod monitor;
 pub mod monitor_page;
