@@ -19,6 +19,7 @@
 //! data and checksum add up to 0 in their lower 7 bits. The byte count is
 //! not part of the checksum.
 
+pub mod catalog;
 pub mod control;
 pub mod drum;
 pub mod effects;
