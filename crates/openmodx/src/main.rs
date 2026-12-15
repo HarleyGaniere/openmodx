@@ -367,16 +367,8 @@ fn write(
         sent.set_name(name)?;
     }
     // Every block in the file's order, between this slot's header and footer.
-    let mut out_dumps = vec![modx_sysex::BulkDump::new(device, slot.header(), vec![])];
-    let mut seen = std::collections::BTreeSet::new();
-    for d in &dumps {
-        if let Some(data) = sent.blocks.get(&d.address) {
-            if seen.insert(d.address) {
-                out_dumps.push(modx_sysex::BulkDump::new(device, d.address, data.clone()));
-            }
-        }
-    }
-    out_dumps.push(modx_sysex::BulkDump::new(device, slot.footer(), vec![]));
+    let order: Vec<_> = dumps.iter().map(|d| d.address).collect();
+    let out_dumps = sent.dumps(device, slot, &order);
     let renamed = match name {
         Some(_) => format!(" as \"{}\"", sent.name().unwrap_or_default()),
         None => String::new(),

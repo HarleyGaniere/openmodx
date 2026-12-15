@@ -90,6 +90,28 @@ impl Slot {
         })
     }
 
+    /// How to choose this Performance on the MODX: Bank Select MSB and LSB
+    /// and the Program Change number, sent on the MODX's MIDI channel (the
+    /// Data List's "Available Bank Select/Program Change", Multi Part). The
+    /// LSB is the bulk header's bank byte. None for the edit buffer and GM.
+    pub fn bank_select(self) -> Option<(u8, u8, u8)> {
+        match self {
+            Slot::Preset(..) | Slot::User(..) | Slot::Library(..) => {
+                let (m, n) = self.mm_nn();
+                Some((64, m, n))
+            }
+            _ => None,
+        }
+    }
+
+    /// The same number in another bank of the same kind.
+    pub fn number(self) -> Option<u8> {
+        match self {
+            Slot::Preset(_, n) | Slot::User(_, n) | Slot::Library(_, n) | Slot::Gm(n) => Some(n),
+            _ => None,
+        }
+    }
+
     /// Whether a Performance may be written here: the edit buffer or a User slot.
     pub fn writable(self) -> bool {
         matches!(self, Slot::Edit | Slot::User(..))
@@ -214,6 +236,23 @@ impl Performance {
 
     pub fn name(&self) -> Option<String> {
         self.blocks.get(&PERFORMANCE_COMMON).map(|d| text(d))
+    }
+
+    /// The bulk dumps that send this Performance to `slot`: its header,
+    /// every block, then its footer. Blocks go in `order` (say, the order a
+    /// file had them in) and any others after, by address.
+    pub fn dumps(&self, device: u8, slot: Slot, order: &[Address]) -> Vec<BulkDump> {
+        let mut out = vec![BulkDump::new(device, slot.header(), vec![])];
+        let mut seen = std::collections::BTreeSet::new();
+        for a in order.iter().chain(self.blocks.keys()) {
+            if let Some(data) = self.blocks.get(a) {
+                if seen.insert(*a) {
+                    out.push(BulkDump::new(device, *a, data.clone()));
+                }
+            }
+        }
+        out.push(BulkDump::new(device, slot.footer(), vec![]));
+        out
     }
 
     /// Rename the Performance: up to 20 printable ASCII characters,
@@ -375,6 +414,18 @@ mod slot_tests {
         assert_eq!(p.blocks[&PERFORMANCE_COMMON][19], b' ');
         assert!(p.set_name("This name is far too long").is_err());
         assert!(p.set_name("Café").is_err());
+        assert_eq!(Slot::Preset(1, 1).bank_select(), Some((64, 0, 0)));
+        assert_eq!(Slot::User(1, 9).bank_select(), Some((64, 32, 8)));
+        assert_eq!(Slot::Library(40, 128).bank_select(), Some((64, 79, 127)));
+        assert_eq!(Slot::Edit.bank_select(), None);
+        let mut q = Performance::default();
+        let (a, b) = (Address::new(0x31, 0, 0), Address::new(0x30, 0x40, 0));
+        q.blocks.insert(a, vec![1]);
+        q.blocks.insert(b, vec![2]);
+        let d = q.dumps(0, Slot::User(1, 1), &[a]);
+        let addrs: Vec<Address> = d.iter().map(|d| d.address).collect();
+        assert_eq!(addrs, vec![Slot::User(1, 1).header(), a, b, Slot::User(1, 1).footer()]);
+        assert!(d.iter().all(|d| d.checksum_ok()));
         let s: Slot = "user2:5".parse().unwrap();
         assert_eq!(s, Slot::User(2, 5));
         assert_eq!(s.header(), Address::new(0x0E, 0x21, 0x04));
