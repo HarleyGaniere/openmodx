@@ -27,7 +27,7 @@ finds the MODX and shows the Performance being played.
    its desktop watcher (the XDG portal's `color-scheme`, so it follows
    Plasma's day and night switch as it happens). A toolbar along the top
    with the pages, and a button to follow the desktop or pick light or
-   dark. *Started.*
+   dark. *Done.*
 2. **Follow the MODX.** Read the new Performance by itself when one is
    chosen on the MODX (it sends Bank Select and Program Change), and keep
    up with edits made on its panel if it sends them.
@@ -41,6 +41,16 @@ finds the MODX and shows the Performance being played.
      a `.syx` file and load one back; store to a User slot with a name;
      keep a library of files on disk.
    - MIDI files: a library of `.mid` files to open, edit and render.
+
+   *Built, not yet tried on the MODX:* the Librarian page lists the User,
+   Preset and Library banks (names read slot by slot on request and kept
+   in `~/.cache/openmodx/banks.json`), searches them, chooses a
+   Performance by Bank Select and Program Change, saves one to
+   `~/OpenMODX/Performances`, plays a file (into the edit buffer only),
+   stores the one playing or a file in a User slot (with a name, after
+   saving what the slot held in `~/OpenMODX/Backups`, and reading it back
+   to check), and lists `~/OpenMODX/MIDI`. Playing and storing ask first.
+   Still to do: saving with the DAW project.
    - Save the Performance with the DAW project and offer to send it back
      when the project opens.
 5. **System page.** Every system parameter (the Data List's System

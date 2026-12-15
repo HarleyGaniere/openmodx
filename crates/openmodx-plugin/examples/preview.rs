@@ -2,13 +2,21 @@
 //! editor without a DAW or a MODX. It shows a made-up MODX playing a
 //! made-up Performance; `--empty` shows it with nothing connected, and
 //! `--light` and `--dark` pick a theme instead of following the desktop's.
-//! `--page NAME` opens on another page.
+//! `--page NAME` opens on another page; `--view files`, `--view midi`,
+//! `--view PRE1` or `--search TEXT` picks what the Librarian shows, and
+//! `--ask` opens its store question.
 //!
 //!     cargo run -p openmodx-plugin --example preview
 
 use std::sync::{Arc, RwLock};
 
+use std::path::PathBuf;
+use std::time::{Duration, SystemTime};
+
+use modx_sysex::performance::Slot;
 use openmodx_plugin::editor::{Editor, Page};
+use openmodx_plugin::librarian::View;
+use openmodx_plugin::library::{Bank, Banks, Entry, MidiFile, PerformanceFile};
 use openmodx_plugin::modx::{PartSummary, State, Summary};
 use openmodx_plugin::theme::{self, Theme};
 
@@ -48,7 +56,108 @@ fn demo() -> State {
         }),
         busy: false,
         message: None,
+        chosen: Some(Slot::Preset(1, 1)),
+        reading: Some((Bank::User(2), 37)),
+        done: Some(
+            "Saved \"CFX + FM EP\" from PRE1:1 to ~/OpenMODX/Performances/CFX + FM EP.syx.".into(),
+        ),
+        banks: Arc::new(demo_banks()),
+        files: Arc::new(demo_files()),
+        midi: Arc::new(demo_midi()),
+        ..State::default()
     }
+}
+
+fn filled(name: &str, parts: u8, category: &str) -> Entry {
+    Entry::Filled {
+        name: name.into(),
+        parts,
+        category: category.into(),
+    }
+}
+
+/// Made-up names in the MODX's style.
+fn demo_banks() -> Banks {
+    let mut b = Banks::default();
+    let names = [
+        ("CFX + FM EP", 5, "Piano / Acoustic"),
+        ("Rock Stack", 3, "Organ / Tone Wheel"),
+        ("Warm Pad Layers", 4, "Pad/Choir / Warm"),
+        ("Tight Funk Bass", 1, "Bass / Electric"),
+        ("Glass Bells", 2, "Chromatic Perc. / Mallet"),
+        ("Strings Section", 8, "Strings / Ensemble"),
+        ("Brass Fanfare", 3, "Brass / Ensemble"),
+        ("Saw Lead Mono", 1, "Syn Lead / Analog"),
+    ];
+    for n in 1..=128u8 {
+        let (name, parts, cat) = names[(n as usize - 1) % names.len()];
+        b.set(Bank::Preset(1), n, filled(name, parts, cat));
+    }
+    for n in 1..=40u8 {
+        let (name, parts, cat) = names[(n as usize * 3) % names.len()];
+        b.set(Bank::Preset(2), n, filled(name, parts, cat));
+    }
+    for n in 1..=12u8 {
+        b.set(Bank::User(1), n, Entry::Empty);
+    }
+    b.set(Bank::User(1), 1, filled("My Split", 2, "Piano / Acoustic"));
+    b.set(
+        Bank::User(1),
+        2,
+        filled("Gig Organ", 3, "Organ / Tone Wheel"),
+    );
+    b.set(
+        Bank::User(1),
+        9,
+        filled("OpenMODX Test", 5, "Piano / Acoustic"),
+    );
+    for n in 1..=36u8 {
+        b.set(
+            Bank::User(2),
+            n,
+            if n % 5 == 0 {
+                Entry::Empty
+            } else {
+                filled(names[n as usize % 8].0, 2, names[n as usize % 8].2)
+            },
+        );
+    }
+    b
+}
+
+fn demo_files() -> Vec<PerformanceFile> {
+    let file = |name: &str, cat: &str, parts: u8| PerformanceFile {
+        path: PathBuf::from(format!("/home/me/OpenMODX/Performances/{name}.syx")),
+        summary: Summary {
+            name: name.into(),
+            parts: (1..=parts)
+                .map(|n| PartSummary {
+                    number: n,
+                    name: name.to_uppercase(),
+                    category: cat.into(),
+                })
+                .collect(),
+        },
+        modified: None,
+    };
+    vec![
+        file("CFX + FM EP", "Piano / Acoustic", 5),
+        file("Gig Organ", "Organ / Tone Wheel", 3),
+        file("OpenMODX Test", "Piano / Acoustic", 5),
+    ]
+}
+
+fn demo_midi() -> Vec<MidiFile> {
+    let t = SystemTime::UNIX_EPOCH + Duration::from_secs(20_437 * 86_400);
+    ["Ballad sketch", "Groove 92 bpm", "Song intro"]
+        .iter()
+        .enumerate()
+        .map(|(i, n)| MidiFile {
+            path: PathBuf::from(format!("/home/me/OpenMODX/MIDI/{n}.mid")),
+            size: 3_000 + 4_100 * i as u64,
+            modified: Some(t),
+        })
+        .collect()
 }
 
 fn main() -> eframe::Result {
@@ -88,6 +197,35 @@ fn main() -> eframe::Result {
                 {
                     editor.show_page(p);
                 }
+            }
+            let arg = |name: &str| {
+                args.iter()
+                    .position(|a| a == name)
+                    .and_then(|i| args.get(i + 1))
+                    .cloned()
+            };
+            if let Some(v) = arg("--view") {
+                let lib = editor.librarian();
+                lib.view = match v.as_str() {
+                    "files" => View::Files,
+                    "midi" => View::Midi,
+                    s => match s
+                        .parse::<Slot>()
+                        .ok()
+                        .or_else(|| format!("{s}:1").parse().ok())
+                    {
+                        Some(slot) => {
+                            View::Bank(Bank::of(slot).map(|b| b.0).unwrap_or(Bank::User(1)))
+                        }
+                        None => View::Bank(Bank::User(1)),
+                    },
+                };
+            }
+            if let Some(s) = arg("--search") {
+                editor.librarian().set_search(&s);
+            }
+            if flag("--ask") {
+                editor.librarian().ask_store_demo();
             }
             Ok(Box::new(App { state, editor }))
         }),

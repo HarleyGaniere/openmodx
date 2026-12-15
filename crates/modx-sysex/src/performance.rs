@@ -424,7 +424,10 @@ mod slot_tests {
         q.blocks.insert(b, vec![2]);
         let d = q.dumps(0, Slot::User(1, 1), &[a]);
         let addrs: Vec<Address> = d.iter().map(|d| d.address).collect();
-        assert_eq!(addrs, vec![Slot::User(1, 1).header(), a, b, Slot::User(1, 1).footer()]);
+        assert_eq!(
+            addrs,
+            vec![Slot::User(1, 1).header(), a, b, Slot::User(1, 1).footer()]
+        );
         assert!(d.iter().all(|d| d.checksum_ok()));
         let s: Slot = "user2:5".parse().unwrap();
         assert_eq!(s, Slot::User(2, 5));

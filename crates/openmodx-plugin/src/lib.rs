@@ -12,6 +12,8 @@ use nih_plug_egui::{create_egui_editor, EguiState};
 
 mod desktop;
 pub mod editor;
+pub mod librarian;
+pub mod library;
 pub mod modx;
 pub mod theme;
 

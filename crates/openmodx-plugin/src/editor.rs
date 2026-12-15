@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use nih_plug_egui::egui::{self, Color32, RichText, Ui};
 
+use crate::librarian::Librarian;
 use crate::modx::{Command, State};
 use crate::theme::{self, Palette, Theme};
 
@@ -65,6 +66,7 @@ pub struct Editor {
     /// Light, dark, or `None` to follow the desktop; kept with the project.
     theme: Arc<RwLock<Option<Theme>>>,
     page: Page,
+    librarian: Librarian,
 }
 
 impl Editor {
@@ -72,12 +74,18 @@ impl Editor {
         Editor {
             theme,
             page: Page::Performance,
+            librarian: Librarian::default(),
         }
     }
 
     /// Shows `page`.
     pub fn show_page(&mut self, page: Page) {
         self.page = page;
+    }
+
+    /// The Librarian page, to open it on a bank or folder.
+    pub fn librarian(&mut self) -> &mut Librarian {
+        &mut self.librarian
     }
 
     fn theme(&self) -> Theme {
@@ -109,6 +117,7 @@ impl Editor {
             )
             .show(ctx, |ui| match self.page {
                 Page::Performance => performance(ui, state, send, &pal),
+                Page::Librarian => self.librarian.ui(ui, state, send, &pal),
                 page => coming(ui, page, &pal),
             });
     }

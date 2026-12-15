@@ -1,10 +1,14 @@
 //! The connection to the MODX: finds its MIDI port, checks that a MODX
-//! answers there, and reads the Performance being played.
+//! answers there, reads the Performance being played, and does the
+//! librarian's work: reading banks, choosing Performances, and saving and
+//! storing them.
 //!
 //! All MIDI happens on one thread of its own, never on the audio or GUI
 //! thread. The editor reads [`State`] and sends [`Command`]s. The thread
 //! stops when the [`Modx`] is dropped.
 
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -14,6 +18,8 @@ use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnec
 use modx_sysex::performance::{part_common, Performance, Slot};
 use modx_sysex::{values, BulkDump, Message, SysexAssembler};
 
+use crate::library::{self, today, Bank, Banks, Entry, Folders, MidiFile, PerformanceFile};
+
 /// The port the MODX takes SysEx on. Its USB connection has three; the
 /// first is the instrument itself.
 pub const PORT: &str = "MODX MIDI 1";
@@ -22,6 +28,14 @@ const CLIENT: &str = "OpenMODX";
 const DEVICE: u8 = 0;
 /// How often to look for the MODX while it isn't connected.
 const LOOK_EVERY: Duration = Duration::from_secs(2);
+/// An empty slot gets no answer at all; a filled one starts answering
+/// well within this.
+const FIRST_BLOCK: Duration = Duration::from_millis(1000);
+/// The time a whole Performance may take to arrive.
+const WHOLE: Duration = Duration::from_secs(5);
+/// The pause between bulk dumps sent to the MODX, as the command line
+/// tool uses.
+const GAP: Duration = Duration::from_millis(20);
 
 /// What the editor shows.
 #[derive(Clone, Debug, Default)]
@@ -34,6 +48,18 @@ pub struct State {
     /// A read is under way.
     pub busy: bool,
     pub message: Option<String>,
+    /// What the MIDI thread is doing, when it takes a while.
+    pub doing: Option<String>,
+    /// How the last librarian action went.
+    pub done: Option<String>,
+    /// The bank being read and the slot it's at.
+    pub reading: Option<(Bank, u8)>,
+    /// The slot last chosen from here.
+    pub chosen: Option<Slot>,
+    pub banks: Arc<Banks>,
+    pub folders: Folders,
+    pub files: Arc<Vec<PerformanceFile>>,
+    pub midi: Arc<Vec<MidiFile>>,
 }
 
 /// The parts of a Performance the editor shows.
@@ -83,13 +109,49 @@ impl Summary {
     }
 }
 
+/// Where a Performance to store comes from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// The Performance being played.
+    Edit,
+    File(PathBuf),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     /// Read the Performance being played again.
     Refresh,
+    /// Read the names in a bank; with `again`, the ones already read too.
+    /// [`Command::Stop`] stops it between slots.
+    ReadBank { bank: Bank, again: bool },
+    /// Choose a Performance on the MODX, as its Bank Select and Program
+    /// Change would.
+    Choose(Slot),
+    /// Save a slot's Performance (or the one being played) to a file in
+    /// the Performances folder.
+    Save(Slot),
+    /// Send a Performance file to the MODX to play: it replaces the
+    /// Performance being played, but stores nothing.
+    Play(PathBuf),
+    /// Store a Performance in a User slot, renamed if `name` is given.
+    /// What the slot held is saved in the Backups folder first.
+    Store {
+        from: Source,
+        to: Slot,
+        name: Option<String>,
+    },
+    /// Look at the folders again.
+    Rescan,
+    /// Stop reading a bank, after the slot being read.
+    Stop,
+    /// Copy files the desktop's file chooser picks into the Performances
+    /// or (with `midi`) the MIDI folder.
+    Import { midi: bool },
 }
 
 pub struct Modx {
     state: Arc<Mutex<State>>,
+    stop: Arc<AtomicBool>,
     tx: Mutex<Option<Sender<Command>>>,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
@@ -98,6 +160,7 @@ impl Default for Modx {
     fn default() -> Self {
         Modx {
             state: Arc::new(Mutex::new(State::default())),
+            stop: Arc::new(AtomicBool::new(false)),
             tx: Mutex::new(None),
             thread: Mutex::new(None),
         }
@@ -115,9 +178,10 @@ impl Modx {
         }
         let (t, rx) = mpsc::channel();
         let state = self.state.clone();
+        let stop = self.stop.clone();
         let handle = std::thread::Builder::new()
             .name("openmodx-midi".into())
-            .spawn(move || Worker::new(state).run(rx))
+            .spawn(move || Worker::new(state, stop).run(rx))
             .expect("start the MIDI thread");
         *tx = Some(t);
         *self.thread.lock().unwrap() = Some(handle);
@@ -128,6 +192,11 @@ impl Modx {
     }
 
     pub fn send(&self, cmd: Command) {
+        // A bank being read holds up the queue, so this goes round it.
+        if cmd == Command::Stop {
+            self.stop.store(true, Ordering::Relaxed);
+            return;
+        }
         if let Some(tx) = &*self.tx.lock().unwrap() {
             let _ = tx.send(cmd);
         }
@@ -231,26 +300,66 @@ impl Link {
 
     /// The Performance in `slot`, waiting for its footer.
     fn read(&mut self, slot: Slot) -> Result<Performance, String> {
+        let raw = self
+            .read_raw(slot)?
+            .ok_or_else(|| format!("{slot} didn't answer"))?;
+        Performance::from_dumps(&library::dumps_of(&raw.concat())).map_err(|e| e.to_string())
+    }
+
+    /// The messages `slot` answers with, header to footer, as they came;
+    /// `None` when it doesn't answer, which is how an empty slot is told.
+    fn read_raw(&mut self, slot: Slot) -> Result<Option<Vec<Vec<u8>>>, String> {
         self.drain();
         self.send(&Message::bulk_request(DEVICE, slot.header()))?;
-        let mut dumps: Vec<BulkDump> = Vec::new();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+        let mut got = Vec::new();
+        let start = Instant::now();
+        loop {
+            let until = start + if got.is_empty() { FIRST_BLOCK } else { WHOLE };
+            let Some(left) = until.checked_duration_since(Instant::now()) else {
+                break;
+            };
             let Ok(m) = self.rx.recv_timeout(left) else {
                 break;
             };
             if let Ok(Message::BulkDump(d)) = Message::decode(&m) {
                 let end = d.address == slot.footer();
-                dumps.push(d);
+                got.push(m);
                 if end {
-                    return Performance::from_dumps(&dumps).map_err(|e| e.to_string());
+                    return Ok(Some(got));
                 }
             }
         }
-        Err(format!(
-            "the Performance didn't arrive whole ({} blocks came)",
-            dumps.len()
-        ))
+        if got.is_empty() {
+            Ok(None)
+        } else {
+            Err(format!(
+                "{slot} didn't arrive whole ({} blocks came)",
+                got.len()
+            ))
+        }
+    }
+
+    fn send_dumps(&mut self, dumps: Vec<BulkDump>) -> Result<(), String> {
+        for d in dumps {
+            self.send(&Message::BulkDump(d))?;
+            std::thread::sleep(GAP);
+        }
+        Ok(())
+    }
+
+    /// Bank Select MSB, LSB and Program Change on channel 1.
+    fn choose(&mut self, slot: Slot) -> Result<(), String> {
+        let (msb, lsb, pc) = slot
+            .bank_select()
+            .ok_or_else(|| format!("{slot} can't be chosen by Bank Select"))?;
+        for m in [
+            [0xB0, 0x00, msb].as_slice(),
+            &[0xB0, 0x20, lsb],
+            &[0xC0, pc],
+        ] {
+            self.out.send(m).map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 }
 
@@ -265,14 +374,16 @@ pub fn pick(ports: &[String]) -> Option<&String> {
 
 struct Worker {
     state: Arc<Mutex<State>>,
+    stop: Arc<AtomicBool>,
     link: Option<Link>,
     last_look: Option<Instant>,
 }
 
 impl Worker {
-    fn new(state: Arc<Mutex<State>>) -> Self {
+    fn new(state: Arc<Mutex<State>>, stop: Arc<AtomicBool>) -> Self {
         Worker {
             state,
+            stop,
             link: None,
             last_look: None,
         }
@@ -283,6 +394,8 @@ impl Worker {
     }
 
     fn run(mut self, rx: Receiver<Command>) {
+        self.set(|s| s.banks = Arc::new(Banks::load()));
+        rescan(&self.state);
         loop {
             let due = self.last_look.is_none_or(|t| t.elapsed() >= LOOK_EVERY);
             if self.link.is_none() && due {
@@ -292,9 +405,44 @@ impl Worker {
                 }
             }
             match rx.recv_timeout(Duration::from_millis(250)) {
-                Ok(Command::Refresh) => self.refresh(),
+                Ok(cmd) => self.handle(cmd),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => break,
+            }
+        }
+    }
+
+    fn handle(&mut self, cmd: Command) {
+        match cmd {
+            Command::Refresh => self.refresh(),
+            Command::Rescan => rescan(&self.state),
+            Command::Stop => {}
+            Command::Import { midi } => {
+                let state = self.state.clone();
+                // The file chooser waits for the user: not on this thread.
+                let _ = std::thread::Builder::new()
+                    .name("openmodx-import".into())
+                    .spawn(move || import(&state, midi));
+            }
+            Command::ReadBank { bank, again } => self.read_bank(bank, again),
+            cmd => {
+                if self.link.is_none() {
+                    self.set(|s| s.done = Some("The MODX isn't connected.".into()));
+                    return;
+                }
+                self.set(|s| s.busy = true);
+                let result = match cmd {
+                    Command::Choose(slot) => self.choose(slot),
+                    Command::Save(slot) => self.save(slot),
+                    Command::Play(path) => self.play(&path),
+                    Command::Store { from, to, name } => self.store(from, to, name.as_deref()),
+                    _ => Ok(String::new()),
+                };
+                self.set(|s| {
+                    s.busy = false;
+                    s.doing = None;
+                    s.done = Some(result.unwrap_or_else(|e| e));
+                });
             }
         }
     }
@@ -337,28 +485,267 @@ impl Worker {
         }
     }
 
+    /// Forgets the connection after an error, so it's looked for again.
+    fn lost(&mut self, e: &str) {
+        self.set(|s| {
+            s.message = Some(format!("Lost the MODX: {e}"));
+            s.port = None;
+            s.version = None;
+        });
+        self.link = None;
+    }
+
     fn refresh(&mut self) {
-        let Some(link) = self.link.as_mut() else {
+        if self.link.is_none() {
             return;
-        };
-        self.state.lock().unwrap().busy = true;
-        let result = link.read(Slot::Edit);
-        let mut s = self.state.lock().unwrap();
-        s.busy = false;
+        }
+        self.set(|s| s.busy = true);
+        let result = self.link().and_then(|l| l.read(Slot::Edit));
+        self.set(|s| s.busy = false);
         match result {
-            Ok(p) => {
+            Ok(p) => self.set(|s| {
                 s.performance = Some(Summary::of(&p));
                 s.message = None;
+            }),
+            // It may have been unplugged or switched off: look again.
+            Err(e) => self.lost(&e),
+        }
+    }
+
+    /// Notes what a slot holds, in the state and the cache on disk.
+    fn note(&self, slot: Slot, entry: Entry) {
+        if let Some((bank, n)) = Bank::of(slot) {
+            let mut s = self.state.lock().unwrap();
+            Arc::make_mut(&mut s.banks).set(bank, n, entry);
+            s.banks.save();
+        }
+    }
+
+    fn read_bank(&mut self, bank: Bank, again: bool) {
+        self.stop.store(false, Ordering::Relaxed);
+        let mut stopped = false;
+        for n in 1..=128u8 {
+            if self.stop.swap(false, Ordering::Relaxed) {
+                stopped = true;
+                break;
             }
-            Err(e) => {
-                // It may have been unplugged or switched off: look again.
-                s.message = Some(format!("Lost the MODX: {e}"));
-                s.port = None;
-                s.version = None;
-                drop(s);
-                self.link = None;
+            let known = *self.state.lock().unwrap().banks.get(bank, n) != Entry::Unread;
+            if known && !again {
+                continue;
+            }
+            if self.link.is_none() {
+                break;
+            }
+            self.set(|s| s.reading = Some((bank, n)));
+            let slot = bank.slot(n);
+            let entry = match self.link().and_then(|l| l.read_raw(slot)) {
+                Ok(None) => Entry::Empty,
+                Ok(Some(raw)) => match Performance::from_dumps(&library::dumps_of(&raw.concat())) {
+                    Ok(p) => Entry::of(&Summary::of(&p)),
+                    Err(e) => {
+                        self.set(|s| s.done = Some(format!("{slot}: {e}")));
+                        continue;
+                    }
+                },
+                Err(e) => {
+                    self.lost(&e);
+                    break;
+                }
+            };
+            let mut s = self.state.lock().unwrap();
+            Arc::make_mut(&mut s.banks).set(bank, n, entry);
+        }
+        let mut s = self.state.lock().unwrap();
+        s.reading = None;
+        s.banks.save();
+        let (read, filled) = s.banks.count(bank);
+        s.done = Some(format!(
+            "{} {}: {read} of 128 slots read, {filled} hold a Performance.",
+            bank.name(),
+            if stopped { "stopped" } else { "read" },
+        ));
+    }
+
+    fn link(&mut self) -> Result<&mut Link, String> {
+        self.link
+            .as_mut()
+            .ok_or_else(|| "The MODX isn't connected.".to_string())
+    }
+
+    fn choose(&mut self, slot: Slot) -> Result<String, String> {
+        self.link()?.choose(slot)?;
+        // Give it a moment to change over before reading what it plays.
+        std::thread::sleep(Duration::from_millis(300));
+        self.refresh();
+        let playing = self.state.lock().unwrap().performance.clone();
+        self.set(|s| s.chosen = Some(slot));
+        let name = playing.as_ref().map(|p| p.name.clone()).unwrap_or_default();
+        // What was chosen is what's playing now.
+        if let Some(p) = &playing {
+            self.note(slot, Entry::of(p));
+        }
+        Ok(format!("Chose {slot}: \"{}\".", name.trim_end()))
+    }
+
+    /// Reads `slot` whole, for saving.
+    fn read_whole(&mut self, slot: Slot) -> Result<(Vec<Vec<u8>>, Performance), String> {
+        self.set(|s| s.doing = Some(format!("Reading {slot}…")));
+        let raw = self
+            .link()?
+            .read_raw(slot)?
+            .ok_or_else(|| format!("{slot} is empty."))?;
+        let p = Performance::from_dumps(&library::dumps_of(&raw.concat()))
+            .map_err(|e| format!("{slot}: {e}"))?;
+        Ok((raw, p))
+    }
+
+    fn save(&mut self, slot: Slot) -> Result<String, String> {
+        let (raw, p) = self.read_whole(slot)?;
+        let folders = self.state.lock().unwrap().folders.clone();
+        folders.make().map_err(|e| e.to_string())?;
+        let name = p.name().unwrap_or_default();
+        let path = Folders::new_file(&folders.performances(), &name, "syx");
+        std::fs::write(&path, raw.concat()).map_err(|e| format!("{}: {e}", path.display()))?;
+        rescan(&self.state);
+        Ok(format!(
+            "Saved \"{}\" from {slot} to {}.",
+            name.trim_end(),
+            library::short(&path)
+        ))
+    }
+
+    fn play(&mut self, path: &Path) -> Result<String, String> {
+        let (p, order) = library::read_file(path)?;
+        self.set(|s| {
+            s.doing = Some(format!(
+                "Sending \"{}\"…",
+                p.name().unwrap_or_default().trim_end()
+            ))
+        });
+        self.link()?
+            .send_dumps(p.dumps(DEVICE, Slot::Edit, &order))?;
+        std::thread::sleep(Duration::from_millis(500));
+        self.refresh();
+        Ok(format!(
+            "Sent \"{}\" to the MODX to play; nothing was stored.",
+            p.name().unwrap_or_default().trim_end()
+        ))
+    }
+
+    fn store(&mut self, from: Source, to: Slot, name: Option<&str>) -> Result<String, String> {
+        if !matches!(to, Slot::User(..)) {
+            return Err(format!("{to} isn't a User slot."));
+        }
+        let (mut p, order) = match &from {
+            Source::Edit => {
+                let (raw, p) = self.read_whole(Slot::Edit)?;
+                let order = library::dumps_of(&raw.concat())
+                    .iter()
+                    .map(|d| d.address)
+                    .collect();
+                (p, order)
+            }
+            Source::File(path) => library::read_file(path)?,
+        };
+        if let Some(name) = name {
+            p.set_name(name)?;
+        }
+        let title = p.name().unwrap_or_default().trim_end().to_string();
+
+        // Keep what the slot holds before writing over it.
+        let folders = self.state.lock().unwrap().folders.clone();
+        folders.make().map_err(|e| e.to_string())?;
+        self.set(|s| s.doing = Some(format!("Saving what {to} holds first…")));
+        let backup = match self.link()?.read_raw(to)? {
+            Some(raw) => {
+                let old = Performance::from_dumps(&library::dumps_of(&raw.concat()))
+                    .ok()
+                    .and_then(|p| p.name())
+                    .unwrap_or_default();
+                let label = format!(
+                    "{} {} {}",
+                    today(),
+                    to.to_string().replace(':', "-"),
+                    old.trim_end()
+                );
+                let path = Folders::new_file(&folders.backups(), &label, "syx");
+                std::fs::write(&path, raw.concat())
+                    .map_err(|e| format!("{}: {e}", path.display()))?;
+                format!(" What it held is in {}.", library::short(&path))
+            }
+            None => String::new(),
+        };
+
+        self.set(|s| s.doing = Some(format!("Storing \"{title}\" in {to}…")));
+        let sent = p.dumps(DEVICE, to, &order);
+        self.link()?.send_dumps(sent)?;
+        std::thread::sleep(Duration::from_millis(500));
+
+        self.set(|s| s.doing = Some(format!("Reading {to} back…")));
+        let back = self.link()?.read(to)?;
+        let same = p
+            .blocks
+            .iter()
+            .filter(|(a, d)| back.blocks.get(a) == Some(d))
+            .count();
+        self.note(to, Entry::of(&Summary::of(&back)));
+        let all = p.blocks.len();
+        let check = if same == all {
+            "it reads back the same".to_string()
+        } else {
+            format!("only {same} of {all} blocks read back the same")
+        };
+        Ok(format!("Stored \"{title}\" in {to}; {check}.{backup}"))
+    }
+}
+
+/// Lists the files in the folders again.
+fn rescan(state: &Arc<Mutex<State>>) {
+    let folders = state.lock().unwrap().folders.clone();
+    let files = library::performance_files(&folders.performances());
+    let midi = library::midi_files(&folders.midi());
+    let mut s = state.lock().unwrap();
+    s.files = Arc::new(files);
+    s.midi = Arc::new(midi);
+}
+
+fn import(state: &Arc<Mutex<State>>, midi: bool) {
+    let folders = state.lock().unwrap().folders.clone();
+    let (title, kind, ext, dir) = if midi {
+        ("Add a MIDI file", "MIDI files", "mid", folders.midi())
+    } else {
+        (
+            "Add a Performance file",
+            "Performance files",
+            "syx",
+            folders.performances(),
+        )
+    };
+    let done = match crate::desktop::choose_file(title, kind, ext) {
+        Ok(Some(from)) => {
+            let stem = from
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let to = Folders::new_file(&dir, &stem, ext);
+            if !midi && library::read_file(&from).is_err() {
+                Some(format!(
+                    "{} isn't a whole MODX Performance.",
+                    from.display()
+                ))
+            } else {
+                match folders.make().and_then(|_| std::fs::copy(&from, &to)) {
+                    Ok(_) => Some(format!("Added {}.", library::short(&to))),
+                    Err(e) => Some(format!("{}: {e}", to.display())),
+                }
             }
         }
+        Ok(None) => None,
+        Err(e) => Some(e),
+    };
+    rescan(state);
+    if let Some(d) = done {
+        state.lock().unwrap().done = Some(d);
     }
 }
 
