@@ -954,6 +954,18 @@ columns split apart and its rows compared with the tables in `modx-sysex`:
   are right. Pulse A and B are Bank, Type, Param 1, Param 2, Shape Control
   SW1, SW2 and Direction; steps 1..16 pick curve A (0) or B (1).
 
+- List settings show their names, from the Data List's descriptions
+  (`modx-sysex::values`): modes, waves, Unit Multiply, Key On Reset, banks,
+  note lengths and so on. Side Chain, Output Select and Zone Channel have
+  gaps (Off is `7F`; Output has USB pairs at `09`..`0C`, single USB outs
+  at `42`..`49`, Off at `7D` and Drum at `7F`). Master EQ frequencies use
+  effect value table 3 (Hz), and the EQ Qs are tenths. Arp, Motion SEQ and
+  Scene selects and the FM-X Algorithm count from 1.
+- Left as numbers: Filter Type (the Data List names 19 filters for 22
+  values, so where the gaps are is unknown), the velocity curves (0..4,
+  unnamed), Control Set Curve Type (0..31) and Part Category (see the
+  Performance Category List).
+
 ### Disagreements
 
 - Reserved in the Data List, but sent by the editor and kept: Motion Seq
