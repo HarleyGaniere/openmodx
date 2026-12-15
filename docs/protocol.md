@@ -1043,7 +1043,8 @@ there, straight away, with no Store button: "CFX + FM EP" sent to the empty
 USER1:9 read back 385 of 385 blocks the same. `openmodx write FILE --slot
 USER1:9 --name "New name"` does it, renaming on the way (the name is the
 first 20 bytes of `30 40 00`, padded with spaces), and saves what the slot
-held first.
+held first. Renaming is confirmed too: the same file stored again with
+`--name "OpenMODX Test"` read back under that name, 385 of 385 blocks the same.
 
 ## Choosing a Performance (confirmed)
 
