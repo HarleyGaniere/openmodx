@@ -200,27 +200,33 @@ impl Link {
         while self.rx.try_recv().is_ok() {}
     }
 
-    /// Asks who is there; the firmware bytes if it's a Yamaha.
+    /// Asks who is there; the firmware bytes if it's a Yamaha. A request
+    /// sent the moment a connection opens can be lost, so it asks twice.
     fn identify(&mut self) -> Result<[u8; 4], String> {
         self.drain();
-        self.send(&Message::identity_request(DEVICE))?;
-        let deadline = Instant::now() + Duration::from_millis(1000);
-        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
-            let Ok(m) = self.rx.recv_timeout(left) else {
-                break;
-            };
-            if let Ok(Message::IdentityReply {
-                manufacturer,
-                version,
-                ..
-            }) = Message::decode(&m)
-            {
-                if manufacturer == [modx_sysex::YAMAHA] {
-                    return Ok(version);
+        for wait in [Duration::from_millis(500), Duration::from_millis(1500)] {
+            self.send(&Message::identity_request(DEVICE))?;
+            let deadline = Instant::now() + wait;
+            while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+                let Ok(m) = self.rx.recv_timeout(left) else {
+                    break;
+                };
+                if let Ok(Message::IdentityReply {
+                    manufacturer,
+                    version,
+                    ..
+                }) = Message::decode(&m)
+                {
+                    if manufacturer == [modx_sysex::YAMAHA] {
+                        return Ok(version);
+                    }
                 }
             }
         }
-        Err(format!("nothing answered on {}", self.port))
+        Err(format!(
+            "the MODX didn't answer on {} yet; trying again",
+            self.port
+        ))
     }
 
     /// The Performance in `slot`, waiting for its footer.
