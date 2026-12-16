@@ -723,10 +723,10 @@ fn take(r: &Run, b: &[u8]) -> Option<Vec<u8>> {
 /// The SysEx blocks for a `DPFM` item, starting from `base` (a whole
 /// Performance, e.g. the MODX's Init): every byte the map places is set
 /// from the file, the rest keep `base`'s values. A Part's blocks missing
-/// from `base` start from its Part 1's (an AWM2 Part's): its Element
-/// blocks only for AWM2 Parts. FM-X and drum blocks missing from `base`
-/// start from zeros, which is what the unplaced bytes nearly always are.
-/// The error says the item doesn't read.
+/// from `base` start from its Part 1's; voice blocks (Elements,
+/// operators, drum keys) only in a Part of their kind. Voice blocks
+/// still missing start from zeros, which is what the unplaced FM-X and
+/// drum bytes nearly always are. The error says the item doesn't read.
 pub fn to_blocks(item: &[u8], base: &Blocks) -> Result<Blocks, String> {
     let it = Item::parse(item).ok_or("the Performance in the file doesn't read")?;
     // The file keeps the Parts up to the last one used: Part k is the k-th.
@@ -742,12 +742,14 @@ pub fn to_blocks(item: &[u8], base: &Blocks) -> Result<Blocks, String> {
         .map(|(a, d)| (*a, d.clone()))
         .collect();
     for &(p, kind, _) in &parts {
-        for (a, d) in base
-            .iter()
-            .filter(|(a, _)| part_of(**a) == Some(0))
-            .filter(|(a, _)| (0x31..=0x38).contains(&a[0]) || kind == 0 && a[0] < 0x48)
-        {
-            out.insert(with_part(*a, p), d.clone());
+        // The Part's own blocks first, then Part 1's for those it lacks.
+        for q in [p, 0] {
+            for (a, d) in base
+                .iter()
+                .filter(|(a, _)| part_of(**a) == Some(q) && fits(**a, kind))
+            {
+                out.entry(with_part(*a, p)).or_insert_with(|| d.clone());
+            }
         }
     }
     for (addr, owner, size, runs) in map(&parts) {
@@ -792,6 +794,17 @@ fn part_of(a: [u8; 3]) -> Option<u8> {
         0x31..=0x38 | 0x41 | 0x42 | 0x48 | 0x49 => Some(a[1] & 0x0F),
         0x50..=0x5F => Some(a[0] & 0x0F),
         _ => None,
+    }
+}
+
+/// Whether a Part block belongs in a Part of `kind`: voice blocks only
+/// in Parts of their kind.
+fn fits(a: [u8; 3], kind: u32) -> bool {
+    match a[0] {
+        0x41 | 0x42 => kind == 0,
+        0x48 | 0x49 => kind == 2,
+        0x50..=0x5F => kind == 1,
+        _ => true,
     }
 }
 
