@@ -182,7 +182,19 @@ library file, byte for byte. What it knows so far:
 - The file keeps every Part up to the last one in use (a Performance
   using Parts 1, 2 and 9 has nine), so file Part k is Part k.
 
-FM-X and drum Parts aren't mapped yet; the conversion refuses them.
+- An FM-X Part's voice blocks are its common block (`48 0P`) and its 8
+  operators (`49 tP`, operator t from block 1 + t). A drum Part's are its
+  73 keys (`5P kk`, key kk from block kk), laid out like an Element's
+  first bytes: the waveform the same way, its Control Set switches 7 to
+  a byte.
+- Not placed yet: operator bytes 38 and 41 to 46 (0 nearly always; 41
+  is a small signed value), drum key byte 13 (always 0 so far), some
+  constants of `31 0P` and the A/D Part (`30 43`/`44`), `30 4D` to `4F`,
+  the Part's zones (`31 5P`).
+
+Every byte placed has been checked against what the MODX sends for 92
+Performances of a third-party Library, except own waveform numbers.
+FM-X and drum blocks the starting Performance lacks start from zeros.
 
 Bytes the map doesn't place yet keep the values of the Performance the
 conversion starts from (the MODX's Init). A new Performance starts from

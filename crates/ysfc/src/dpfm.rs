@@ -131,7 +131,8 @@ enum Src {
     Settings,
     /// The Part's arpeggio settings.
     Arp,
-    /// The AWM2 Element's block.
+    /// The block's voice block: an AWM2 Element, the FM-X common
+    /// block or an operator, or a drum key.
     Element,
 }
 
@@ -442,12 +443,86 @@ fn element_2() -> Vec<Run> {
     ]
 }
 
+/// An FM-X Part's common block, 48 0P, from the file's first voice block.
+fn fm_common() -> Vec<Run> {
+    use Src::Element as E;
+    let w = |at: u8, from: u16| run(at, How::Wide, E, from);
+    let mut r = vec![
+        copy(0, E, 0, 10),
+        zero(10, 1),
+        copy(11, E, 10, 1),
+        w(12, 11),
+        copy(14, E, 12, 3),
+        w(17, 15),
+        w(19, 16),
+        w(21, 17),
+        zero(23, 5),
+    ];
+    r.extend((0..5u8).map(|k| w(28 + 2 * k, 23 + k as u16)));
+    r.push(copy(38, E, 28, 12));
+    r.extend((0..4u8).map(|k| w(50 + 2 * k, 40 + k as u16)));
+    r.extend([
+        copy(58, E, 44, 1),
+        copy(59, E, 49, 5),
+        copy(64, E, 45, 4),
+        copy(68, E, 54, 16),
+        zero(84, 2),
+    ]);
+    r
+}
+
+/// An FM-X operator, 49 tP, from the file's voice block 1 + t. Bytes 38
+/// and 41..46 aren't placed yet (41 is a small signed value).
+fn operator() -> Vec<Run> {
+    use Src::Element as E;
+    vec![
+        zero(0, 1),
+        copy(1, E, 0, 1),
+        zero(2, 1),
+        copy(3, E, 1, 13),
+        copy(16, E, 19, 3),
+        copy(19, E, 14, 2),
+        copy(21, E, 16, 3),
+        copy(24, E, 22, 13),
+        zero(37, 1),
+        run(39, How::Bits(2), E, 38),
+        run(40, How::Bits(7), E, 40),
+    ]
+}
+
+/// A drum key, 5P kk, from the file's voice block kk. Like an Element's,
+/// the waveform's number is right for Preset waveforms.
+fn drum_key() -> Vec<Run> {
+    use Src::Element as E;
+    vec![
+        copy(0, E, 0, 1),
+        run(1, How::WaveBank, E, 1),
+        zero(2, 1),
+        copy(3, E, 3, 3),
+        run(6, How::Le16, E, 147),
+        copy(8, E, 6, 3),
+        copy(11, E, 18, 2),
+        run(14, How::Bits(7), E, 20),
+        copy(15, E, 39, 3),
+        copy(18, E, 43, 4),
+        copy(22, E, 48, 4),
+        copy(26, E, 65, 5),
+        copy(31, E, 91, 1),
+        run(32, How::Wide, E, 92),
+        copy(34, E, 93, 2),
+        copy(36, E, 122, 8),
+        run(44, How::Wide, E, 130),
+        copy(46, E, 131, 1),
+    ]
+}
+
 /// What a block is, for finding its file bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Owner {
     Performance,
     Part(u8),
-    /// Element e of Part p.
+    /// Voice block e of Part p: AWM2 Element e, FM-X block e (0 the
+    /// common block, 1 + t operator t) or drum key e.
     Element(u8, u8),
 }
 
@@ -540,10 +615,30 @@ fn map(parts: &[(u8, u32, usize)]) -> Vec<([u8; 3], Owner, usize, Vec<Run>)> {
     perf(0x70, 4, vec![zero(0, 4)]);
     perf(0x71, 4, vec![zero(0, 4)]);
     for &(p, kind, els) in parts {
-        if kind == 0 {
-            for e in 0..els.min(8) as u8 {
-                out.push(([0x41, e << 4 | p, 0], Owner::Element(e, p), 103, element()));
-                out.push(([0x42, e << 4 | p, 0], Owner::Element(e, p), 70, element_2()));
+        match kind {
+            0 => {
+                for e in 0..els.min(8) as u8 {
+                    out.push(([0x41, e << 4 | p, 0], Owner::Element(e, p), 103, element()));
+                    out.push(([0x42, e << 4 | p, 0], Owner::Element(e, p), 70, element_2()));
+                }
+            }
+            1 => {
+                for k in 0..els.min(73) as u8 {
+                    out.push(([0x50 | p, k, 0], Owner::Element(k, p), 47, drum_key()));
+                }
+            }
+            _ => {
+                if els > 0 {
+                    out.push(([0x48, p, 0], Owner::Element(0, p), 86, fm_common()));
+                }
+                for t in 0..els.saturating_sub(1).min(8) as u8 {
+                    out.push((
+                        [0x49, t << 4 | p, 0],
+                        Owner::Element(t + 1, p),
+                        47,
+                        operator(),
+                    ));
+                }
             }
         }
         let mut part = |high: u8, mid: u8, size: usize, runs: Vec<Run>| {
@@ -628,27 +723,12 @@ fn take(r: &Run, b: &[u8]) -> Option<Vec<u8>> {
 /// The SysEx blocks for a `DPFM` item, starting from `base` (a whole
 /// Performance, e.g. the MODX's Init): every byte the map places is set
 /// from the file, the rest keep `base`'s values. A Part's blocks missing
-/// from `base` start from its Part 1's (an AWM2 Part's). An error says
-/// why it can't: the item doesn't read, or it has a Part of a kind the
-/// map doesn't cover yet (FM-X, drum).
+/// from `base` start from its Part 1's (an AWM2 Part's): its Element
+/// blocks only for AWM2 Parts. FM-X and drum blocks missing from `base`
+/// start from zeros, which is what the unplaced bytes nearly always are.
+/// The error says the item doesn't read.
 pub fn to_blocks(item: &[u8], base: &Blocks) -> Result<Blocks, String> {
     let it = Item::parse(item).ok_or("the Performance in the file doesn't read")?;
-    if let Some((k, (kind, _))) = it
-        .voices
-        .iter()
-        .enumerate()
-        .find(|(_, (kind, _))| *kind != 0)
-    {
-        return Err(format!(
-            "Part {} is {}: only AWM2 Parts can be sent so far",
-            k + 1,
-            if *kind == 1 {
-                "a drum Part"
-            } else {
-                "an FM-X Part"
-            }
-        ));
-    }
     // The file keeps the Parts up to the last one used: Part k is the k-th.
     let parts: Vec<(u8, u32, usize)> = it
         .voices
@@ -661,8 +741,12 @@ pub fn to_blocks(item: &[u8], base: &Blocks) -> Result<Blocks, String> {
         .filter(|(a, _)| !is_part_block(**a))
         .map(|(a, d)| (*a, d.clone()))
         .collect();
-    for &(p, _, _) in &parts {
-        for (a, d) in base.iter().filter(|(a, _)| part_of(**a) == Some(0)) {
+    for &(p, kind, _) in &parts {
+        for (a, d) in base
+            .iter()
+            .filter(|(a, _)| part_of(**a) == Some(0))
+            .filter(|(a, _)| (0x31..=0x38).contains(&a[0]) || kind == 0 && a[0] < 0x48)
+        {
             out.insert(with_part(*a, p), d.clone());
         }
     }
@@ -691,7 +775,10 @@ pub fn to_blocks(item: &[u8], base: &Blocks) -> Result<Blocks, String> {
             if let Some(bytes) = take(r, src) {
                 let at = r.at as usize;
                 let end = (at + bytes.len()).min(size);
-                data[at..end].copy_from_slice(&bytes[..end - at]);
+                // SysEx data bytes are 7-bit, whatever the file holds.
+                for (d, b) in data[at..end].iter_mut().zip(&bytes) {
+                    *d = b & 0x7F;
+                }
             }
         }
     }
@@ -722,7 +809,7 @@ fn with_part(a: [u8; 3], p: u8) -> [u8; 3] {
 /// How much of a block the map places: (bytes placed, block size), for
 /// the blocks it covers. For reports.
 pub fn coverage() -> Vec<([u8; 3], usize, usize)> {
-    map(&[(0, 0, 8)])
+    map(&[(0, 0, 8), (1, 2, 9), (2, 1, 1)])
         .into_iter()
         .map(|(a, _, size, runs)| {
             let mut placed = vec![false; size];
@@ -761,9 +848,9 @@ mod tests {
         for (a, placed, size) in coverage() {
             assert!(placed <= size, "{a:02X?}");
         }
-        for (a, _, size, runs) in map(&[(0, 0, 8)]) {
+        for (a, _, size, runs) in map(&[(0, 0, 8), (1, 2, 9), (2, 1, 73)]) {
             for r in &runs {
-                assert!((r.at as usize) < size, "{a:02X?} {r:?}");
+                assert!(r.at as usize + r.how.len() <= size, "{a:02X?} {r:?}");
             }
         }
     }
@@ -836,15 +923,118 @@ mod tests {
         );
     }
 
+    fn read_syx(raw: &[u8]) -> Blocks {
+        let mut out = Blocks::new();
+        let mut i = 0;
+        while let Some(n) = raw[i..].iter().position(|&b| b == 0xF7) {
+            let m = &raw[i..i + n + 1];
+            i += n + 1;
+            if m.len() > 13 && m[1] == 0x43 {
+                out.insert([m[8], m[9], m[10]], m[11..m.len() - 2].to_vec());
+            }
+        }
+        out
+    }
+
+    /// Converts each Performance of a library and compares it with what
+    /// the MODX sent for it, starting from the capture itself so that
+    /// every difference is a byte the map places wrongly. Run with
+    /// OPENMODX_LIBRARY (an .X8L) and OPENMODX_CAPTURES (a folder of
+    /// .syx files, one Performance each, matched by name).
     #[test]
-    fn fm_x_parts_are_not_sent_yet() {
+    #[ignore]
+    fn the_map_matches_captures() {
+        let (Ok(lib), Ok(dir)) = (
+            std::env::var("OPENMODX_LIBRARY"),
+            std::env::var("OPENMODX_CAPTURES"),
+        ) else {
+            panic!("set OPENMODX_LIBRARY and OPENMODX_CAPTURES");
+        };
+        let file = crate::File::read(&std::fs::read(lib).unwrap()).unwrap();
+        let items: BTreeMap<String, &[u8]> = file
+            .data(crate::Kind::Performance)
+            .into_iter()
+            .filter_map(|d| Some((crate::perf::name(d)?, d)))
+            .collect();
+        let mut wrong: BTreeMap<String, BTreeMap<usize, usize>> = BTreeMap::new();
+        let (mut checked, mut blocks) = (0, 0);
+        for e in std::fs::read_dir(dir).unwrap() {
+            let sx = read_syx(&std::fs::read(e.unwrap().path()).unwrap());
+            let Some(name) = sx.get(&[0x30, 0x40, 0]).map(|d| crate::text(&d[..20])) else {
+                continue;
+            };
+            let Some(item) = items.get(name.trim_end_matches(['\0', ' '])) else {
+                println!("no item named {name:?}");
+                continue;
+            };
+            let out = to_blocks(item, &sx).unwrap();
+            checked += 1;
+            for (a, d) in &sx {
+                blocks += 1;
+                let o = &out[a];
+                // A Library's own waveforms are numbered when it loads.
+                let own = match a[0] {
+                    0x41 if d[1] == 8 => Some(3..5),
+                    0x50..=0x5F if d[1] == 8 => Some(6..8),
+                    _ => None,
+                };
+                for k in 0..d.len() {
+                    if o.get(k) != d.get(k) && !own.as_ref().is_some_and(|r| r.contains(&k)) {
+                        let g = match a[0] {
+                            0x30 => format!("30 {:02X}", a[1]),
+                            0x50..=0x5F => "5P kk".into(),
+                            h => format!("{h:02X} {:X}P", a[1] >> 4),
+                        };
+                        *wrong.entry(g).or_default().entry(k).or_default() += 1;
+                    }
+                }
+            }
+        }
+        println!("{checked} Performances, {blocks} blocks");
+        for (g, w) in &wrong {
+            println!(
+                "{g}: wrong (byte, times) {:?}",
+                w.iter().collect::<Vec<_>>()
+            );
+        }
+        assert!(checked > 0);
+    }
+
+    /// The Init item with Part 1 turned into a Part of `kind`, keeping
+    /// the number of voice blocks (an FM-X Part has one more than its
+    /// count says).
+    fn init_as(kind: u32) -> (Vec<u8>, usize) {
         let mut item = INIT.to_vec();
-        // The Part's type: after common, 4 effects, the count, the Part,
-        // A/D and digital blocks.
+        // The Part's type and count come just before its first block
+        // (after the block's own length).
         let l = crate::perf::Layout::of(&item).unwrap();
+        let blocks = l.voices[0].1.len();
         let at = l.voices[0].1[0].0 - 12;
-        item[at..at + 4].copy_from_slice(&2u32.to_be_bytes());
-        assert!(to_blocks(&item, &Blocks::new()).is_err());
+        let n = blocks as u32 - u32::from(kind == 2);
+        item[at..at + 4].copy_from_slice(&kind.to_be_bytes());
+        item[at + 4..at + 8].copy_from_slice(&n.to_be_bytes());
+        (item, blocks)
+    }
+
+    #[test]
+    fn a_drum_part_gets_drum_keys_and_no_elements() {
+        let (item, blocks) = init_as(1);
+        let out = to_blocks(&item, &init_sysex()).unwrap();
+        assert!(!out.keys().any(|a| a[0] == 0x41 && a[1] & 15 == 0));
+        let keys = out.keys().filter(|a| a[0] == 0x50).count();
+        assert_eq!(keys, blocks.min(73));
+        assert!(out.values().all(|d| d.iter().all(|&b| b < 128)));
+    }
+
+    #[test]
+    fn an_fm_x_part_gets_its_common_block_and_operators() {
+        let (item, blocks) = init_as(2);
+        let out = to_blocks(&item, &init_sysex()).unwrap();
+        assert!(!out.keys().any(|a| a[0] == 0x41 && a[1] & 15 == 0));
+        assert_eq!(out.get(&[0x48, 0, 0]).map(Vec::len), Some(86));
+        let ops = out.keys().filter(|a| a[0] == 0x49).count();
+        assert_eq!(ops, (blocks - 1).min(8));
+        assert!(out.values().all(|d| d.iter().all(|&b| b < 128)));
     }
 
     #[test]
