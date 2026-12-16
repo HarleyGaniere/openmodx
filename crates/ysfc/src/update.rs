@@ -1,18 +1,24 @@
 //! Updating a MODX file of format 5.0.0 to 5.0.1, the format MODX
 //! firmware saves today and the one the rest of this crate reads.
 //!
-//! Worked out from the same Performances saved in both formats (58 of
-//! them, in two packs): 5.0.1 inserts zeros at fixed places and changes
-//! nothing else in a Performance.
+//! Worked out from the same Performances saved in both formats (62 of
+//! them, in two packs) and checked against every byte the 5.0.1 files at
+//! hand hold there: 5.0.1 inserts new settings, 0 when off, at fixed
+//! places, and numbers some effects differently.
 //!
 //! - Performance common block (432 → 512 bytes): each of the 8 Scenes
 //!   grows from 11 to 21 bytes, the 10 new ones at its end.
-//! - Part (755 → 763): each of its 8 Scenes gets one byte at its byte 20.
+//! - Part (755 → 763): each of its 8 Scenes grows from 21 to 22 bytes,
+//!   the new one at its end.
 //! - AWM2 Element and drum key (146 → 149): three bytes, before the
 //!   waveform number for an Element, at 132 for a drum key.
 //! - FM-X common block (67 → 70): three bytes at its end.
 //! - System settings (655 → 704): four bytes at 44 and a tail of 45 bytes,
 //!   the same in every 5.0.1 file.
+//! - Effects: next to its category and type, an insertion effect (Part
+//!   bytes 171 and 229) and the Variation effect keep a running number,
+//!   and 5.0.1 has three more category 13 types (40, 41 and 42, numbered
+//!   81 to 83), so types 48, 64, 80 and 96 go from 81..84 to 84..87.
 //!
 //! Waveforms and user arpeggios are the same in both formats. Live Sets,
 //! Patterns and Songs aren't: they are left out of the updated file.
@@ -39,6 +45,31 @@ const PART: (usize, usize) = (755, 763);
 const ELEMENT: (usize, usize) = (146, 149);
 const FM_COMMON: (usize, usize) = (67, 70);
 const SYSTEM: (usize, usize) = (655, 704);
+
+/// Where a Part keeps its insertion effects A and B.
+const INSERTIONS: [usize; 2] = [171, 229];
+
+/// Effects numbered anew: (category, type, old number, new number).
+const RENUMBERED: [(u8, u8, u8, u8); 4] = [
+    (13, 48, 81, 84),
+    (13, 64, 82, 85),
+    (13, 80, 83, 86),
+    (13, 96, 84, 87),
+];
+
+/// Gives the effect at `at` (category, _, type, _, number) its 5.0.1
+/// number.
+fn renumber(b: &mut [u8], at: usize) {
+    let Some(e) = b.get_mut(at..at + 5) else {
+        return;
+    };
+    if let Some(&(.., new)) = RENUMBERED
+        .iter()
+        .find(|&&(c, t, old, _)| (e[0], e[2], e[4]) == (c, t, old))
+    {
+        e[4] = new;
+    }
+}
 
 /// The end of the system settings in every 5.0.1 file.
 const SYSTEM_TAIL: [u8; 45] = [
@@ -129,15 +160,22 @@ fn performance(d: &[u8]) -> Result<Vec<u8>> {
             (0..8).flat_map(|s| (0..10).map(move |i| 64 + 21 * s + 11 + i)),
         ),
     );
-    for _ in 0..4 {
-        put(&mut out, r.block()?);
+    for n in 0..4 {
+        let mut b = r.block()?.to_vec();
+        if n == 1 {
+            renumber(&mut b, 0);
+        }
+        put(&mut out, &b);
     }
     let count = r.u32()?;
     out.extend(count.to_be_bytes());
     for _ in 0..count {
-        let part = r.block()?;
-        check("Part", part, PART)?;
-        put(&mut out, &insert(part, (0..8).map(|s| 307 + 22 * s + 20)));
+        let mut part = r.block()?.to_vec();
+        check("Part", &part, PART)?;
+        for at in INSERTIONS {
+            renumber(&mut part, at);
+        }
+        put(&mut out, &insert(&part, (0..8).map(|s| 307 + 22 * s + 21)));
     }
     for _ in 0..2 {
         put(&mut out, r.block()?);
@@ -260,7 +298,7 @@ mod tests {
             let p = r.block().unwrap();
             put(
                 &mut out,
-                &remove(p, (0..8).map(|s| 307 + 22 * s + 20).collect()),
+                &remove(p, (0..8).map(|s| 307 + 22 * s + 21).collect()),
             );
         }
         for _ in 0..2 {
@@ -280,6 +318,32 @@ mod tests {
         }
         out.extend(&d[r.at..]);
         out
+    }
+
+    #[test]
+    fn effects_get_their_new_numbers() {
+        let mut b = [13, 0, 48, 0, 81, 0];
+        renumber(&mut b, 0);
+        assert_eq!(b[4], 84);
+        // Already new, another type, or too short: left alone.
+        let mut b = [13, 0, 48, 0, 84];
+        renumber(&mut b, 0);
+        assert_eq!(b[4], 84);
+        let mut b = [13, 0, 32, 0, 80];
+        renumber(&mut b, 0);
+        assert_eq!(b[4], 80);
+        renumber(&mut [13, 0, 48, 0], 0);
+    }
+
+    #[test]
+    fn a_parts_scenes_keep_their_last_byte() {
+        // Byte 20 of a Part's first Scene stays at 327; the new byte at
+        // 328 is 0.
+        let mut p = vec![0u8; PART.0];
+        p[327] = 91;
+        let v = insert(&p, (0..8).map(|s| 307 + 22 * s + 21));
+        assert_eq!(v.len(), PART.1);
+        assert_eq!((v[327], v[328]), (91, 0));
     }
 
     #[test]
@@ -342,7 +406,11 @@ mod tests {
             let Some(ys) = b.get(name) else { continue };
             for x in xs {
                 checked += 1;
-                let diff = ys.iter().map(|y| differ(x, y)).min_by_key(Vec::len).unwrap();
+                let diff = ys
+                    .iter()
+                    .map(|y| differ(x, y))
+                    .min_by_key(Vec::len)
+                    .unwrap();
                 if ys.iter().any(|y| y.len() == x.len()) {
                     sized += 1;
                 }
