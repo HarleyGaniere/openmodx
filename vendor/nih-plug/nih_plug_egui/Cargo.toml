@@ -24,3 +24,6 @@ egui-baseview = { git = "https://github.com/BillyDM/egui-baseview.git", rev = "e
 parking_lot = "0.12"
 # To make the state persistable
 serde = { version = "1.0", features = ["derive"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = "0.13"

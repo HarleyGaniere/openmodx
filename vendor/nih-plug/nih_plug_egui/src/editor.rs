@@ -71,6 +71,15 @@ where
         let state = self.user_state.clone();
         let egui_state = self.egui_state.clone();
 
+        #[cfg(target_os = "linux")]
+        let mut focus = crate::x11_focus::Focus::new(match parent {
+            ParentWindowHandle::X11Window(w) => w,
+            #[allow(unreachable_patterns)]
+            _ => 0,
+        });
+        #[cfg(target_os = "linux")]
+        let focus_window = focus.window.clone();
+
         let (unscaled_width, unscaled_height) = self.egui_state.size();
         let scaling_factor = self.scaling_factor.load();
         let window = EguiWindow::open_parented(
@@ -142,8 +151,22 @@ where
                 // their GUI while the window is still unmapped.
                 egui_ctx.request_repaint();
                 (update)(egui_ctx, &setter, &mut state.write());
+
+                // Take the keyboard while a text field is edited (OpenMODX patch)
+                #[cfg(target_os = "linux")]
+                focus.update(egui_ctx.wants_keyboard_input());
             },
         );
+
+        #[cfg(target_os = "linux")]
+        {
+            let id = match window.raw_window_handle() {
+                RawWindowHandle::Xlib(h) => h.window as u32,
+                RawWindowHandle::Xcb(h) => h.window,
+                _ => 0,
+            };
+            focus_window.store(id, Ordering::Release);
+        }
 
         self.egui_state.open.store(true, Ordering::Release);
         Box::new(EguiEditorHandle {

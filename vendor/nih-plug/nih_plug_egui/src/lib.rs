@@ -23,6 +23,8 @@ pub use egui_baseview::egui;
 mod editor;
 pub mod resizable_window;
 pub mod widgets;
+#[cfg(target_os = "linux")]
+mod x11_focus;
 
 /// Create an [`Editor`] instance using an [`egui`][::egui] GUI. Using the user state parameter is
 /// optional, but it can be useful for keeping track of some temporary GUI-only settings. See the
