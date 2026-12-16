@@ -1011,6 +1011,7 @@ mod tests {
             );
         }
         assert!(checked > 0);
+        assert!(wrong.is_empty(), "bytes placed wrongly");
     }
 
     /// The Init item with Part 1 turned into a Part of `kind`, keeping
