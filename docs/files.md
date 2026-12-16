@@ -219,7 +219,7 @@ library file, byte for byte. What it knows so far:
   Montage's own, naming it, so `openmodx update` leaves them out. Format
   4.0.4 is older still (Parts of 754 bytes) and isn't updated yet. An
   updated copy of a 4.0.5 Library the MODX had refused ("Illegal file")
-  loads on the MODX.
+  loads on the MODX, and its multi-Part Performances play every Part.
 - The file keeps every Part up to the last one in use (a Performance
   using Parts 1, 2 and 9 has nine), so file Part k is Part k.
 
