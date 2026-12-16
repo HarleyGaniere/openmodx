@@ -186,6 +186,10 @@ library file, byte for byte. What it knows so far:
 - Names: past the zero that ends them the file has leftover bytes. A
   Performance's name drops its trailing spaces in SysEx, a Part's keeps
   them.
+- All of this is format 5.0.1. Older files lay a Performance out
+  differently: a Part is 755 bytes in 5.0.0 and 762 in 4.0.5 (whose A/D
+  Part is 142), so the conversion refuses them. The MODX itself refuses
+  to load a 4.0.5 Library ("Illegal file").
 - The file keeps every Part up to the last one in use (a Performance
   using Parts 1, 2 and 9 has nine), so file Part k is Part k.
 

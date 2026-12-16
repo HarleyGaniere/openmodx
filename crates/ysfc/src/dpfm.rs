@@ -118,6 +118,10 @@ impl<'a> Item<'a> {
     }
 }
 
+/// A Part's bytes, and the A/D Part's, in a file of format 5.0.1.
+const PART: usize = 763;
+const AD: usize = 143;
+
 /// Where a run's file bytes are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Src {
@@ -751,6 +755,16 @@ fn take(r: &Run, b: &[u8], own: &Numbers) -> Option<Vec<u8>> {
 /// keep the file's. The error says the item doesn't read.
 pub fn to_blocks(item: &[u8], base: &Blocks, own: &Numbers) -> Result<Blocks, String> {
     let it = Item::parse(item).ok_or("the Performance in the file doesn't read")?;
+    // The map is for files of format 5.0.1. Older files lay a Part out
+    // shorter (5.0.0: 755 bytes, 4.0.5: 762), so their bytes would land
+    // in the wrong places.
+    if it.parts.iter().any(|p| p.len() != PART) || it.ad.len() != AD {
+        return Err(format!(
+            "this file is in an older format (Parts of {} bytes, not {PART}): \
+             only files of format 5.0.1 can be sent so far",
+            it.parts.first().map_or(0, |p| p.len())
+        ));
+    }
     // The file keeps the Parts up to the last one used: Part k is the k-th.
     // Parts it doesn't use keep what they held before; byte 24 says
     // which are used, and only those are sent.
@@ -1111,6 +1125,20 @@ mod tests {
         let ops = out.keys().filter(|a| a[0] == 0x49).count();
         assert_eq!(ops, (blocks - 1).min(8));
         assert!(out.values().all(|d| d.iter().all(|&b| b < 128)));
+    }
+
+    #[test]
+    fn an_older_format_is_refused() {
+        // A Part one byte shorter, as in a 4.0.5 file.
+        let l = crate::perf::Layout::of(INIT).unwrap();
+        let (at, len) = l.parts[0];
+        assert_eq!(len, PART);
+        let mut item = INIT[..at - 4].to_vec();
+        item.extend_from_slice(&((len - 1) as u32).to_be_bytes());
+        item.extend_from_slice(&INIT[at..at + len - 1]);
+        item.extend_from_slice(&INIT[at + len..]);
+        let e = to_blocks(&item, &init(), &Numbers::new()).unwrap_err();
+        assert!(e.contains("older format"), "{e}");
     }
 
     #[test]
