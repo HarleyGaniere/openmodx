@@ -165,6 +165,10 @@ enum How {
     /// An Element's waveform bank: 0 for a Preset waveform, 8 for one
     /// of the file's own.
     WaveBank,
+    /// An Element's waveform number, 16-bit little-endian, as two of 7
+    /// bits: a Preset waveform's as it is, one of the file's own as the
+    /// MODX numbers it (see [`own_waveforms`]).
+    WaveNumber,
 }
 
 impl How {
@@ -172,7 +176,7 @@ impl How {
     fn len(self) -> usize {
         match self {
             How::Copy(n) | How::Zero(n) | How::Name(n) | How::PartName(n) => n as usize,
-            How::Wide | How::Le16 | How::ControlDest | How::Nibbles => 2,
+            How::Wide | How::Le16 | How::ControlDest | How::Nibbles | How::WaveNumber => 2,
             How::Value(_) | How::Bits(_) | How::WaveBank => 1,
         }
     }
@@ -388,7 +392,7 @@ fn element() -> Vec<Run> {
         copy(0, E, 0, 1),
         run(1, How::WaveBank, E, 1),
         copy(2, E, 2, 1),
-        run(3, How::Le16, E, 147),
+        run(3, How::WaveNumber, E, 147),
         copy(5, E, 3, 15),
         copy(23, E, 20, 2),
         run(27, How::Bits(2), E, 36),
@@ -499,7 +503,7 @@ fn drum_key() -> Vec<Run> {
         run(1, How::WaveBank, E, 1),
         zero(2, 1),
         copy(3, E, 3, 3),
-        run(6, How::Le16, E, 147),
+        run(6, How::WaveNumber, E, 147),
         copy(8, E, 6, 3),
         copy(11, E, 18, 2),
         run(14, How::Bits(7), E, 20),
@@ -673,7 +677,7 @@ fn map(parts: &[(u8, u32, usize)]) -> Vec<([u8; 3], Owner, usize, Vec<Run>)> {
 }
 
 /// Reads one run's bytes, or `None` when the file is too short.
-fn take(r: &Run, b: &[u8]) -> Option<Vec<u8>> {
+fn take(r: &Run, b: &[u8], own: &Numbers) -> Option<Vec<u8>> {
     let j = r.from as usize;
     let byte = |k: usize| b.get(j + k).copied();
     Some(match r.how {
@@ -695,6 +699,13 @@ fn take(r: &Run, b: &[u8]) -> Option<Vec<u8>> {
             vec![v >> 4, v & 15]
         }
         How::WaveBank => vec![if byte(0)? == 0 { 0 } else { 8 }],
+        How::WaveNumber => {
+            let mut v = u16::from_le_bytes([byte(0)?, byte(1)?]);
+            if b.get(1).is_some_and(|&bank| bank != 0) {
+                v = own.get(&v).copied().unwrap_or(v);
+            }
+            vec![(v >> 7) as u8 & 127, v as u8 & 127]
+        }
         How::PartName(n) => {
             let s = b.get(j..j + n as usize)?;
             let end = s.iter().position(|&c| c == 0).unwrap_or(s.len());
@@ -726,8 +737,10 @@ fn take(r: &Run, b: &[u8]) -> Option<Vec<u8>> {
 /// from `base` start from its Part 1's; voice blocks (Elements,
 /// operators, drum keys) only in a Part of their kind. Voice blocks
 /// still missing start from zeros, which is what the unplaced FM-X and
-/// drum bytes nearly always are. The error says the item doesn't read.
-pub fn to_blocks(item: &[u8], base: &Blocks) -> Result<Blocks, String> {
+/// drum bytes nearly always are. The file's own waveforms get the
+/// numbers in `own` (from [`own_waveforms`]); without one there, they
+/// keep the file's. The error says the item doesn't read.
+pub fn to_blocks(item: &[u8], base: &Blocks, own: &Numbers) -> Result<Blocks, String> {
     let it = Item::parse(item).ok_or("the Performance in the file doesn't read")?;
     // The file keeps the Parts up to the last one used: Part k is the k-th.
     // Parts it doesn't use keep what they held before; byte 24 says
@@ -777,7 +790,7 @@ pub fn to_blocks(item: &[u8], base: &Blocks) -> Result<Blocks, String> {
                 }
                 _ => continue,
             };
-            if let Some(bytes) = take(r, src) {
+            if let Some(bytes) = take(r, src, own) {
                 let at = r.at as usize;
                 let end = (at + bytes.len()).min(size);
                 // SysEx data bytes are 7-bit, whatever the file holds.
@@ -788,6 +801,36 @@ pub fn to_blocks(item: &[u8], base: &Blocks) -> Result<Blocks, String> {
         }
     }
     Ok(out)
+}
+
+/// The MODX's numbers for a file's own waveforms, by the file's numbers.
+pub type Numbers = BTreeMap<u16, u16>;
+
+/// How the MODX numbers a file's own waveforms when it loads the file:
+/// 1, 2, 3… in the order its Performances (`items`, in the file's order)
+/// first play them, Part by Part and Element (or drum key) by Element;
+/// waveforms no Performance plays get none. Checked against a Library
+/// of 92 Performances.
+pub fn own_waveforms<'a>(items: impl IntoIterator<Item = &'a [u8]>) -> Numbers {
+    let mut out = Numbers::new();
+    for item in items {
+        let Some(it) = Item::parse(item) else {
+            continue;
+        };
+        for (kind, blocks) in &it.voices {
+            if *kind == 2 {
+                continue;
+            }
+            for b in blocks {
+                if b.get(1).is_some_and(|&bank| bank != 0) && b.len() >= 149 {
+                    let n = u16::from_le_bytes([b[147], b[148]]);
+                    let next = out.len() as u16 + 1;
+                    out.entry(n).or_insert(next);
+                }
+            }
+        }
+    }
+    out
 }
 
 /// A Performance's blocks from the bytes of a `.syx` file: every bulk
@@ -905,7 +948,7 @@ mod tests {
             .keys()
             .map(|a| (*a, vec![0; sysex[a].len()]))
             .collect();
-        let made = to_blocks(INIT, &empty).expect("converts");
+        let made = to_blocks(INIT, &empty, &Numbers::new()).expect("converts");
         let mut wrong = Vec::new();
         for (a, _, size, runs) in map(&[(0, 0, 8)]) {
             let want = &sysex[&a];
@@ -965,6 +1008,7 @@ mod tests {
             panic!("set OPENMODX_LIBRARY and OPENMODX_CAPTURES");
         };
         let file = crate::File::read(&std::fs::read(lib).unwrap()).unwrap();
+        let own = own_waveforms(file.data(crate::Kind::Performance));
         let items: BTreeMap<String, &[u8]> = file
             .data(crate::Kind::Performance)
             .into_iter()
@@ -981,7 +1025,7 @@ mod tests {
                 println!("no item named {name:?}");
                 continue;
             };
-            let out = to_blocks(item, &sx).unwrap();
+            let out = to_blocks(item, &sx, &own).unwrap();
             checked += 1;
             let parts = |b: &Blocks| {
                 b.keys()
@@ -1000,14 +1044,8 @@ mod tests {
             for (a, d) in &sx {
                 blocks += 1;
                 let o = &out[a];
-                // A Library's own waveforms are numbered when it loads.
-                let own = match a[0] {
-                    0x41 if d[1] == 8 => Some(3..5),
-                    0x50..=0x5F if d[1] == 8 => Some(6..8),
-                    _ => None,
-                };
                 for k in 0..d.len() {
-                    if o.get(k) != d.get(k) && !own.as_ref().is_some_and(|r| r.contains(&k)) {
+                    if o.get(k) != d.get(k) {
                         let g = match a[0] {
                             0x30 => format!("30 {:02X}", a[1]),
                             0x50..=0x5F => "5P kk".into(),
@@ -1048,7 +1086,7 @@ mod tests {
     #[test]
     fn a_drum_part_gets_drum_keys_and_no_elements() {
         let (item, blocks) = init_as(1);
-        let out = to_blocks(&item, &init()).unwrap();
+        let out = to_blocks(&item, &init(), &Numbers::new()).unwrap();
         assert!(!out.keys().any(|a| a[0] == 0x41 && a[1] & 15 == 0));
         let keys = out.keys().filter(|a| a[0] == 0x50).count();
         assert_eq!(keys, blocks.min(73));
@@ -1058,7 +1096,7 @@ mod tests {
     #[test]
     fn an_fm_x_part_gets_its_common_block_and_operators() {
         let (item, blocks) = init_as(2);
-        let out = to_blocks(&item, &init()).unwrap();
+        let out = to_blocks(&item, &init(), &Numbers::new()).unwrap();
         assert!(!out.keys().any(|a| a[0] == 0x41 && a[1] & 15 == 0));
         assert_eq!(out.get(&[0x48, 0, 0]).map(Vec::len), Some(86));
         let ops = out.keys().filter(|a| a[0] == 0x49).count();
@@ -1067,21 +1105,46 @@ mod tests {
     }
 
     #[test]
+    fn own_waveforms_are_numbered_by_first_use() {
+        // Two items playing own waveforms 7, then 3 and 7: 7 is first.
+        let item = |waves: &[u16]| {
+            let mut v = INIT.to_vec();
+            let l = crate::perf::Layout::of(&v).unwrap();
+            for (e, &w) in waves.iter().enumerate() {
+                let at = l.voices[0].1[e].0;
+                v[at + 1] = 1;
+                v[at + 147..at + 149].copy_from_slice(&w.to_le_bytes());
+            }
+            v
+        };
+        let (a, b) = (item(&[7]), item(&[3, 7]));
+        let own = own_waveforms([a.as_slice(), b.as_slice()]);
+        assert_eq!(own, Numbers::from([(7, 1), (3, 2)]));
+        let out = to_blocks(&b, &init(), &own).unwrap();
+        let el = |e: u8| out[&[0x41, e << 4, 0]][1..5].to_vec();
+        assert_eq!(el(0), [8, 0, 0, 2]);
+        assert_eq!(el(1), [8, 0, 0, 1]);
+    }
+
+    #[test]
     fn a_name_drops_what_follows_its_end() {
         let r = run(0, How::Name(8), Src::Common, 0);
-        assert_eq!(take(&r, b"Pad  \0xy").unwrap(), b"Pad\0\0\0\0\0");
+        assert_eq!(
+            take(&r, b"Pad  \0xy", &Numbers::new()).unwrap(),
+            b"Pad\0\0\0\0\0"
+        );
     }
 
     #[test]
     fn a_control_set_that_is_off_has_no_destination() {
         let r = run(0, How::ControlDest, Src::Common, 0);
-        assert_eq!(take(&r, &[1, 8, 200]).unwrap(), [1, 72]);
-        assert_eq!(take(&r, &[0, 8, 1]).unwrap(), [0, 0]);
+        assert_eq!(take(&r, &[1, 8, 200], &Numbers::new()).unwrap(), [1, 72]);
+        assert_eq!(take(&r, &[0, 8, 1], &Numbers::new()).unwrap(), [0, 0]);
     }
 
     #[test]
     fn a_wide_effect_value_is_little_endian() {
         let r = run(0, How::Le16, Src::Common, 0);
-        assert_eq!(take(&r, &[0x2C, 0x01]).unwrap(), [2, 0x2C]);
+        assert_eq!(take(&r, &[0x2C, 0x01], &Numbers::new()).unwrap(), [2, 0x2C]);
     }
 }

@@ -165,8 +165,13 @@ pub enum Command {
     PlayBytes(Arc<Vec<u8>>),
     /// Send a Performance from a MODX file (a `DPFM` item of an `.X8U` or
     /// `.X8L`) to the MODX to play, from the MODX's Init: it replaces the
-    /// Performance being played, but stores nothing.
-    PlayItem(Arc<Vec<u8>>),
+    /// Performance being played, but stores nothing. The file's own
+    /// waveforms get the numbers the MODX gives them when it loads the
+    /// file.
+    PlayItem {
+        item: Arc<Vec<u8>>,
+        own: Arc<ysfc::dpfm::Numbers>,
+    },
     /// Store a Performance in a User slot, renamed if `name` is given.
     /// What the slot held is saved in the Backups folder first.
     Store {
@@ -722,7 +727,7 @@ impl Worker {
                     Command::Save(slot) => self.save(slot),
                     Command::Play(path) => self.play(&path),
                     Command::PlayBytes(bytes) => self.play_bytes(&bytes),
-                    Command::PlayItem(item) => self.play_item(&item),
+                    Command::PlayItem { item, own } => self.play_item(&item, &own),
                     Command::Store { from, to, name } => self.store(from, to, name.as_deref()),
                     _ => Ok(String::new()),
                 };
@@ -1241,8 +1246,8 @@ impl Worker {
     }
 
     /// Sends a Performance from a MODX file to be played.
-    fn play_item(&mut self, item: &[u8]) -> Result<String, String> {
-        let blocks = ysfc::dpfm::to_blocks(item, &ysfc::dpfm::init())?;
+    fn play_item(&mut self, item: &[u8], own: &ysfc::dpfm::Numbers) -> Result<String, String> {
+        let blocks = ysfc::dpfm::to_blocks(item, &ysfc::dpfm::init(), own)?;
         let p = Performance {
             blocks: blocks.into_iter().map(|(a, d)| (Address(a), d)).collect(),
             slot: None,

@@ -245,6 +245,8 @@ pub struct EditPage {
 /// The question before a file's Performance is played on the MODX.
 struct PlayAsk {
     item: Arc<Vec<u8>>,
+    /// The MODX's numbers for the file's own waveforms.
+    own_numbers: Arc<ysfc::dpfm::Numbers>,
     name: String,
     /// How many of its AWM2 Elements play the file's own waveforms.
     own: usize,
@@ -344,6 +346,9 @@ impl EditPage {
                     .count();
                 self.playing = Some(PlayAsk {
                     item: Arc::new(item.to_vec()),
+                    own_numbers: Arc::new(ysfc::dpfm::own_waveforms(
+                        op.file.data(Kind::Performance),
+                    )),
                     name,
                     own,
                 });
@@ -710,8 +715,9 @@ impl EditPage {
                 ui.add_space(6.0);
                 ui.label(
                     RichText::new(format!(
-                        "{} of its Elements play this file's own waveforms. Those come out \
-                         wrong for now: only the MODX's own waveforms are sent right.",
+                        "{} of its Elements play this file's own waveforms. They're sent \
+                         with the numbers the MODX gives them when it loads this file, so \
+                         they can only play right with the file loaded (not tried yet).",
                         ask.own
                     ))
                     .color(pal.dim),
@@ -730,7 +736,10 @@ impl EditPage {
         if let Some(yes) = answer {
             let ask = self.playing.take().unwrap();
             if yes {
-                send(Command::PlayItem(ask.item));
+                send(Command::PlayItem {
+                    item: ask.item,
+                    own: ask.own_numbers,
+                });
             }
         }
     }

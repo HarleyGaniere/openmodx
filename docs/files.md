@@ -173,9 +173,12 @@ library file, byte for byte. What it knows so far:
 - An AWM2 Element (149 bytes) gives `41 eP` and `42 eP` (from byte 91).
   Its 16 Control Set switches are a byte each (22 to 37), 7 to a SysEx
   byte; its waveform is bank 0 for a Preset waveform and 8 for one of the
-  file's own, the number u16 LE in the last two bytes. The MODX numbers a
-  Library's own waveforms when it loads the Library, so only Preset
-  waveforms keep theirs.
+  file's own, the number u16 LE in the last two bytes. Preset waveforms
+  keep their numbers. The MODX numbers a file's own waveforms when it
+  loads the file: 1, 2, 3… in the order its Performances first play them
+  (Performance by Performance in the file's order, Part by Part, Element
+  or drum key by Element, on or off), and waveforms nothing plays get no
+  number.
 - Names: past the zero that ends them the file has leftover bytes. A
   Performance's name drops its trailing spaces in SysEx, a Part's keeps
   them.
@@ -192,8 +195,9 @@ library file, byte for byte. What it knows so far:
   constants of `31 0P` and the A/D Part (`30 43`/`44`), `30 4D` to `4F`,
   the Part's zones (`31 5P`).
 
-Every byte placed has been checked against what the MODX sends for 92
-Performances of a third-party Library, except own waveform numbers.
+Every byte placed, own waveform numbers included, has been checked
+against what the MODX sends for 92 Performances of a third-party
+Library.
 FM-X and drum blocks the starting Performance lacks start from zeros.
 
 Bytes the map doesn't place yet keep the values of the Performance the
