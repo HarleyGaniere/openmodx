@@ -129,3 +129,13 @@ finds the MODX and shows the Performance being played.
 
 Not possible over MIDI, so left out: Songs and Patterns, and user
 waveforms and arpeggios.
+
+## Later: beyond the MODX
+
+OpenMODX may grow into a tool for more than one instrument ("OpenSynth"):
+find out which synth or workstation is attached (by its MIDI identity
+reply), and convert presets between instruments and plugins, as far as
+their sounds allow. The MODX's file and SysEx formats, MIDI In and the
+library files are the first pieces. Arturia controllers are left to
+SysEx Controls (codeberg.org/soyer/sysex-controls), which already edits
+them on Linux.
