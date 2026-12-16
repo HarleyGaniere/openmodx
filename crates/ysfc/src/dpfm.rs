@@ -300,6 +300,7 @@ fn part_common() -> Vec<Run> {
     vec![
         run(0, How::PartName(20), P, 0),
         copy(20, P, 22, 4),
+        copy(24, P, 92, 1),
         copy(28, P, 26, 10),
         run(38, How::Bits(2), P, 287),
         run(39, How::Nibbles, P, 36),
@@ -574,6 +575,14 @@ fn map(parts: &[(u8, u32, usize)]) -> Vec<([u8; 3], Owner, usize, Vec<Run>)> {
         ],
     );
     perf(0x48, 6, vec![copy(0, Src::Motion, 0, 6)]);
+    perf(
+        0x4D,
+        4,
+        vec![
+            run(0, How::Le16, Src::Common, 62),
+            copy(2, Src::Common, 60, 2),
+        ],
+    );
     perf(0x49, 64, lanes());
     perf(0x51, 117, control_sets(Src::Common, 368, 13));
     perf(0x52, 27, control_sets(Src::Common, 368 + 9 * 13, 3));

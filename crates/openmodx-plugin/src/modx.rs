@@ -172,6 +172,12 @@ pub enum Command {
         item: Arc<Vec<u8>>,
         own: Arc<ysfc::dpfm::Numbers>,
     },
+    /// Save a Performance from a MODX file, as [`Command::PlayItem`]
+    /// would send it, as a new `.syx` file in the Performances folder.
+    SaveItem {
+        item: Arc<Vec<u8>>,
+        own: Arc<ysfc::dpfm::Numbers>,
+    },
     /// Store a Performance in a User slot, renamed if `name` is given.
     /// What the slot held is saved in the Backups folder first.
     Store {
@@ -678,6 +684,10 @@ impl Worker {
         match cmd {
             Command::Refresh => self.refresh(),
             Command::Rescan => rescan(&self.state),
+            Command::SaveItem { item, own } => {
+                let result = save_item(&self.state, &item, &own);
+                self.set(|s| s.done = Some(result.unwrap_or_else(|e| e)));
+            }
             Command::UsePort(port) => {
                 self.set(|s| {
                     s.wanted = port;
@@ -1247,11 +1257,7 @@ impl Worker {
 
     /// Sends a Performance from a MODX file to be played.
     fn play_item(&mut self, item: &[u8], own: &ysfc::dpfm::Numbers) -> Result<String, String> {
-        let blocks = ysfc::dpfm::to_blocks(item, &ysfc::dpfm::init(), own)?;
-        let p = Performance {
-            blocks: blocks.into_iter().map(|(a, d)| (Address(a), d)).collect(),
-            slot: None,
-        };
+        let p = item_performance(item, own)?;
         let name = p.name().unwrap_or_default().trim_end().to_string();
         self.set(|s| s.doing = Some(format!("Sending \"{name}\"…")));
         self.link()?.send_dumps(p.dumps(DEVICE, Slot::Edit, &[]))?;
@@ -1330,6 +1336,42 @@ impl Worker {
 }
 
 /// Lists the files in the folders again.
+/// A Performance from a MODX file, converted from the MODX's Init.
+fn item_performance(item: &[u8], own: &ysfc::dpfm::Numbers) -> Result<Performance, String> {
+    let blocks = ysfc::dpfm::to_blocks(item, &ysfc::dpfm::init(), own)?;
+    Ok(Performance {
+        blocks: blocks.into_iter().map(|(a, d)| (Address(a), d)).collect(),
+        slot: None,
+    })
+}
+
+/// Saves a Performance from a MODX file as a new `.syx` file in the
+/// Performances folder, never over another file.
+fn save_item(
+    state: &Arc<Mutex<State>>,
+    item: &[u8],
+    own: &ysfc::dpfm::Numbers,
+) -> Result<String, String> {
+    let p = item_performance(item, own)?;
+    let bytes: Vec<u8> = p
+        .dumps(DEVICE, Slot::Edit, &[])
+        .into_iter()
+        .flat_map(|d| Message::BulkDump(d).encode())
+        .collect();
+    let folders = state.lock().unwrap().folders.clone();
+    folders.make().map_err(|e| e.to_string())?;
+    let name = p.name().unwrap_or_default().trim_end().to_string();
+    let path = Folders::new_file(&folders.performances(), &name, "syx");
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    std::io::Write::write_all(&mut file, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    rescan(state);
+    Ok(format!("Saved \"{name}\" to {}.", library::short(&path)))
+}
+
 fn rescan(state: &Arc<Mutex<State>>) {
     let folders = state.lock().unwrap().folders.clone();
     let files = library::performance_files(&folders.performances());
@@ -1384,6 +1426,21 @@ fn import(state: &Arc<Mutex<State>>, midi: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_performance_saves_as_a_syx_that_reads_back() {
+        let item = include_bytes!("../../ysfc/templates/init-modx.bin");
+        let own = ysfc::dpfm::Numbers::new();
+        let p = item_performance(item, &own).unwrap();
+        let bytes: Vec<u8> = p
+            .dumps(DEVICE, Slot::Edit, &[])
+            .into_iter()
+            .flat_map(|d| Message::BulkDump(d).encode())
+            .collect();
+        let back = Performance::from_dumps(&library::dumps_of(&bytes)).unwrap();
+        assert_eq!(back.blocks, p.blocks);
+        assert!(back.blocks.len() > 100);
+    }
 
     #[test]
     fn keeps_a_performance_as_syx() {

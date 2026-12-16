@@ -312,13 +312,13 @@ impl EditPage {
             }))
             .show_inside(ui, |ui| self.contents(ui, &op, pal));
         let free = state.port.is_some() && !state.busy && state.reading.is_none();
-        let mut play = None;
+        let mut row = None;
         egui::ScrollArea::vertical()
             .id_salt("edit-main")
             .auto_shrink([false, false])
             .show(ui, |ui| match self.show {
                 Some(Show::Wave(i)) if i < op.waves.len() => self.wave(ui, &op, i, pal),
-                Some(Show::Kind(k)) => play = list(ui, &op, k, free, pal),
+                Some(Show::Kind(k)) => row = list(ui, &op, k, free, pal),
                 _ => {
                     ui.label(
                         RichText::new(if op.file.blocks.is_empty() {
@@ -330,28 +330,34 @@ impl EditPage {
                     );
                 }
             });
-        if let Some(i) = play {
+        if let Some((i, action)) = row {
             let entries = op.file.entries(Kind::Performance);
-            if let Some(item) = op.file.data(Kind::Performance).get(i) {
-                let name = ysfc::perf::name(item)
-                    .or_else(|| {
-                        entries
-                            .get(i)
-                            .map(|e| ysfc::text(&e.title).trim().to_string())
-                    })
-                    .unwrap_or_default();
-                let own = ysfc::perf::waveforms(item)
-                    .iter()
-                    .filter(|(bank, _)| *bank != 0)
-                    .count();
-                self.playing = Some(PlayAsk {
+            let own_numbers = Arc::new(ysfc::dpfm::own_waveforms(op.file.data(Kind::Performance)));
+            match op.file.data(Kind::Performance).get(i) {
+                Some(item) if action == RowAction::Copy => send(Command::SaveItem {
                     item: Arc::new(item.to_vec()),
-                    own_numbers: Arc::new(ysfc::dpfm::own_waveforms(
-                        op.file.data(Kind::Performance),
-                    )),
-                    name,
-                    own,
-                });
+                    own: own_numbers,
+                }),
+                Some(item) => {
+                    let name = ysfc::perf::name(item)
+                        .or_else(|| {
+                            entries
+                                .get(i)
+                                .map(|e| ysfc::text(&e.title).trim().to_string())
+                        })
+                        .unwrap_or_default();
+                    let own = ysfc::perf::waveforms(item)
+                        .iter()
+                        .filter(|(bank, _)| *bank != 0)
+                        .count();
+                    self.playing = Some(PlayAsk {
+                        item: Arc::new(item.to_vec()),
+                        own_numbers,
+                        name,
+                        own,
+                    });
+                }
+                None => {}
             }
         }
         drop(op);
@@ -1797,9 +1803,23 @@ fn pan_text(p: i8) -> String {
     }
 }
 
-/// The entries of one kind, by name; Performances with a button that
-/// plays them on the MODX (`free` when it can), the one clicked returned.
-fn list(ui: &mut Ui, op: &Opened, kind: Kind, free: bool, pal: &Palette) -> Option<usize> {
+/// What a Performance's row asks for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RowAction {
+    Play,
+    Copy,
+}
+
+/// The entries of one kind, by name; Performances with buttons that play
+/// them on the MODX (`free` when it can) or copy them to the Performances
+/// folder, the one clicked returned.
+fn list(
+    ui: &mut Ui,
+    op: &Opened,
+    kind: Kind,
+    free: bool,
+    pal: &Palette,
+) -> Option<(usize, RowAction)> {
     ui.heading(kind.name());
     ui.add_space(6.0);
     let entries = op.file.entries(kind);
@@ -1813,14 +1833,27 @@ fn list(ui: &mut Ui, op: &Opened, kind: Kind, free: bool, pal: &Palette) -> Opti
         .spacing(vec2(16.0, 4.0))
         .show(ui, |ui| {
             for (i, e) in entries.into_iter().enumerate() {
-                if kind == Kind::Performance
-                    && ui
-                        .add_enabled(free, egui::Button::new("Play").small())
-                        .on_hover_text("Play it on the MODX, without storing it")
-                        .on_disabled_hover_text("The MODX isn't connected, or is busy")
-                        .clicked()
-                {
-                    play = Some(i);
+                if kind == Kind::Performance {
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(free, egui::Button::new("Play").small())
+                            .on_hover_text("Play it on the MODX, without storing it")
+                            .on_disabled_hover_text("The MODX isn't connected, or is busy")
+                            .clicked()
+                        {
+                            play = Some((i, RowAction::Play));
+                        }
+                        if ui
+                            .add(egui::Button::new("Copy to Performances").small())
+                            .on_hover_text(
+                                "Save it as a .syx file in the Performances folder, to \
+                                 play or store in a User slot from the Performance page",
+                            )
+                            .clicked()
+                        {
+                            play = Some((i, RowAction::Copy));
+                        }
+                    });
                 }
                 ui.label(RichText::new(place(e.program)).color(pal.dim));
                 let title = ysfc::text(&e.title).trim().to_string();
