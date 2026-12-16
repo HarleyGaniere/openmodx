@@ -209,6 +209,15 @@ library file, byte for byte. What it knows so far:
   Patterns and Songs changed kind (`DPTN`/`DSNG` became `DPAT`/`DPCH`), so
   `openmodx update` leaves those out. An updated copy of a 38-Performance
   5.0.0 Library loads and plays on the MODX.
+- From 4.0.5 (Montage) to 5.0.1, found from the same 502 Performances in
+  a MODX backup and its Montage-format copy: a Part gains a byte at 304
+  (1 on Part 1, 0 on the others there; MODX packs often have 1 on the
+  others too, and nothing else in the Part says which), and the A/D Part
+  one at 140 (always 1). Everything else is laid out as in 5.0.1: the
+  common block, effects and their numbers, Elements, drum keys, FM-X, Live
+  Sets, arpeggios and waveforms. The system settings (709 bytes) are the
+  Montage's own, naming it, so `openmodx update` leaves them out. Format
+  4.0.4 is older still (Parts of 754 bytes) and isn't updated yet.
 - The file keeps every Part up to the last one in use (a Performance
   using Parts 1, 2 and 9 has nine), so file Part k is Part k.
 

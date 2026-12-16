@@ -179,11 +179,13 @@ waveform, so the file shows up in Category Search once it's loaded;
 openmodx update "OLD LIBRARY.X8L" "OLD LIBRARY 501.X8L"
 ```
 
-`update` makes a copy of a format 5.0.0 file in format 5.0.1, the one the
-Editor plays and copies from. Its Performances, Arpeggios and waveforms
-come across; its Live Sets, Patterns and Songs are left out for now (it
-says so). It never overwrites a file. Format 4.0.5 files (made on a
-Montage) can't be updated yet.
+`update` makes a copy of an older MODX file (format 5.0.0) or a Montage
+file (format 4.0.5, whatever its extension) in format 5.0.1, the one the
+MODX loads and the Editor plays and copies from. Performances, Arpeggios
+and waveforms come across. From a 5.0.0 file, Live Sets, Patterns and
+Songs are left out for now; from a Montage file, its system settings
+(the MODX keeps its own). It says what it left out, and never overwrites
+a file.
 
 ### Listening in on another editor
 

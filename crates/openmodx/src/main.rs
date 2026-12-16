@@ -165,13 +165,12 @@ enum Command {
         #[arg(required = true)]
         wavs: Vec<String>,
     },
-    /// Make a copy of a MODX file of format 5.0.0 (older firmware) in
-    /// format 5.0.1, the one the MODX saves today. Its Performances,
-    /// waveforms and arpeggios come along; Live Sets, Patterns and Songs
-    /// are left out, their newer format not being known. Never overwrites
-    /// a file.
+    /// Make a copy of an older MODX file (format 5.0.0) or a Montage file
+    /// (format 4.0.5) in format 5.0.1, the one the MODX saves today. Its
+    /// Performances, waveforms and arpeggios come along; what can't is
+    /// left out, and it says so. Never overwrites a file.
     Update {
-        /// The 5.0.0 file.
+        /// The 5.0.0 or 4.0.5 file.
         old: String,
         /// The file to make.
         new: String,

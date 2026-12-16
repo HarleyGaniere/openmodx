@@ -22,6 +22,16 @@
 //!
 //! Waveforms and user arpeggios are the same in both formats. Live Sets,
 //! Patterns and Songs aren't: they are left out of the updated file.
+//!
+//! Montage files (format 4.0.5) are closer: worked out from the same 502
+//! Performances in a MODX backup and its Montage-format copy, only two
+//! bytes are new, and the rest is as in 5.0.1, effect numbers included.
+//!
+//! - Part (762 → 763): a byte at 304, 1 on Part 1 and 0 on the others, as
+//!   the MODX had them.
+//! - A/D Part (142 → 143): a byte at 140, always 1.
+//! - The system settings are the Montage's own (they name it), so they
+//!   are left out: a MODX keeps its own.
 
 use crate::{err, Block, File, Item, Result};
 
@@ -33,12 +43,22 @@ pub struct Report {
     pub left_out: Vec<String>,
 }
 
-/// The blocks a 5.0.1 file lays out differently, left out.
+/// The blocks a 5.0.1 file lays out differently, left out of an updated
+/// 5.0.0 file.
 const LEFT_OUT: [(&[u8; 3], &str); 3] = [
-    (b"LST", "Live Sets"),
-    (b"PTN", "Patterns"),
-    (b"SNG", "Songs"),
+    (b"LST", "Live Sets (their newer layout isn't known yet)"),
+    (b"PTN", "Patterns (their newer layout isn't known yet)"),
+    (b"SNG", "Songs (their newer layout isn't known yet)"),
 ];
+
+/// Left out of an updated Montage file.
+const LEFT_OUT_MONTAGE: [(&[u8; 3], &str); 1] = [(
+    b"SYS",
+    "the Montage's system settings (a MODX keeps its own)",
+)];
+
+const MONTAGE_PART: (usize, usize) = (762, 763);
+const MONTAGE_AD: (usize, usize) = (142, 143);
 
 const COMMON: (usize, usize) = (432, 512);
 const PART: (usize, usize) = (755, 763);
@@ -78,17 +98,26 @@ const SYSTEM_TAIL: [u8; 45] = [
     0x51, 0x52, 0x53, 0x55, 0x56, 0x57, 0x58, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
 ];
 
-/// A copy of `file` in format 5.0.1. The file must be of format 5.0.0.
+/// A copy of `file` in format 5.0.1. The file must be of format 5.0.0
+/// (an older MODX file) or 4.0.5 (a Montage file).
 pub fn to_5_0_1(file: &File) -> Result<(File, Report)> {
-    if file.version() != "5.0.0" {
-        return err(format!(
-            "this file is of format {}: only 5.0.0 files can be updated",
-            file.version()
-        ));
-    }
+    let montage = match file.version().as_str() {
+        "5.0.0" => false,
+        "4.0.5" => true,
+        v => {
+            return err(format!(
+                "this file is of format {v}: only 5.0.0 and 4.0.5 files can be updated"
+            ))
+        }
+    };
     let mut out = file.clone();
     let mut report = Report::default();
-    for (kind, what) in LEFT_OUT {
+    let left_out: &[(&[u8; 3], &str)] = if montage {
+        &LEFT_OUT_MONTAGE
+    } else {
+        &LEFT_OUT
+    };
+    for &(kind, what) in left_out {
         let had = out
             .blocks
             .iter()
@@ -108,7 +137,11 @@ pub fn to_5_0_1(file: &File) -> Result<(File, Report)> {
         for item in &mut block.items {
             if let Item::Data(d) = item {
                 if pfm {
-                    *d = performance(d)?;
+                    *d = if montage {
+                        montage_performance(d)?
+                    } else {
+                        performance(d)?
+                    };
                     report.performances += 1;
                 } else {
                     *d = system(d)?;
@@ -203,6 +236,49 @@ fn performance(d: &[u8]) -> Result<Vec<u8>> {
                 _ => b.to_vec(),
             };
             put(&mut out, &b);
+        }
+    }
+    out.extend(&d[r.at..]);
+    Ok(out)
+}
+
+/// One Performance item of a Montage file.
+fn montage_performance(d: &[u8]) -> Result<Vec<u8>> {
+    let mut r = Reader { b: d, at: 0 };
+    let mut out = Vec::with_capacity(d.len() + 32);
+    let common = r.block()?;
+    check("common block", common, (COMMON.1, COMMON.1))?;
+    put(&mut out, common);
+    for _ in 0..4 {
+        put(&mut out, r.block()?);
+    }
+    let count = r.u32()?;
+    out.extend(count.to_be_bytes());
+    for k in 0..count {
+        let mut part = r.block()?.to_vec();
+        check("Part", &part, MONTAGE_PART)?;
+        part.insert(304, u8::from(k == 0));
+        put(&mut out, &part);
+    }
+    let mut ad = r.block()?.to_vec();
+    check("A/D Part", &ad, MONTAGE_AD)?;
+    ad.insert(140, 1);
+    put(&mut out, &ad);
+    put(&mut out, r.block()?);
+    for _ in 0..count {
+        let kind = r.u32()?;
+        let n = r.u32()?;
+        out.extend(kind.to_be_bytes());
+        out.extend(n.to_be_bytes());
+        for e in 0..n + u32::from(kind == 2) {
+            let b = r.block()?;
+            let size = match (kind, e) {
+                (0 | 1, _) => ELEMENT.1,
+                (2, 0) => FM_COMMON.1,
+                _ => b.len(),
+            };
+            check("voice block", b, (size, size))?;
+            put(&mut out, b);
         }
     }
     out.extend(&d[r.at..]);
@@ -355,9 +431,51 @@ mod tests {
     }
 
     #[test]
-    fn only_5_0_0_files_are_updated() {
+    fn a_montage_performance_gets_its_two_new_bytes() {
+        // The Init with the two bytes taken out reads as a Montage one.
+        let d: &[u8] = include_bytes!("../templates/init-modx.bin");
+        let mut r = Reader { b: d, at: 0 };
+        let mut old = Vec::new();
+        put(&mut old, r.block().unwrap());
+        for _ in 0..4 {
+            put(&mut old, r.block().unwrap());
+        }
+        let count = r.u32().unwrap();
+        old.extend(count.to_be_bytes());
+        assert_eq!(count, 1);
+        let mut p = r.block().unwrap().to_vec();
+        assert_eq!(p[304], 1);
+        p.remove(304);
+        put(&mut old, &p);
+        let mut ad = r.block().unwrap().to_vec();
+        assert_eq!(ad[140], 1);
+        ad.remove(140);
+        put(&mut old, &ad);
+        old.extend(&d[r.at..]);
+        assert_eq!(montage_performance(&old).unwrap(), d);
+        // A Montage Performance has 762-byte Parts: a 5.0.1 one is refused.
+        assert!(montage_performance(d).is_err());
+    }
+
+    #[test]
+    fn a_montage_file_loses_its_system_settings() {
+        let mut f = crate::File::new("4.0.5");
+        f.blocks = vec![Block {
+            id: *b"DSYS",
+            items: vec![Item::Data(vec![0; 709])],
+        }];
+        f.catalogue = vec![*b"DSYS"];
+        let (up, report) = to_5_0_1(&f).unwrap();
+        assert!(up.blocks.is_empty() && up.catalogue.is_empty());
+        assert_eq!(report.left_out.len(), 1);
+        assert_eq!(up.version(), "5.0.1");
+    }
+
+    #[test]
+    fn only_5_0_0_and_4_0_5_files_are_updated() {
         let f = crate::File::new(crate::build::MODX_VERSION);
         assert!(to_5_0_1(&f).is_err());
+        assert!(to_5_0_1(&crate::File::new("4.0.4")).is_err());
         let mut old = crate::File::new("5.0.0");
         old.blocks.clear();
         assert!(to_5_0_1(&old).is_ok());

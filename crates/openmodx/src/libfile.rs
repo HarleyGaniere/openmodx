@@ -286,11 +286,8 @@ pub fn update(old: &str, new: &str) -> Result<(), String> {
         "Made {new}: format 5.0.1, {} Performances.",
         report.performances
     );
-    if !report.left_out.is_empty() {
-        println!(
-            "Left out: {} (their newer format isn't known yet).",
-            report.left_out.join(", ")
-        );
+    for what in &report.left_out {
+        println!("Left out: {what}.");
     }
     Ok(())
 }
