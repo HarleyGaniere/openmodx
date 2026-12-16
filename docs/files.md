@@ -131,10 +131,41 @@ Its data item is a run of blocks, each a u32 BE length then its bytes:
    FM-X. Byte 0 of an element is its switch, byte 1 its waveform's bank
    (0 Preset, 1 the file's own, 2 to 9 a Library) and its last two bytes
    the waveform's number, u16 LE;
-6. the rest (Super Knob, arpeggios and so on).
+6. the rest, blocks of their own: the Super Knob (438 bytes), the common
+   motion sequence settings and knob values (14), a motion sequence block
+   for each Part and then the Performance's (1653 each), more common
+   settings (10) and each Part's arpeggio settings (58).
 
-The values are those the SysEx parameters carry, but laid out and packed
-differently; the full map isn't done yet. A new Performance starts from
+### From the file to SysEx
+
+The values are those the SysEx parameters carry, one byte a setting in
+Data List order, so most SysEx blocks are runs of file bytes copied as
+they are. `crates/ysfc/src/dpfm.rs` holds the map, learnt by reading
+Performances from a MODX and comparing them with the same ones in a
+library file, byte for byte. What it knows so far:
+
+- A Part's 763 bytes: name and settings to byte 306, then 8 Scenes of 22
+  bytes (SysEx `36 sP`), 8 knob names of 17 (`37 0P`, 16 each), then 16
+  Control Sets of 9 (`38 0P`, `38 1P`). The common block is laid out the
+  same way: 64 bytes of settings, 8 Scenes of 21, 8 knob names of 17 from
+  232, 16 Control Sets from 368.
+- A Control Set is `switch, source, destination, 6 more` in the file and
+  `source, destination (2 bytes), 6 more` in SysEx; a set that is off
+  has destination 0 in SysEx (and 1 in the file).
+- An effect block is the type's two bytes and the preset as 16-bit
+  little-endian values (with two values SysEx doesn't have between
+  them), the 24 settings the same way from byte 10, then a few bytes in
+  another order than SysEx's.
+- A motion sequence block is a 13-byte header, then 4 lanes, each 10
+  bytes of settings (`30 49` / `31 1P`, each lane followed by 6 zeros in
+  SysEx) and 8 sequences of 50 bytes, copied as they are (`30 Ls`,
+  `32+L sP`). The Super Knob's block is its settings (28), its lane (10)
+  and its 8 sequences (`30 6s`).
+- Tempo is 16-bit little-endian at byte 8 of the 10-byte block; the eight
+  knob values are bytes 6 to 13 of the 14-byte block.
+
+Bytes the map doesn't place yet keep the values of the Performance the
+conversion starts from (the MODX's Init). A new Performance starts from
 an initial one (`crates/ysfc/templates`, from ConvertWithMoss), named and
 pointed at the waveform in Element 1.
 

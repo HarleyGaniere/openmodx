@@ -25,6 +25,7 @@
 //! same file when nothing was changed.
 
 pub mod build;
+pub mod dpfm;
 pub mod import;
 pub mod perf;
 pub mod shape;
