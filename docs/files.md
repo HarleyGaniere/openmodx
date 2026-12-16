@@ -163,6 +163,26 @@ library file, byte for byte. What it knows so far:
   and its 8 sequences (`30 6s`).
 - Tempo is 16-bit little-endian at byte 8 of the 10-byte block; the eight
   knob values are bytes 6 to 13 of the 14-byte block.
+- A Part's settings (`31 0P`) are spread over its first 307 bytes (its
+  two insertion effects at 171 and 229, laid out like the Performance's
+  effects); its knob values and motion sequence switch are in the head of
+  its motion sequence block, its swing in its arpeggio block.
+- A Part's arpeggio block (58 bytes): the 8 arpeggio numbers (16-bit
+  little-endian, three SysEx bytes each in `31 6P`), then its switches
+  and settings, with offsets centred on 128 as two SysEx bytes.
+- An AWM2 Element (149 bytes) gives `41 eP` and `42 eP` (from byte 91).
+  Its 16 Control Set switches are a byte each (22 to 37), 7 to a SysEx
+  byte; its waveform is bank 0 for a Preset waveform and 8 for one of the
+  file's own, the number u16 LE in the last two bytes. The MODX numbers a
+  Library's own waveforms when it loads the Library, so only Preset
+  waveforms keep theirs.
+- Names: past the zero that ends them the file has leftover bytes. A
+  Performance's name drops its trailing spaces in SysEx, a Part's keeps
+  them.
+- The file keeps every Part up to the last one in use (a Performance
+  using Parts 1, 2 and 9 has nine), so file Part k is Part k.
+
+FM-X and drum Parts aren't mapped yet; the conversion refuses them.
 
 Bytes the map doesn't place yet keep the values of the Performance the
 conversion starts from (the MODX's Init). A new Performance starts from

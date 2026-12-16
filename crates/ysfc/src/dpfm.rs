@@ -129,6 +129,10 @@ enum Src {
     /// The block's own motion sequences: the Part's, or the Performance's.
     Sequences,
     Settings,
+    /// The Part's arpeggio settings.
+    Arp,
+    /// The AWM2 Element's block.
+    Element,
 }
 
 /// How file bytes become SysEx bytes.
@@ -147,8 +151,30 @@ enum How {
     /// A Control Set's destination: the file's switch, source and
     /// destination, as two SysEx bytes (0 when the switch is off).
     ControlDest,
-    /// A name of `n` characters: up to the first zero, the rest zeros.
+    /// A Performance's name of `n` characters: up to the first zero,
+    /// without trailing spaces, the rest zeros.
     Name(u8),
+    /// A Part's name of `n` characters: up to the first zero (keeping its
+    /// spaces), the rest zeros.
+    PartName(u8),
+    /// One byte of `n` switches: file byte k gives bit k.
+    Bits(u8),
+    /// One byte as two of 4 bits, high first.
+    Nibbles,
+    /// An Element's waveform bank: 0 for a Preset waveform, 8 for one
+    /// of the file's own.
+    WaveBank,
+}
+
+impl How {
+    /// How many SysEx bytes it sets.
+    fn len(self) -> usize {
+        match self {
+            How::Copy(n) | How::Zero(n) | How::Name(n) | How::PartName(n) => n as usize,
+            How::Wide | How::Le16 | How::ControlDest | How::Nibbles => 2,
+            How::Value(_) | How::Bits(_) | How::WaveBank => 1,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -263,11 +289,166 @@ fn common() -> Vec<Run> {
     ]
 }
 
+/// A Part's common block, 31 0P.
+fn part_common() -> Vec<Run> {
+    use Src::{Arp, Part as P, Sequences as M};
+    vec![
+        run(0, How::PartName(20), P, 0),
+        copy(20, P, 22, 4),
+        copy(28, P, 26, 10),
+        run(38, How::Bits(2), P, 287),
+        run(39, How::Nibbles, P, 36),
+        copy(41, P, 37, 2),
+        copy(44, P, 39, 2),
+        copy(49, P, 41, 4),
+        copy(53, P, 93, 1),
+        copy(54, P, 45, 1),
+        run(55, How::Wide, P, 94),
+        copy(58, P, 96, 1),
+        copy(59, P, 289, 1),
+        run(65, How::Bits(7), P, 53),
+        run(66, How::Bits(7), P, 61),
+        copy(70, P, 74, 8),
+        copy(80, P, 83, 2),
+        run(83, How::Wide, P, 85),
+        copy(85, P, 86, 1),
+        run(87, How::Wide, P, 87),
+        copy(89, P, 88, 2),
+        run(91, How::Wide, P, 90),
+        copy(93, P, 91, 1),
+        copy(95, P, 290, 1),
+        run(96, How::Wide, P, 291),
+        copy(98, P, 292, 3),
+        run(101, How::Wide, P, 295),
+        copy(103, P, 296, 3),
+        copy(106, M, 5, 8),
+        run(114, How::Wide, Arp, 33),
+        copy(116, M, 0, 5),
+    ]
+}
+
+/// One of a Part's insertion effects, from file byte `at`: laid out as
+/// the Performance's effects, without their last bytes.
+fn insertion(at: u16) -> Vec<Run> {
+    let mut r = vec![
+        copy(0, Src::Part, at, 1),
+        copy(1, Src::Part, at + 2, 1),
+        copy(2, Src::Part, at + 8, 1),
+    ];
+    r.extend((0..24u8).map(|k| run(3 + 2 * k, How::Le16, Src::Part, at + 10 + 2 * k as u16)));
+    r
+}
+
+/// 31 4P, from Part byte 97.
+fn part_4() -> Vec<Run> {
+    use Src::Part as P;
+    vec![
+        copy(0, P, 97, 13),
+        run(13, How::Wide, P, 110),
+        copy(15, P, 111, 1),
+        run(16, How::Wide, P, 112),
+        copy(18, P, 113, 1),
+        run(19, How::Wide, P, 114),
+        copy(21, P, 115, 18),
+    ]
+}
+
+/// A Part's arpeggio block, 31 6P: its switches and settings, then 8
+/// arpeggio numbers (16-bit in the file).
+fn arp() -> Vec<Run> {
+    use Src::Arp as A;
+    let mut r = vec![
+        copy(0, A, 16, 1),
+        zero(1, 2),
+        copy(3, A, 17, 1),
+        zero(4, 2),
+        copy(6, A, 19, 12),
+        run(18, How::Wide, A, 31),
+        run(20, How::Wide, A, 32),
+        zero(22, 6),
+        copy(28, A, 36, 2),
+        copy(30, A, 34, 2),
+        copy(32, A, 38, 4),
+    ];
+    r.extend((0..16u8).map(|k| run(36 + 2 * k, How::Wide, A, 42 + k as u16)));
+    for k in 0..8u8 {
+        r.push(zero(68 + 3 * k, 1));
+        r.push(run(69 + 3 * k, How::Le16, A, 2 * k as u16));
+    }
+    r
+}
+
+/// An AWM2 Element's first block, 41 eP. The waveform's number is right
+/// for Preset waveforms; the MODX numbers a Library's own waveforms when
+/// it loads the Library.
+fn element() -> Vec<Run> {
+    use Src::Element as E;
+    let mut r = vec![
+        copy(0, E, 0, 1),
+        run(1, How::WaveBank, E, 1),
+        copy(2, E, 2, 1),
+        run(3, How::Le16, E, 147),
+        copy(5, E, 3, 15),
+        copy(23, E, 20, 2),
+        run(27, How::Bits(2), E, 36),
+        run(28, How::Bits(7), E, 29),
+        run(29, How::Bits(7), E, 22),
+        copy(37, E, 38, 2),
+        copy(40, E, 40, 4),
+        copy(45, E, 44, 9),
+        copy(55, E, 53, 4),
+        copy(59, E, 58, 4),
+    ];
+    r.extend((0..4u8).map(|k| run(63 + 2 * k, How::Wide, E, 62 + k as u16)));
+    r.extend([
+        copy(71, E, 66, 1),
+        copy(72, E, 57, 1),
+        copy(73, E, 67, 3),
+        copy(77, E, 70, 9),
+    ]);
+    r.extend((0..5u8).map(|k| run(86 + 2 * k, How::Wide, E, 79 + k as u16)));
+    r.push(copy(96, E, 84, 7));
+    r
+}
+
+/// An AWM2 Element's second block, 42 eP, from Element byte 91.
+fn element_2() -> Vec<Run> {
+    use Src::Element as E;
+    let w = |at: u8, from: u16| run(at, How::Wide, E, from);
+    vec![
+        copy(0, E, 91, 1),
+        w(1, 92),
+        copy(3, E, 93, 1),
+        copy(5, E, 94, 2),
+        w(7, 96),
+        w(10, 97),
+        w(12, 98),
+        copy(14, E, 99, 5),
+        w(19, 104),
+        w(21, 105),
+        w(23, 106),
+        w(25, 107),
+        w(27, 108),
+        copy(29, E, 109, 11),
+        w(40, 120),
+        w(42, 121),
+        w(44, 122),
+        w(46, 123),
+        copy(48, E, 124, 4),
+        w(52, 128),
+        copy(54, E, 129, 1),
+        w(55, 130),
+        copy(57, E, 131, 10),
+    ]
+}
+
 /// What a block is, for finding its file bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Owner {
     Performance,
     Part(u8),
+    /// Element e of Part p.
+    Element(u8, u8),
 }
 
 /// Every block the map covers, with its owner, size and runs.
@@ -324,12 +505,55 @@ fn map(parts: &[(u8, u32, usize)]) -> Vec<([u8; 3], Owner, usize, Vec<Run>)> {
             vec![copy(0, Src::SuperKnob, 38 + 50 * s as u16, 50)],
         );
     }
+    use Src::SuperKnob as K;
+    perf(0x4A, 15, vec![copy(0, K, 28, 10), zero(10, 5)]);
+    perf(
+        0x4B,
+        28,
+        vec![
+            copy(0, K, 18, 1),
+            copy(1, K, 2, 16),
+            copy(17, K, 0, 1),
+            copy(18, K, 19, 10),
+        ],
+    );
+    // The common Scenes: 21 file bytes each from 64.
+    perf(
+        0x4C,
+        128,
+        (0..8u8)
+            .flat_map(|s| {
+                [
+                    zero(16 * s, 1),
+                    copy(16 * s + 1, Src::Common, 64 + 21 * s as u16, 14),
+                ]
+            })
+            .collect(),
+    );
+    perf(
+        0x50,
+        128,
+        (0..8u8)
+            .map(|k| copy(16 * k, Src::Common, 232 + 17 * k as u16, 16))
+            .collect(),
+    );
     perf(0x70, 4, vec![zero(0, 4)]);
     perf(0x71, 4, vec![zero(0, 4)]);
-    for &(p, _kind, _els) in parts {
+    for &(p, kind, els) in parts {
+        if kind == 0 {
+            for e in 0..els.min(8) as u8 {
+                out.push(([0x41, e << 4 | p, 0], Owner::Element(e, p), 103, element()));
+                out.push(([0x42, e << 4 | p, 0], Owner::Element(e, p), 70, element_2()));
+            }
+        }
         let mut part = |high: u8, mid: u8, size: usize, runs: Vec<Run>| {
             out.push(([high, mid | p, 0], Owner::Part(p), size, runs));
         };
+        part(0x31, 0x00, 121, part_common());
+        part(0x31, 0x20, 68, insertion(171));
+        part(0x31, 0x30, 68, insertion(229));
+        part(0x31, 0x40, 39, part_4());
+        part(0x31, 0x60, 92, arp());
         part(0x31, 0x10, 64, lanes());
         for lane in 0..4u8 {
             for s in 0..8u8 {
@@ -368,6 +592,21 @@ fn take(r: &Run, b: &[u8]) -> Option<Vec<u8>> {
             vec![(v >> 7) as u8 & 127, v as u8 & 127]
         }
         How::Zero(n) => vec![0; n as usize],
+        How::Bits(n) => vec![(0..n as usize)
+            .map(|k| byte(k).map(|v| (v & 1) << k))
+            .sum::<Option<u8>>()?],
+        How::Nibbles => {
+            let v = byte(0)?;
+            vec![v >> 4, v & 15]
+        }
+        How::WaveBank => vec![if byte(0)? == 0 { 0 } else { 8 }],
+        How::PartName(n) => {
+            let s = b.get(j..j + n as usize)?;
+            let end = s.iter().position(|&c| c == 0).unwrap_or(s.len());
+            let mut v = s[..end].to_vec();
+            v.resize(n as usize, 0);
+            v
+        }
         How::Value(v) => vec![v],
         How::ControlDest => {
             let d = if byte(0)? != 0 { byte(2)? } else { 0 };
@@ -389,10 +628,28 @@ fn take(r: &Run, b: &[u8]) -> Option<Vec<u8>> {
 /// The SysEx blocks for a `DPFM` item, starting from `base` (a whole
 /// Performance, e.g. the MODX's Init): every byte the map places is set
 /// from the file, the rest keep `base`'s values. A Part's blocks missing
-/// from `base` start from its Part 1's. `None` if the item doesn't read.
-pub fn to_blocks(item: &[u8], base: &Blocks) -> Option<Blocks> {
-    let it = Item::parse(item)?;
-    // The file keeps the Parts in use, in order: Part k is the k-th.
+/// from `base` start from its Part 1's (an AWM2 Part's). An error says
+/// why it can't: the item doesn't read, or it has a Part of a kind the
+/// map doesn't cover yet (FM-X, drum).
+pub fn to_blocks(item: &[u8], base: &Blocks) -> Result<Blocks, String> {
+    let it = Item::parse(item).ok_or("the Performance in the file doesn't read")?;
+    if let Some((k, (kind, _))) = it
+        .voices
+        .iter()
+        .enumerate()
+        .find(|(_, (kind, _))| *kind != 0)
+    {
+        return Err(format!(
+            "Part {} is {}: only AWM2 Parts can be sent so far",
+            k + 1,
+            if *kind == 1 {
+                "a drum Part"
+            } else {
+                "an FM-X Part"
+            }
+        ));
+    }
+    // The file keeps the Parts up to the last one used: Part k is the k-th.
     let parts: Vec<(u8, u32, usize)> = it
         .voices
         .iter()
@@ -422,6 +679,13 @@ pub fn to_blocks(item: &[u8], base: &Blocks) -> Option<Blocks> {
                 (Src::Sequences, Owner::Performance) => it.sequences[parts.len()],
                 (Src::Sequences, Owner::Part(p)) => it.sequences[p as usize],
                 (Src::Part, Owner::Part(p)) => it.parts[p as usize],
+                (Src::Arp, Owner::Part(p)) => it.arps[p as usize],
+                (Src::Element, Owner::Element(e, p)) => {
+                    match it.voices[p as usize].1.get(e as usize) {
+                        Some(b) => b,
+                        None => continue,
+                    }
+                }
                 _ => continue,
             };
             if let Some(bytes) = take(r, src) {
@@ -431,7 +695,7 @@ pub fn to_blocks(item: &[u8], base: &Blocks) -> Option<Blocks> {
             }
         }
     }
-    Some(out)
+    Ok(out)
 }
 
 /// The Part a block belongs to (0..15), for Part, Element, operator and
@@ -463,11 +727,7 @@ pub fn coverage() -> Vec<([u8; 3], usize, usize)> {
         .map(|(a, _, size, runs)| {
             let mut placed = vec![false; size];
             for r in &runs {
-                let n = match r.how {
-                    How::Copy(n) | How::Zero(n) | How::Name(n) => n as usize,
-                    How::Wide | How::Le16 | How::ControlDest => 2,
-                    How::Value(_) => 1,
-                };
+                let n = r.how.len();
                 let end = (r.at as usize + n).min(size);
                 placed[r.at as usize..end].fill(true);
             }
@@ -540,11 +800,7 @@ mod tests {
                 if r.how == How::Name(20) {
                     continue; // "Init AWM2" against "Init Normal (AWM2)"
                 }
-                let n = match r.how {
-                    How::Copy(n) | How::Zero(n) | How::Name(n) => n as usize,
-                    How::Wide | How::Le16 | How::ControlDest => 2,
-                    How::Value(_) => 1,
-                };
+                let n = r.how.len();
                 for k in r.at as usize..r.at as usize + n {
                     if made[&a][k] != want[k] {
                         wrong.push(format!("{a:02X?}[{k}] {} not {}", made[&a][k], want[k]));
@@ -552,7 +808,8 @@ mod tests {
                 }
             }
         }
-        // Where ConvertWithMoss's template isn't the MODX's Init: a
+        // Where ConvertWithMoss's template isn't the MODX's Init: the
+        // Part's name, the knob names, the Super Knob's value and glow, a
         // Variation effect, knobs at 0, Control Set 1 on,
         // and two bytes of each unused motion sequence.
         wrong.retain(|w| {
@@ -563,6 +820,11 @@ mod tests {
                 .iter()
                 .any(|k| w.starts_with(&format!("[30, 40, 00]{k}")))
                 || w.starts_with("[30, 51, 00][2]")
+                || w.starts_with("[30, 50, 00]")
+                || w.starts_with("[30, 4B, 00][0]")
+                || w.starts_with("[30, 4B, 00][17]")
+                || (w.starts_with("[31, 00, 00][")
+                    && w[13..].split(']').next().unwrap().parse::<u8>().unwrap() < 20)
                 || (w.starts_with("[30, ")
                     && (w.contains("][40] 0 not 1") || w.contains("][47] 0 not 1"))))
         });
@@ -572,6 +834,17 @@ mod tests {
             wrong.len(),
             wrong
         );
+    }
+
+    #[test]
+    fn fm_x_parts_are_not_sent_yet() {
+        let mut item = INIT.to_vec();
+        // The Part's type: after common, 4 effects, the count, the Part,
+        // A/D and digital blocks.
+        let l = crate::perf::Layout::of(&item).unwrap();
+        let at = l.voices[0].1[0].0 - 12;
+        item[at..at + 4].copy_from_slice(&2u32.to_be_bytes());
+        assert!(to_blocks(&item, &Blocks::new()).is_err());
     }
 
     #[test]
