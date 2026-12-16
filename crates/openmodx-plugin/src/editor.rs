@@ -60,6 +60,9 @@ pub struct Editor {
     monitor: MonitorPage,
     /// Whether the Monitor dialog is open.
     monitor_open: bool,
+    midi_in: crate::midi_in_page::MidiInPage,
+    /// Whether the MIDI In dialog is open.
+    midi_in_open: bool,
     lanes: LanesView,
     /// A folder chooser asked for, for the project's takes.
     choosing: Option<std::sync::mpsc::Receiver<Option<std::path::PathBuf>>>,
@@ -69,6 +72,7 @@ pub struct Editor {
 }
 
 impl Editor {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         theme: Arc<RwLock<Option<Theme>>>,
         port: Arc<RwLock<Option<String>>>,
@@ -77,8 +81,11 @@ impl Editor {
         monitor: Arc<Monitor>,
         lanes: Arc<Lanes>,
         audition: Arc<crate::audition::Audition>,
+        midi_in: Arc<RwLock<crate::thru::Routing>>,
     ) -> Self {
         Editor {
+            midi_in: crate::midi_in_page::MidiInPage::new(midi_in),
+            midi_in_open: false,
             port,
             monitor: MonitorPage::new(monitor_settings, monitor),
             monitor_open: false,
@@ -104,6 +111,11 @@ impl Editor {
     pub fn open_file(&mut self, path: std::path::PathBuf) {
         self.page = Page::Editor;
         self.edit.open(path);
+    }
+
+    /// Opens the MIDI In dialog.
+    pub fn show_midi_in(&mut self) {
+        self.midi_in_open = true;
     }
 
     /// Opens the Monitor dialog.
@@ -172,6 +184,18 @@ impl Editor {
                 .show(ctx, |ui| self.monitor.ui(ui, &pal));
             self.monitor_open = open;
         }
+
+        if self.midi_in_open {
+            let mut open = true;
+            egui::Window::new("MIDI In")
+                .open(&mut open)
+                .collapsible(false)
+                .resizable(false)
+                .default_width(640.0)
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                .show(ctx, |ui| self.midi_in.ui(ui, &pal));
+            self.midi_in_open = open;
+        }
     }
 
     fn toolbar(
@@ -222,6 +246,20 @@ impl Editor {
                 .clicked()
             {
                 self.monitor_open = true;
+                ui.close_menu();
+            }
+            if ui
+                .add(
+                    egui::Button::new("MIDI In…").shortcut_text(if self.midi_in.is_on() {
+                        "on"
+                    } else {
+                        ""
+                    }),
+                )
+                .on_hover_text("Play the MODX from a controller or MIDI on this track")
+                .clicked()
+            {
+                self.midi_in_open = true;
                 ui.close_menu();
             }
             self.project_menu(ui, state, pal);

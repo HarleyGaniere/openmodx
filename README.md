@@ -286,8 +286,15 @@ target/release/xdrive diff before.png after.png
    MIDI and audio takes, of this project or every project, above lanes
    that record from the MODX and play back into it in time with the DAW)
    and Utility (the MODX's UTILITY settings). A hamburger menu holds the
-   Monitor (the MODX heard straight through JACK or PipeWire), the
-   project's folder, the MIDI port and the theme. What it's to become is
+   Monitor (the MODX heard straight through JACK or PipeWire), MIDI In,
+   the project's folder, the MIDI port and the theme.
+
+   MIDI In plays the MODX from the MIDI the DAW sends the plugin's track:
+   a controller such as a KeyStep (arm the track and turn its input
+   monitoring on) or a MIDI item. Each input channel goes as played, to
+   one channel, to any set of Parts (all 16 at once, say: one key plays
+   every Part) or nowhere. Each Part listens on its own channel when the
+   MODX's MIDI I/O Mode is Multi. What it's to become is
    in [docs/plan.md](docs/plan.md).
 
 ## License

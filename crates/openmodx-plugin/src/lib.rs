@@ -21,6 +21,7 @@ pub mod librarian;
 pub mod library;
 pub mod live_sets_page;
 pub mod livesets;
+pub mod midi_in_page;
 pub mod modx;
 pub mod monitor;
 pub mod monitor_page;
@@ -30,6 +31,7 @@ pub mod song;
 pub mod system_page;
 pub mod takes;
 pub mod theme;
+pub mod thru;
 
 pub struct OpenModxPlugin {
     params: Arc<PluginParams>,
@@ -39,6 +41,8 @@ pub struct OpenModxPlugin {
     /// Where the DAW is, from the audio thread, for the lanes.
     clock: Arc<lanes::Clock>,
     lanes: Arc<lanes::Lanes>,
+    /// MIDI In: the thread sending on to the MODX, and the way to it.
+    thru: Option<(thru::Thru, thru::Sender)>,
 }
 
 #[derive(Params)]
@@ -60,6 +64,9 @@ struct PluginParams {
     /// The MIDI takes and the lanes they're on.
     #[persist = "lanes"]
     arrangement: Arc<RwLock<takes::Arrangement>>,
+    /// Where MIDI from the track goes on the MODX.
+    #[persist = "midi-in"]
+    midi_in: Arc<RwLock<thru::Routing>>,
 }
 
 impl Default for OpenModxPlugin {
@@ -80,19 +87,29 @@ impl Default for OpenModxPlugin {
                 monitor: Arc::new(RwLock::new(monitor::Settings::default())),
                 port: Arc::new(RwLock::new(None)),
                 kept: Arc::new(RwLock::new(None)),
+                midi_in: Arc::new(RwLock::new(thru::Routing::default())),
             }),
             modx,
             monitor: Arc::new(monitor::Monitor::default()),
             audition: Arc::default(),
             clock,
             lanes,
+            thru: None,
         }
     }
 }
 
 impl OpenModxPlugin {
     /// Starts the MIDI thread, on the port the project picked if it did.
-    fn start_modx(&self) {
+    fn start_modx(&mut self) {
+        if self.thru.is_none() {
+            let modx = self.modx.clone();
+            self.thru = Some(thru::Thru::start(
+                self.params.midi_in.clone(),
+                Box::new(move || modx.port()),
+                Box::new(|port| modx::output(port)),
+            ));
+        }
         let fresh = !self.modx.started();
         self.modx.start();
         let modx = self.modx.clone();
@@ -121,6 +138,9 @@ impl Plugin for OpenModxPlugin {
         main_output_channels: NonZeroU32::new(2),
         ..AudioIOLayout::const_default()
     }];
+
+    /// MIDI from the track, notes and controllers, goes on to the MODX.
+    const MIDI_INPUT: MidiConfig = MidiConfig::MidiCCs;
 
     type SysExMessage = ();
     type BackgroundTask = ();
@@ -156,6 +176,7 @@ impl Plugin for OpenModxPlugin {
             self.monitor.clone(),
             self.lanes.clone(),
             self.audition.clone(),
+            self.params.midi_in.clone(),
         ));
         create_egui_editor(
             self.params.editor_state.clone(),
@@ -188,6 +209,15 @@ impl Plugin for OpenModxPlugin {
             t.pos_beats().unwrap_or(0.0),
             t.playing,
         );
+        // MIDI from the track goes on to the MODX; a full queue drops it
+        // rather than wait.
+        while let Some(event) = context.next_event() {
+            if let (Some(nih_plug::midi::MidiResult::Basic(m)), Some((_, tx))) =
+                (event.as_midi(), &mut self.thru)
+            {
+                let _ = tx.push(m);
+            }
+        }
         // The audio passes through untouched, with the Editor's audition
         // added.
         self.audition.mix(buffer.as_slice());

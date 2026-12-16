@@ -427,6 +427,15 @@ fn main() -> eframe::Result {
                 Arc::new(Default::default()),
                 demo_lanes(),
                 Arc::default(),
+                Arc::new(RwLock::new({
+                    use openmodx_plugin::thru::{Route, Routing};
+                    let mut r = Routing::default();
+                    r.channels[0] = Route::ALL_PARTS;
+                    r.channels[1] = Route::Parts(0b1010);
+                    r.channels[3] = Route::Channel(0);
+                    r.channels[9] = Route::Off;
+                    r
+                })),
             );
             let args: Vec<String> = std::env::args().collect();
             if let Some(name) = args
@@ -470,6 +479,9 @@ fn main() -> eframe::Result {
                 };
                 let page = arg("--param-page").map(|s| &*Box::leak(s.into_boxed_str()));
                 editor.performance().show(section, page);
+            }
+            if flag("--midi-in") {
+                editor.show_midi_in();
             }
             if flag("--monitor") {
                 editor.show_monitor();
