@@ -257,7 +257,9 @@ target/release/xdrive diff before.png after.png
    banks can be changed, with a backup first), Editor (opens MODX and
    Montage library files and shows what they hold: Performances, Live
    Sets and each waveform's zones drawn over the keys, with their sound;
-   makes new files, and waveforms in them from WAV files, with a
+   plays a file's Performance on the MODX without storing it (AWM2,
+   FM-X and drum Parts; the file's own waveforms don't come out right
+   yet); makes new files, and waveforms in them from WAV files, with a
    Performance that plays each; sets each
    zone's keys, velocities, root, level, pan, tuning and loop, with the
    start, loop and end dragged on the sound's picture, snapped to zero

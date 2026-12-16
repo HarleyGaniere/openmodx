@@ -156,7 +156,7 @@ impl Editor {
             .show(ctx, |ui| match self.page {
                 Page::Performance => self.performance.ui(ui, state, send, &pal),
                 Page::LiveSets => self.live_sets.ui(ui, state, send, &pal),
-                Page::Editor => self.edit.ui(ui, &pal),
+                Page::Editor => self.edit.ui(ui, state, send, &pal),
                 Page::Librarian => self.librarian.ui(ui, state, send, &pal, &mut self.lanes),
                 Page::Utility => self.system.ui(ui, state, send, &pal),
             });

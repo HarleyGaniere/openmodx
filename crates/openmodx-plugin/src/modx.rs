@@ -163,6 +163,10 @@ pub enum Command {
     /// Send a Performance, as the bytes of a `.syx` file, to the MODX to
     /// play, as [`Command::Play`] does a file.
     PlayBytes(Arc<Vec<u8>>),
+    /// Send a Performance from a MODX file (a `DPFM` item of an `.X8U` or
+    /// `.X8L`) to the MODX to play, from the MODX's Init: it replaces the
+    /// Performance being played, but stores nothing.
+    PlayItem(Arc<Vec<u8>>),
     /// Store a Performance in a User slot, renamed if `name` is given.
     /// What the slot held is saved in the Backups folder first.
     Store {
@@ -718,6 +722,7 @@ impl Worker {
                     Command::Save(slot) => self.save(slot),
                     Command::Play(path) => self.play(&path),
                     Command::PlayBytes(bytes) => self.play_bytes(&bytes),
+                    Command::PlayItem(item) => self.play_item(&item),
                     Command::Store { from, to, name } => self.store(from, to, name.as_deref()),
                     _ => Ok(String::new()),
                 };
@@ -1232,6 +1237,23 @@ impl Worker {
         Ok(format!(
             "Sent \"{}\" to the MODX to play; nothing was stored.",
             p.name().unwrap_or_default().trim_end()
+        ))
+    }
+
+    /// Sends a Performance from a MODX file to be played.
+    fn play_item(&mut self, item: &[u8]) -> Result<String, String> {
+        let blocks = ysfc::dpfm::to_blocks(item, &ysfc::dpfm::init())?;
+        let p = Performance {
+            blocks: blocks.into_iter().map(|(a, d)| (Address(a), d)).collect(),
+            slot: None,
+        };
+        let name = p.name().unwrap_or_default().trim_end().to_string();
+        self.set(|s| s.doing = Some(format!("Sending \"{name}\"…")));
+        self.link()?.send_dumps(p.dumps(DEVICE, Slot::Edit, &[]))?;
+        std::thread::sleep(Duration::from_millis(500));
+        self.refresh();
+        Ok(format!(
+            "Sent \"{name}\" to the MODX to play; nothing was stored."
         ))
     }
 

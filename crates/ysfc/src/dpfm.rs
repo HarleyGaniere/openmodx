@@ -730,10 +730,13 @@ fn take(r: &Run, b: &[u8]) -> Option<Vec<u8>> {
 pub fn to_blocks(item: &[u8], base: &Blocks) -> Result<Blocks, String> {
     let it = Item::parse(item).ok_or("the Performance in the file doesn't read")?;
     // The file keeps the Parts up to the last one used: Part k is the k-th.
+    // Parts it doesn't use keep what they held before; byte 24 says
+    // which are used, and only those are sent.
     let parts: Vec<(u8, u32, usize)> = it
         .voices
         .iter()
         .enumerate()
+        .filter(|(k, _)| it.parts[*k].get(24) != Some(&0))
         .map(|(k, (kind, els))| (k as u8, *kind, els.len()))
         .collect();
     let mut out: Blocks = base
@@ -762,7 +765,7 @@ pub fn to_blocks(item: &[u8], base: &Blocks) -> Result<Blocks, String> {
                 (Src::SuperKnob, _) => it.super_knob,
                 (Src::Motion, _) => it.motion,
                 (Src::Settings, _) => it.settings,
-                (Src::Sequences, Owner::Performance) => it.sequences[parts.len()],
+                (Src::Sequences, Owner::Performance) => it.sequences[it.parts.len()],
                 (Src::Sequences, Owner::Part(p)) => it.sequences[p as usize],
                 (Src::Part, Owner::Part(p)) => it.parts[p as usize],
                 (Src::Arp, Owner::Part(p)) => it.arps[p as usize],
@@ -785,6 +788,32 @@ pub fn to_blocks(item: &[u8], base: &Blocks) -> Result<Blocks, String> {
         }
     }
     Ok(out)
+}
+
+/// A Performance's blocks from the bytes of a `.syx` file: every bulk
+/// dump of a Performance block (header, footer and others left out).
+pub fn read_syx(raw: &[u8]) -> Blocks {
+    let mut out = Blocks::new();
+    let mut i = 0;
+    while let Some(n) = raw[i..].iter().position(|&b| b == 0xF7) {
+        let m = &raw[i..i + n + 1];
+        i += n + 1;
+        if let Some(s) = m.iter().position(|&b| b == 0xF0) {
+            let m = &m[s..];
+            if m.len() > 13 && m[1] == 0x43 && (0x30..=0x5F).contains(&m[8]) {
+                out.insert([m[8], m[9], m[10]], m[11..m.len() - 2].to_vec());
+            }
+        }
+    }
+    out
+}
+
+/// The MODX's own Init Performance, as it sends it: what a file's
+/// Performance starts from when it's sent.
+pub fn init() -> Blocks {
+    read_syx(include_bytes!(
+        "../../modx-sysex/tests/data/edit-buffer.syx"
+    ))
 }
 
 /// The Part a block belongs to (0..15), for Part, Element, operator and
@@ -868,24 +897,9 @@ mod tests {
         }
     }
 
-    /// The MODX's own Init Performance, as it sends it.
-    fn init_sysex() -> Blocks {
-        let raw = include_bytes!("../../modx-sysex/tests/data/edit-buffer.syx");
-        let mut out = Blocks::new();
-        let mut i = 0;
-        while let Some(n) = raw[i..].iter().position(|&b| b == 0xF7) {
-            let m = &raw[i..i + n + 1];
-            i += n + 1;
-            if m.len() > 13 && m[1] == 0x43 {
-                out.insert([m[8], m[9], m[10]], m[11..m.len() - 2].to_vec());
-            }
-        }
-        out
-    }
-
     #[test]
     fn the_init_template_gives_the_modx_init() {
-        let sysex = init_sysex();
+        let sysex = init();
         // Start from nothing, so every byte compared came from the map.
         let empty: Blocks = sysex
             .keys()
@@ -936,19 +950,6 @@ mod tests {
         );
     }
 
-    fn read_syx(raw: &[u8]) -> Blocks {
-        let mut out = Blocks::new();
-        let mut i = 0;
-        while let Some(n) = raw[i..].iter().position(|&b| b == 0xF7) {
-            let m = &raw[i..i + n + 1];
-            i += n + 1;
-            if m.len() > 13 && m[1] == 0x43 {
-                out.insert([m[8], m[9], m[10]], m[11..m.len() - 2].to_vec());
-            }
-        }
-        out
-    }
-
     /// Converts each Performance of a library and compares it with what
     /// the MODX sent for it, starting from the capture itself so that
     /// every difference is a byte the map places wrongly. Run with
@@ -982,6 +983,20 @@ mod tests {
             };
             let out = to_blocks(item, &sx).unwrap();
             checked += 1;
+            let parts = |b: &Blocks| {
+                b.keys()
+                    .filter(|a| a[0] == 0x31 && a[1] >> 4 == 0)
+                    .map(|a| a[1])
+                    .collect::<Vec<_>>()
+            };
+            if parts(&out) != parts(&sx) {
+                println!("{name:?}: Parts {:?}, sent {:?}", parts(&sx), parts(&out));
+                *wrong
+                    .entry("Parts".into())
+                    .or_default()
+                    .entry(0)
+                    .or_default() += 1;
+            }
             for (a, d) in &sx {
                 blocks += 1;
                 let o = &out[a];
@@ -1033,7 +1048,7 @@ mod tests {
     #[test]
     fn a_drum_part_gets_drum_keys_and_no_elements() {
         let (item, blocks) = init_as(1);
-        let out = to_blocks(&item, &init_sysex()).unwrap();
+        let out = to_blocks(&item, &init()).unwrap();
         assert!(!out.keys().any(|a| a[0] == 0x41 && a[1] & 15 == 0));
         let keys = out.keys().filter(|a| a[0] == 0x50).count();
         assert_eq!(keys, blocks.min(73));
@@ -1043,7 +1058,7 @@ mod tests {
     #[test]
     fn an_fm_x_part_gets_its_common_block_and_operators() {
         let (item, blocks) = init_as(2);
-        let out = to_blocks(&item, &init_sysex()).unwrap();
+        let out = to_blocks(&item, &init()).unwrap();
         assert!(!out.keys().any(|a| a[0] == 0x41 && a[1] & 15 == 0));
         assert_eq!(out.get(&[0x48, 0, 0]).map(Vec::len), Some(86));
         let ops = out.keys().filter(|a| a[0] == 0x49).count();

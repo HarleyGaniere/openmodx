@@ -21,6 +21,7 @@ use ysfc::wave::{key_name, Loop, Zone};
 use ysfc::{File, Keybank, Kind, Waveform};
 
 use crate::audition::{Audition, Voice};
+use crate::modx::{Command, State};
 use crate::theme::Palette;
 
 /// The extensions of the files this page opens.
@@ -237,6 +238,16 @@ pub struct EditPage {
     view: View,
     fade_in_ms: f32,
     fade_out_ms: f32,
+    /// A Performance of the file to play on the MODX, once asked.
+    playing: Option<PlayAsk>,
+}
+
+/// The question before a file's Performance is played on the MODX.
+struct PlayAsk {
+    item: Arc<Vec<u8>>,
+    name: String,
+    /// How many of its AWM2 Elements play the file's own waveforms.
+    own: usize,
 }
 
 type Change = Box<dyn FnOnce(&mut Opened) -> Result<(), String> + Send>;
@@ -270,10 +281,11 @@ impl EditPage {
         }
     }
 
-    pub fn ui(&mut self, ui: &mut Ui, pal: &Palette) {
+    pub fn ui(&mut self, ui: &mut Ui, state: &State, send: &mut dyn FnMut(Command), pal: &Palette) {
         self.poll(ui.ctx());
         self.top(ui, pal);
         self.confirm(ui, pal);
+        self.ask_play(ui, send, pal);
         let Some(op) = self.opened.clone() else {
             ui.add_space(24.0);
             ui.label(
@@ -297,12 +309,14 @@ impl EditPage {
                 ..Default::default()
             }))
             .show_inside(ui, |ui| self.contents(ui, &op, pal));
+        let free = state.port.is_some() && !state.busy && state.reading.is_none();
+        let mut play = None;
         egui::ScrollArea::vertical()
             .id_salt("edit-main")
             .auto_shrink([false, false])
             .show(ui, |ui| match self.show {
                 Some(Show::Wave(i)) if i < op.waves.len() => self.wave(ui, &op, i, pal),
-                Some(Show::Kind(k)) => list(ui, &op, k, pal),
+                Some(Show::Kind(k)) => play = list(ui, &op, k, free, pal),
                 _ => {
                     ui.label(
                         RichText::new(if op.file.blocks.is_empty() {
@@ -314,6 +328,27 @@ impl EditPage {
                     );
                 }
             });
+        if let Some(i) = play {
+            let entries = op.file.entries(Kind::Performance);
+            if let Some(item) = op.file.data(Kind::Performance).get(i) {
+                let name = ysfc::perf::name(item)
+                    .or_else(|| {
+                        entries
+                            .get(i)
+                            .map(|e| ysfc::text(&e.title).trim().to_string())
+                    })
+                    .unwrap_or_default();
+                let own = ysfc::perf::waveforms(item)
+                    .iter()
+                    .filter(|(bank, _)| *bank != 0)
+                    .count();
+                self.playing = Some(PlayAsk {
+                    item: Arc::new(item.to_vec()),
+                    name,
+                    own,
+                });
+            }
+        }
         drop(op);
         for change in std::mem::take(&mut self.queued) {
             self.edit(change);
@@ -651,6 +686,52 @@ impl EditPage {
         if let Some(m) = &self.message {
             ui.add_space(4.0);
             ui.label(RichText::new(m).color(pal.dim));
+        }
+    }
+
+    /// Asks before playing one of the file's Performances on the MODX.
+    fn ask_play(&mut self, ui: &mut Ui, send: &mut dyn FnMut(Command), pal: &Palette) {
+        let Some(ask) = &self.playing else { return };
+        let mut answer = None;
+        egui::Modal::new(egui::Id::new("edit-play")).show(ui.ctx(), |ui| {
+            ui.set_width(420.0);
+            ui.label(
+                RichText::new("Play this Performance on the MODX?")
+                    .size(17.0)
+                    .color(pal.text),
+            );
+            ui.add_space(6.0);
+            ui.label(format!(
+                "\"{}\" replaces the Performance being played. Nothing is stored: \
+                 choose a Performance on the MODX to get back to it.",
+                ask.name
+            ));
+            if ask.own > 0 {
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(format!(
+                        "{} of its Elements play this file's own waveforms. Those come out \
+                         wrong for now: only the MODX's own waveforms are sent right.",
+                        ask.own
+                    ))
+                    .color(pal.dim),
+                );
+            }
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if ui.button("Play it").clicked() {
+                    answer = Some(true);
+                }
+                if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    answer = Some(false);
+                }
+            });
+        });
+        if let Some(yes) = answer {
+            let ask = self.playing.take().unwrap();
+            if yes {
+                send(Command::PlayItem(ask.item));
+            }
         }
     }
 
@@ -1707,20 +1788,31 @@ fn pan_text(p: i8) -> String {
     }
 }
 
-/// The entries of one kind, by name.
-fn list(ui: &mut Ui, op: &Opened, kind: Kind, pal: &Palette) {
+/// The entries of one kind, by name; Performances with a button that
+/// plays them on the MODX (`free` when it can), the one clicked returned.
+fn list(ui: &mut Ui, op: &Opened, kind: Kind, free: bool, pal: &Palette) -> Option<usize> {
     ui.heading(kind.name());
     ui.add_space(6.0);
     let entries = op.file.entries(kind);
     if entries.is_empty() {
         ui.label(RichText::new("None.").color(pal.dim));
-        return;
+        return None;
     }
+    let mut play = None;
     egui::Grid::new(("edit-list", kind))
         .striped(true)
         .spacing(vec2(16.0, 4.0))
         .show(ui, |ui| {
-            for e in entries {
+            for (i, e) in entries.into_iter().enumerate() {
+                if kind == Kind::Performance
+                    && ui
+                        .add_enabled(free, egui::Button::new("Play").small())
+                        .on_hover_text("Play it on the MODX, without storing it")
+                        .on_disabled_hover_text("The MODX isn't connected, or is busy")
+                        .clicked()
+                {
+                    play = Some(i);
+                }
                 ui.label(RichText::new(place(e.program)).color(pal.dim));
                 let title = ysfc::text(&e.title).trim().to_string();
                 if kind == Kind::Performance && !title.is_empty() {
@@ -1743,6 +1835,7 @@ fn list(ui: &mut Ui, op: &Opened, kind: Kind, pal: &Palette) {
                 ui.end_row();
             }
         });
+    play
 }
 
 /// Where an entry sits: a Performance's bank and number (bank 1 is the
