@@ -43,6 +43,8 @@ pub struct OpenModxPlugin {
     lanes: Arc<lanes::Lanes>,
     /// MIDI In: the thread sending on to the MODX, and the way to it.
     thru: Option<(thru::Thru, thru::Sender)>,
+    /// What MIDI In sees, for its dialog.
+    thru_status: Arc<thru::Status>,
 }
 
 #[derive(Params)]
@@ -95,6 +97,7 @@ impl Default for OpenModxPlugin {
             clock,
             lanes,
             thru: None,
+            thru_status: Arc::default(),
         }
     }
 }
@@ -106,6 +109,7 @@ impl OpenModxPlugin {
             let modx = self.modx.clone();
             self.thru = Some(thru::Thru::start(
                 self.params.midi_in.clone(),
+                self.thru_status.clone(),
                 Box::new(move || modx.port()),
                 Box::new(|port| modx::output(port)),
             ));
@@ -176,7 +180,7 @@ impl Plugin for OpenModxPlugin {
             self.monitor.clone(),
             self.lanes.clone(),
             self.audition.clone(),
-            self.params.midi_in.clone(),
+            (self.params.midi_in.clone(), self.thru_status.clone()),
         ));
         create_egui_editor(
             self.params.editor_state.clone(),

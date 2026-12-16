@@ -81,10 +81,10 @@ impl Editor {
         monitor: Arc<Monitor>,
         lanes: Arc<Lanes>,
         audition: Arc<crate::audition::Audition>,
-        midi_in: Arc<RwLock<crate::thru::Routing>>,
+        midi_in: (Arc<RwLock<crate::thru::Routing>>, Arc<crate::thru::Status>),
     ) -> Self {
         Editor {
-            midi_in: crate::midi_in_page::MidiInPage::new(midi_in),
+            midi_in: crate::midi_in_page::MidiInPage::new(midi_in.0, midi_in.1),
             midi_in_open: false,
             port,
             monitor: MonitorPage::new(monitor_settings, monitor),
@@ -191,9 +191,9 @@ impl Editor {
                 .open(&mut open)
                 .collapsible(false)
                 .resizable(false)
-                .default_width(640.0)
+                .default_width(860.0)
                 .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-                .show(ctx, |ui| self.midi_in.ui(ui, &pal));
+                .show(ctx, |ui| self.midi_in.ui(ui, &pal, &state.folders.root));
             self.midi_in_open = open;
         }
     }

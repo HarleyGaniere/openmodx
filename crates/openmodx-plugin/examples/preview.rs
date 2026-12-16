@@ -427,15 +427,27 @@ fn main() -> eframe::Result {
                 Arc::new(Default::default()),
                 demo_lanes(),
                 Arc::default(),
-                Arc::new(RwLock::new({
-                    use openmodx_plugin::thru::{Route, Routing};
+                {
+                    use openmodx_plugin::thru::{Device, Route, Routing, Source, Status};
                     let mut r = Routing::default();
-                    r.channels[0] = Route::ALL_PARTS;
-                    r.channels[1] = Route::Parts(0b1010);
-                    r.channels[3] = Route::Channel(0);
-                    r.channels[9] = Route::Off;
-                    r
-                })),
+                    let mut atelier = Source::new(Device::Port("Atelier:Atelier MIDI 1".into()));
+                    atelier.channels[12] = Route::Parts(0b11);
+                    atelier.channels[11] = Route::Channel(11);
+                    atelier.channels[9] = Route::Off;
+                    let mut keystep =
+                        Source::new(Device::Port("KeyStep Pro:KeyStep Pro MIDI 1".into()));
+                    keystep.channels[0] = Route::ALL_PARTS;
+                    r.sources.push(atelier);
+                    r.sources.push(keystep);
+                    let status = Status::default();
+                    *status.open.lock().unwrap() = vec!["Atelier:Atelier MIDI 1".into()];
+                    *status.ports.lock().unwrap() = vec![
+                        "Atelier:Atelier MIDI 1".into(),
+                        "KeyStep Pro:KeyStep Pro MIDI 1".into(),
+                        "Midi Through:Midi Through Port-0".into(),
+                    ];
+                    (Arc::new(RwLock::new(r)), Arc::new(status))
+                },
             );
             let args: Vec<String> = std::env::args().collect();
             if let Some(name) = args

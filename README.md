@@ -289,12 +289,14 @@ target/release/xdrive diff before.png after.png
    Monitor (the MODX heard straight through JACK or PipeWire), MIDI In,
    the project's folder, the MIDI port and the theme.
 
-   MIDI In plays the MODX from the MIDI the DAW sends the plugin's track:
-   a controller such as a KeyStep (arm the track and turn its input
-   monitoring on) or a MIDI item. Each input channel goes as played, to
-   one channel, to any set of Parts (all 16 at once, say: one key plays
-   every Part) or nowhere. Each Part listens on its own channel when the
-   MODX's MIDI I/O Mode is Multi. What it's to become is
+   MIDI In plays the MODX from MIDI devices plugged into the computer (a
+   KeyStep, an organ) and from the MIDI the DAW sends the plugin's track
+   (arm it and turn its input monitoring on). Each source's channels go
+   as played, to one channel, to any set of Parts (all 16 at once, say:
+   one key plays every Part) or nowhere, and sources may overlap. The
+   routing is kept with the project, and as named presets in the
+   OpenMODX folder's `MIDI In` folder. Each Part listens on its own
+   channel when the MODX's MIDI I/O Mode is Multi. What it's to become is
    in [docs/plan.md](docs/plan.md).
 
 ## License
