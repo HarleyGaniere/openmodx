@@ -207,7 +207,8 @@ library file, byte for byte. What it knows so far:
     81..84 to 84..87. The Reverb and Master effects number theirs apart.
   Arpeggios and waveforms are the same. Live Sets changed size and
   Patterns and Songs changed kind (`DPTN`/`DSNG` became `DPAT`/`DPCH`), so
-  `openmodx update` leaves those out.
+  `openmodx update` leaves those out. An updated copy of a 38-Performance
+  5.0.0 Library loads and plays on the MODX.
 - The file keeps every Part up to the last one in use (a Performance
   using Parts 1, 2 and 9 has nine), so file Part k is Part k.
 
