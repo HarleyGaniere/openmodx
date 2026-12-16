@@ -721,9 +721,8 @@ impl EditPage {
                 ui.add_space(6.0);
                 ui.label(
                     RichText::new(format!(
-                        "{} of its Elements play this file's own waveforms. They're sent \
-                         with the numbers the MODX gives them when it loads this file, so \
-                         they can only play right with the file loaded (not tried yet).",
+                        "{} of its Elements play this file's own waveforms. They play \
+                         right only while this file is loaded on the MODX as a Library.",
                         ask.own
                     ))
                     .color(pal.dim),

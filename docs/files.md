@@ -178,7 +178,11 @@ library file, byte for byte. What it knows so far:
   loads the file: 1, 2, 3… in the order its Performances first play them
   (Performance by Performance in the file's order, Part by Part, Element
   or drum key by Element, on or off), and waveforms nothing plays get no
-  number.
+  number. Sent to the edit buffer, bank 8 plays the loaded Library's
+  waveforms: a Performance using them plays right while its Library is
+  loaded (tried on the MODX).
+- A Part the file keeps but doesn't use has 0 in Part byte 24; only the
+  used Parts are sent.
 - Names: past the zero that ends them the file has leftover bytes. A
   Performance's name drops its trailing spaces in SysEx, a Part's keeps
   them.
@@ -192,12 +196,14 @@ library file, byte for byte. What it knows so far:
   a byte.
 - Not placed yet: operator bytes 38 and 41 to 46 (0 nearly always; 41
   is a small signed value), drum key byte 13 (always 0 so far), some
-  constants of `31 0P` and the A/D Part (`30 43`/`44`), `30 4D` to `4F`,
-  the Part's zones (`31 5P`).
+  constants of `31 0P`, the A/D and digital input Parts (`30 43`/`44`,
+  `30 4E`/`4F`) and the Part's zones (`31 5P`): in the 92 Performances
+  they never or hardly ever vary, so they keep the Init's values.
 
 Every byte placed, own waveform numbers included, has been checked
 against what the MODX sends for 92 Performances of a third-party
-Library.
+Library. Played on the MODX from the file, Performances with FM-X, drum
+and own-waveform Parts sound as the originals do.
 FM-X and drum blocks the starting Performance lacks start from zeros.
 
 Bytes the map doesn't place yet keep the values of the Performance the
