@@ -165,6 +165,17 @@ enum Command {
         #[arg(required = true)]
         wavs: Vec<String>,
     },
+    /// Make a copy of a MODX file of format 5.0.0 (older firmware) in
+    /// format 5.0.1, the one the MODX saves today. Its Performances,
+    /// waveforms and arpeggios come along; Live Sets, Patterns and Songs
+    /// are left out, their newer format not being known. Never overwrites
+    /// a file.
+    Update {
+        /// The 5.0.0 file.
+        old: String,
+        /// The file to make.
+        new: String,
+    },
     /// Decode a .syx file, or with --hex a relay log or hex text.
     Decode {
         file: String,
@@ -268,6 +279,7 @@ fn run(cli: Cli) -> ports::Result<()> {
             all,
         ),
         Command::Decode { file, hex } => decode(&file, hex),
+        Command::Update { old, new } => libfile::update(&old, &new),
         Command::Make {
             out,
             name,

@@ -1,0 +1,354 @@
+//! Updating a MODX file of format 5.0.0 to 5.0.1, the format MODX
+//! firmware saves today and the one the rest of this crate reads.
+//!
+//! Worked out from the same Performances saved in both formats (58 of
+//! them, in two packs): 5.0.1 inserts zeros at fixed places and changes
+//! nothing else in a Performance.
+//!
+//! - Performance common block (432 → 512 bytes): each of the 8 Scenes
+//!   grows from 11 to 21 bytes, the 10 new ones at its end.
+//! - Part (755 → 763): each of its 8 Scenes gets one byte at its byte 20.
+//! - AWM2 Element and drum key (146 → 149): three bytes, before the
+//!   waveform number for an Element, at 132 for a drum key.
+//! - FM-X common block (67 → 70): three bytes at its end.
+//! - System settings (655 → 704): four bytes at 44 and a tail of 45 bytes,
+//!   the same in every 5.0.1 file.
+//!
+//! Waveforms and user arpeggios are the same in both formats. Live Sets,
+//! Patterns and Songs aren't: they are left out of the updated file.
+
+use crate::{err, Block, File, Item, Result};
+
+/// What updating a file did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Report {
+    pub performances: usize,
+    /// The kinds of things left out, e.g. "Live Sets".
+    pub left_out: Vec<String>,
+}
+
+/// The blocks a 5.0.1 file lays out differently, left out.
+const LEFT_OUT: [(&[u8; 3], &str); 3] = [
+    (b"LST", "Live Sets"),
+    (b"PTN", "Patterns"),
+    (b"SNG", "Songs"),
+];
+
+const COMMON: (usize, usize) = (432, 512);
+const PART: (usize, usize) = (755, 763);
+const ELEMENT: (usize, usize) = (146, 149);
+const FM_COMMON: (usize, usize) = (67, 70);
+const SYSTEM: (usize, usize) = (655, 704);
+
+/// The end of the system settings in every 5.0.1 file.
+const SYSTEM_TAIL: [u8; 45] = [
+    0x00, 0x00, 0x00, 0x29, 0x00, 0x00, 0x0f, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18,
+    0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x48, 0x49, 0x4a, 0x4b, 0x4c, 0x4d, 0x4e, 0x4f, 0x50,
+    0x51, 0x52, 0x53, 0x55, 0x56, 0x57, 0x58, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
+];
+
+/// A copy of `file` in format 5.0.1. The file must be of format 5.0.0.
+pub fn to_5_0_1(file: &File) -> Result<(File, Report)> {
+    if file.version() != "5.0.0" {
+        return err(format!(
+            "this file is of format {}: only 5.0.0 files can be updated",
+            file.version()
+        ));
+    }
+    let mut out = file.clone();
+    let mut report = Report::default();
+    for (kind, what) in LEFT_OUT {
+        let had = out
+            .blocks
+            .iter()
+            .any(|b| &b.id[1..] == kind && has_items(b));
+        out.blocks.retain(|b| &b.id[1..] != kind);
+        out.catalogue.retain(|id| &id[1..] != kind);
+        if had {
+            report.left_out.push(what.to_string());
+        }
+    }
+    for block in &mut out.blocks {
+        let pfm = &block.id == b"DPFM";
+        let sys = &block.id == b"DSYS";
+        if !pfm && !sys {
+            continue;
+        }
+        for item in &mut block.items {
+            if let Item::Data(d) = item {
+                if pfm {
+                    *d = performance(d)?;
+                    report.performances += 1;
+                } else {
+                    *d = system(d)?;
+                }
+            }
+        }
+    }
+    out.header[0x10..0x20].fill(0);
+    out.header[0x10..0x15].copy_from_slice(b"5.0.1");
+    out.fix_entries();
+    Ok((out, report))
+}
+
+fn has_items(b: &Block) -> bool {
+    !b.items.is_empty()
+}
+
+/// `b` with a zero inserted at each of `at`: positions in the result,
+/// ascending.
+fn insert(b: &[u8], at: impl IntoIterator<Item = usize>) -> Vec<u8> {
+    let mut v = b.to_vec();
+    for p in at {
+        v.insert(p.min(v.len()), 0);
+    }
+    v
+}
+
+fn check(what: &str, b: &[u8], size: (usize, usize)) -> Result<()> {
+    if b.len() != size.0 {
+        return err(format!(
+            "a Performance's {what} is {} bytes, not {} as in format 5.0.0",
+            b.len(),
+            size.0
+        ));
+    }
+    Ok(())
+}
+
+/// One Performance item.
+fn performance(d: &[u8]) -> Result<Vec<u8>> {
+    let mut r = Reader { b: d, at: 0 };
+    let mut out = Vec::with_capacity(d.len() + 512);
+    let common = r.block()?;
+    check("common block", common, COMMON)?;
+    put(
+        &mut out,
+        &insert(
+            common,
+            (0..8).flat_map(|s| (0..10).map(move |i| 64 + 21 * s + 11 + i)),
+        ),
+    );
+    for _ in 0..4 {
+        put(&mut out, r.block()?);
+    }
+    let count = r.u32()?;
+    out.extend(count.to_be_bytes());
+    for _ in 0..count {
+        let part = r.block()?;
+        check("Part", part, PART)?;
+        put(&mut out, &insert(part, (0..8).map(|s| 307 + 22 * s + 20)));
+    }
+    for _ in 0..2 {
+        put(&mut out, r.block()?);
+    }
+    for _ in 0..count {
+        let kind = r.u32()?;
+        let n = r.u32()?;
+        out.extend(kind.to_be_bytes());
+        out.extend(n.to_be_bytes());
+        for e in 0..n + u32::from(kind == 2) {
+            let b = r.block()?;
+            let b = match (kind, e) {
+                (0, _) => {
+                    check("Element", b, ELEMENT)?;
+                    insert(b, 144..147)
+                }
+                (1, _) => {
+                    check("drum key", b, ELEMENT)?;
+                    insert(b, 132..135)
+                }
+                (2, 0) => {
+                    check("FM-X common block", b, FM_COMMON)?;
+                    insert(b, 67..70)
+                }
+                _ => b.to_vec(),
+            };
+            put(&mut out, &b);
+        }
+    }
+    out.extend(&d[r.at..]);
+    Ok(out)
+}
+
+/// The system settings item.
+fn system(d: &[u8]) -> Result<Vec<u8>> {
+    if d.len() != SYSTEM.0 {
+        return err(format!(
+            "the system settings are {} bytes, not {} as in format 5.0.0",
+            d.len(),
+            SYSTEM.0
+        ));
+    }
+    let mut v = insert(d, 44..48);
+    v.extend(SYSTEM_TAIL);
+    debug_assert_eq!(v.len(), SYSTEM.1);
+    Ok(v)
+}
+
+fn put(out: &mut Vec<u8>, b: &[u8]) {
+    out.extend((b.len() as u32).to_be_bytes());
+    out.extend(b);
+}
+
+struct Reader<'a> {
+    b: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn u32(&mut self) -> Result<u32> {
+        let Some(v) = self.b.get(self.at..self.at + 4) else {
+            return err("a Performance ends too soon");
+        };
+        self.at += 4;
+        Ok(u32::from_be_bytes([v[0], v[1], v[2], v[3]]))
+    }
+
+    fn block(&mut self) -> Result<&'a [u8]> {
+        let n = self.u32()? as usize;
+        let Some(v) = self.b.get(self.at..self.at + n) else {
+            return err("a Performance ends too soon");
+        };
+        self.at += n;
+        Ok(v)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A 5.0.0 Performance made from the 5.0.1 Init by taking the inserted
+    /// bytes out again: updating it must give the Init back.
+    #[test]
+    fn a_performance_comes_back_as_it_was() {
+        let new = include_bytes!("../templates/init-modx.bin");
+        let old = downdate(new);
+        assert_ne!(old.len(), new.len());
+        assert_eq!(performance(&old).unwrap(), new.to_vec());
+    }
+
+    /// The inverse of `performance`, for the test: every inserted byte of
+    /// the Init is 0.
+    fn downdate(d: &[u8]) -> Vec<u8> {
+        let mut r = Reader { b: d, at: 0 };
+        let mut out = Vec::new();
+        let remove = |b: &[u8], at: Vec<usize>| -> Vec<u8> {
+            b.iter()
+                .enumerate()
+                .filter(|(i, _)| !at.contains(i))
+                .map(|(_, &v)| v)
+                .collect()
+        };
+        let c = r.block().unwrap();
+        put(
+            &mut out,
+            &remove(
+                c,
+                (0..8)
+                    .flat_map(|s| (0..10).map(move |i| 64 + 21 * s + 11 + i))
+                    .collect(),
+            ),
+        );
+        for _ in 0..4 {
+            put(&mut out, r.block().unwrap());
+        }
+        let count = r.u32().unwrap();
+        out.extend(count.to_be_bytes());
+        for _ in 0..count {
+            let p = r.block().unwrap();
+            put(
+                &mut out,
+                &remove(p, (0..8).map(|s| 307 + 22 * s + 20).collect()),
+            );
+        }
+        for _ in 0..2 {
+            put(&mut out, r.block().unwrap());
+        }
+        for _ in 0..count {
+            let kind = r.u32().unwrap();
+            let n = r.u32().unwrap();
+            out.extend(kind.to_be_bytes());
+            out.extend(n.to_be_bytes());
+            for _ in 0..n + u32::from(kind == 2) {
+                let b = r.block().unwrap();
+                assert_eq!(kind, 0, "the Init has AWM2 Parts only");
+                assert!(b[144..147].iter().all(|&v| v == 0));
+                put(&mut out, &remove(b, vec![144, 145, 146]));
+            }
+        }
+        out.extend(&d[r.at..]);
+        out
+    }
+
+    #[test]
+    fn the_system_settings_grow_to_their_new_size() {
+        let v = system(&[7; 655]).unwrap();
+        assert_eq!(v.len(), 704);
+        assert_eq!(&v[40..52], &[7, 7, 7, 7, 0, 0, 0, 0, 7, 7, 7, 7]);
+        assert_eq!(&v[659..], &SYSTEM_TAIL);
+    }
+
+    #[test]
+    fn only_5_0_0_files_are_updated() {
+        let f = crate::File::new(crate::build::MODX_VERSION);
+        assert!(to_5_0_1(&f).is_err());
+        let mut old = crate::File::new("5.0.0");
+        old.blocks.clear();
+        assert!(to_5_0_1(&old).is_ok());
+    }
+
+    /// Updates a 5.0.0 file and compares its Performances, by name, with
+    /// the same ones in a 5.0.1 file. Run with OPENMODX_OLD (5.0.0) and
+    /// OPENMODX_NEW (5.0.1).
+    #[test]
+    #[ignore]
+    fn an_update_matches_the_newer_file() {
+        let (Ok(old), Ok(new)) = (std::env::var("OPENMODX_OLD"), std::env::var("OPENMODX_NEW"))
+        else {
+            panic!("set OPENMODX_OLD and OPENMODX_NEW");
+        };
+        let old = crate::File::read(&std::fs::read(old).unwrap()).unwrap();
+        let new = crate::File::read(&std::fs::read(new).unwrap()).unwrap();
+        let (up, report) = to_5_0_1(&old).unwrap();
+        // It writes and reads back as a 5.0.1 file.
+        let up = crate::File::read(&up.write()).unwrap();
+        assert_eq!(up.version(), "5.0.1");
+        let by_name = |f: &crate::File| -> std::collections::BTreeMap<String, Vec<u8>> {
+            f.data(crate::Kind::Performance)
+                .into_iter()
+                .filter_map(|d| Some((crate::perf::name(d)?, d.to_vec())))
+                .collect()
+        };
+        let (a, b) = (by_name(&up), by_name(&new));
+        let (mut same, mut checked) = (0, 0);
+        for (name, x) in &a {
+            let Some(y) = b.get(name) else { continue };
+            checked += 1;
+            // Some 5.0.1 files fill four A/D bytes twice with 255.
+            let it = crate::dpfm::Item::parse(y).unwrap();
+            let ad = it.ad.as_ptr() as usize - y.as_ptr() as usize;
+            let filler =
+                |i: usize| (ad + 11..ad + 15).contains(&i) || (ad + 69..ad + 73).contains(&i);
+            let diff: Vec<usize> = (0..x.len().max(y.len()))
+                .filter(|&i| x.get(i) != y.get(i) && !(filler(i) && y.get(i) == Some(&255)))
+                .collect();
+            if diff.is_empty() {
+                same += 1;
+            } else {
+                println!(
+                    "{name:?}: {} bytes differ, first {:?}",
+                    diff.len(),
+                    &diff[..diff.len().min(8)]
+                );
+            }
+        }
+        println!(
+            "{} Performances updated; {same} of {checked} shared ones the same; left out {:?}",
+            report.performances, report.left_out
+        );
+        assert!(checked > 0);
+        assert_eq!(same, checked);
+    }
+}

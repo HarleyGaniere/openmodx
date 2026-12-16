@@ -29,6 +29,7 @@ pub mod dpfm;
 pub mod import;
 pub mod perf;
 pub mod shape;
+pub mod update;
 pub mod wav;
 pub mod wave;
 

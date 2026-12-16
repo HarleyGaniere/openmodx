@@ -262,3 +262,35 @@ pub fn make(
     }
     Ok(())
 }
+
+/// Writes a 5.0.1 copy of a 5.0.0 file.
+pub fn update(old: &str, new: &str) -> Result<(), String> {
+    let raw = std::fs::read(old).map_err(|e| format!("{old}: {e}"))?;
+    let f = File::read(&raw).map_err(|e| format!("{old}: {e}"))?;
+    let (up, report) = ysfc::update::to_5_0_1(&f).map_err(|e| format!("{old}: {e}"))?;
+    let bytes = up.write();
+    // It must read back as the file it is.
+    File::read(&bytes).map_err(|e| format!("the updated file doesn't read back: {e}"))?;
+    let mut out = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(new)
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => {
+                format!("{new} is there already: pick another name")
+            }
+            _ => format!("{new}: {e}"),
+        })?;
+    std::io::Write::write_all(&mut out, &bytes).map_err(|e| format!("{new}: {e}"))?;
+    println!(
+        "Made {new}: format 5.0.1, {} Performances.",
+        report.performances
+    );
+    if !report.left_out.is_empty() {
+        println!(
+            "Left out: {} (their newer format isn't known yet).",
+            report.left_out.join(", ")
+        );
+    }
+    Ok(())
+}
