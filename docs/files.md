@@ -190,6 +190,19 @@ library file, byte for byte. What it knows so far:
   differently: a Part is 755 bytes in 5.0.0 and 762 in 4.0.5 (whose A/D
   Part is 142), so the conversion refuses them. The MODX itself refuses
   to load a 4.0.5 Library ("Illegal file").
+- From 5.0.0 to 5.0.1 only zeros were added (found by comparing packs
+  shipped in both formats, checked on 58 Performances):
+  - Performance common, 432 to 512 bytes: the 8 groups of 11 bytes from
+    64 become groups of 21, the 11 bytes then 10 zeros;
+  - Part, 755 to 763: the 8 groups of 21 bytes from 307 become groups of
+    22, with a zero at the end;
+  - Element and drum key, 146 to 149: three zeros at 144 (Element) or 132
+    (drum key);
+  - FM-X common, 67 to 70: three zeros at its end; operators are the same;
+  - System, 655 to 704: four zeros at 44 and a fixed 45-byte tail.
+  Arpeggios and waveforms are the same. Live Sets changed size and
+  Patterns and Songs changed kind (`DPTN`/`DSNG` became `DPAT`/`DPCH`), so
+  `openmodx update` leaves those out.
 - The file keeps every Part up to the last one in use (a Performance
   using Parts 1, 2 and 9 has nine), so file Part k is Part k.
 

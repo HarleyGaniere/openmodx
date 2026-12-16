@@ -175,6 +175,16 @@ It also adds a one-Part Performance of the same name that plays the
 waveform, so the file shows up in Category Search once it's loaded;
 `--no-performance` leaves it out.
 
+```bash
+openmodx update "OLD LIBRARY.X8L" "OLD LIBRARY 501.X8L"
+```
+
+`update` makes a copy of a format 5.0.0 file in format 5.0.1, the one the
+Editor plays and copies from. Its Performances, Arpeggios and waveforms
+come across; its Live Sets, Patterns and Songs are left out for now (it
+says so). It never overwrites a file. Format 4.0.5 files (made on a
+Montage) can't be updated yet.
+
 ### Listening in on another editor
 
 `openmodx relay` opens a virtual port called **OpenMODX Relay** and passes

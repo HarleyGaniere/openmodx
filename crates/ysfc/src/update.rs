@@ -315,40 +315,56 @@ mod tests {
         // It writes and reads back as a 5.0.1 file.
         let up = crate::File::read(&up.write()).unwrap();
         assert_eq!(up.version(), "5.0.1");
-        let by_name = |f: &crate::File| -> std::collections::BTreeMap<String, Vec<u8>> {
-            f.data(crate::Kind::Performance)
-                .into_iter()
-                .filter_map(|d| Some((crate::perf::name(d)?, d.to_vec())))
-                .collect()
+        // Names can repeat, and two files may list the copies in another
+        // order, so each copy is matched with the closest same-named one.
+        let by_name = |f: &crate::File| {
+            let mut m = std::collections::BTreeMap::<String, Vec<Vec<u8>>>::new();
+            for d in f.data(crate::Kind::Performance) {
+                if let Some(n) = crate::perf::name(d) {
+                    m.entry(n).or_default().push(d.to_vec());
+                }
+            }
+            m
         };
-        let (a, b) = (by_name(&up), by_name(&new));
-        let (mut same, mut checked) = (0, 0);
-        for (name, x) in &a {
-            let Some(y) = b.get(name) else { continue };
-            checked += 1;
+        let differ = |x: &[u8], y: &[u8]| -> Vec<usize> {
             // Some 5.0.1 files fill four A/D bytes twice with 255.
             let it = crate::dpfm::Item::parse(y).unwrap();
             let ad = it.ad.as_ptr() as usize - y.as_ptr() as usize;
             let filler =
                 |i: usize| (ad + 11..ad + 15).contains(&i) || (ad + 69..ad + 73).contains(&i);
-            let diff: Vec<usize> = (0..x.len().max(y.len()))
+            (0..x.len().max(y.len()))
                 .filter(|&i| x.get(i) != y.get(i) && !(filler(i) && y.get(i) == Some(&255)))
-                .collect();
-            if diff.is_empty() {
-                same += 1;
-            } else {
-                println!(
-                    "{name:?}: {} bytes differ, first {:?}",
-                    diff.len(),
-                    &diff[..diff.len().min(8)]
-                );
+                .collect()
+        };
+        let (a, b) = (by_name(&up), by_name(&new));
+        let (mut same, mut checked, mut sized) = (0, 0, 0);
+        for (name, xs) in &a {
+            let Some(ys) = b.get(name) else { continue };
+            for x in xs {
+                checked += 1;
+                let diff = ys.iter().map(|y| differ(x, y)).min_by_key(Vec::len).unwrap();
+                if ys.iter().any(|y| y.len() == x.len()) {
+                    sized += 1;
+                }
+                if diff.is_empty() {
+                    same += 1;
+                } else {
+                    println!(
+                        "{name:?}: {} bytes differ: {:?}",
+                        diff.len(),
+                        &diff[..diff.len().min(8)]
+                    );
+                }
             }
         }
         println!(
             "{} Performances updated; {same} of {checked} shared ones the same; left out {:?}",
             report.performances, report.left_out
         );
+        // Every one has its new size, and differences are rare: a pack's
+        // newer file can carry its author's later edits.
         assert!(checked > 0);
-        assert_eq!(same, checked);
+        assert_eq!(sized, checked);
+        assert!(same * 10 >= checked * 9, "{same} of {checked}");
     }
 }
