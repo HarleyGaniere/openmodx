@@ -134,6 +134,9 @@ pub struct SystemPage {
     asking: Option<u16>,
     /// Read once by itself, the first time the page is shown connected.
     asked: bool,
+    /// The user Micro Tuning table (0..8) and Curve (0..32) shown.
+    tuning: u8,
+    curve: u8,
 }
 
 impl SystemPage {
@@ -194,11 +197,164 @@ impl SystemPage {
                         });
                     }
                 });
+                ui.add_space(6.0);
+                self.user_tables(ui, state, send, pal, free);
                 if let Some(d) = &state.done {
                     ui.label(RichText::new(d).color(pal.dim));
                 }
             });
         self.ask(ui.ctx(), send, pal);
+    }
+
+    /// The user Micro Tuning tables and Curves: one at a time, read on
+    /// request (the MODX shows a pop-up while it answers), changed in place.
+    fn user_tables(
+        &mut self,
+        ui: &mut Ui,
+        state: &State,
+        send: &mut dyn FnMut(Command),
+        pal: &Palette,
+        free: bool,
+    ) {
+        egui::CollapsingHeader::new(RichText::new("User Micro Tuning").strong().color(pal.text))
+            .id_salt("user-tuning")
+            .show(ui, |ui| {
+                let block = system::micro_tuning(self.tuning).expect("0..8");
+                let name = system::micro_tuning_name(self.tuning).expect("0..8");
+                self.table_head(
+                    ui,
+                    state,
+                    send,
+                    free,
+                    block,
+                    name,
+                    system::MICRO_TUNING,
+                    8,
+                    true,
+                );
+                egui::Grid::new("tuning-grid")
+                    .num_columns(4)
+                    .spacing([16.0, 4.0])
+                    .show(ui, |ui| {
+                        for (i, f) in system::MICRO_TUNING.iter().enumerate() {
+                            let a = Address::new(block.high(), block.mid(), f.offset);
+                            ui.label(
+                                RichText::new(f.name.trim_end_matches(" Offset")).color(pal.dim),
+                            );
+                            // Cents, -99..+99, around 128.
+                            user_value(ui, state, send, free, a, f.kind, 29, 227, |v| {
+                                let c = v as i32 - 128;
+                                if c == 0 {
+                                    "0".into()
+                                } else {
+                                    format!("{c:+}")
+                                }
+                            });
+                            if i % 2 == 1 {
+                                ui.end_row();
+                            }
+                        }
+                    });
+            });
+        egui::CollapsingHeader::new(RichText::new("User Curves").strong().color(pal.text))
+            .id_salt("user-curves")
+            .show(ui, |ui| {
+                let block = system::curve(self.curve).expect("0..32");
+                self.table_head(
+                    ui,
+                    state,
+                    send,
+                    free,
+                    block,
+                    block,
+                    system::CURVE,
+                    32,
+                    false,
+                );
+                egui::Grid::new("curve-grid")
+                    .num_columns(3)
+                    .spacing([16.0, 4.0])
+                    .show(ui, |ui| {
+                        ui.label("");
+                        ui.label(RichText::new("Input").color(pal.dim));
+                        ui.label(RichText::new("Output").color(pal.dim));
+                        ui.end_row();
+                        for n in 0..8 {
+                            ui.label(RichText::new(format!("Point {}", n + 1)).color(pal.dim));
+                            for f in [&system::CURVE[n], &system::CURVE[n + 8]] {
+                                let a = Address::new(block.high(), block.mid(), f.offset);
+                                user_value(ui, state, send, free, a, f.kind, 0, 127, |v| {
+                                    v.to_string()
+                                });
+                            }
+                            ui.end_row();
+                        }
+                    });
+                let step = &system::CURVE[16];
+                let a = Address::new(block.high(), block.mid(), step.offset);
+                if let Some(&v) = state.user_data.get(&a) {
+                    let mut on = v != 0;
+                    if ui
+                        .add_enabled(free, egui::Checkbox::new(&mut on, "Step"))
+                        .changed()
+                    {
+                        send(Command::SetUserField {
+                            address: a,
+                            kind: step.kind,
+                            value: on as u16,
+                        });
+                    }
+                }
+            });
+    }
+
+    /// Which table, its name, and reading it.
+    #[allow(clippy::too_many_arguments)]
+    fn table_head(
+        &mut self,
+        ui: &mut Ui,
+        state: &State,
+        send: &mut dyn FnMut(Command),
+        free: bool,
+        block: Address,
+        name: Address,
+        fields: &'static [modx_sysex::params::Field],
+        count: u8,
+        tuning: bool,
+    ) {
+        ui.horizontal(|ui| {
+            let which = if tuning {
+                &mut self.tuning
+            } else {
+                &mut self.curve
+            };
+            egui::ComboBox::from_id_salt(("user-table", tuning))
+                .selected_text(format!("User {}", *which + 1))
+                .show_ui(ui, |ui| {
+                    for n in 0..count {
+                        ui.selectable_value(which, n, format!("User {}", n + 1));
+                    }
+                });
+            if let Some(n) = state.user_names.get(&block) {
+                ui.label(n.trim_end());
+            }
+            let label = if state.user_names.contains_key(&block) {
+                "Read again"
+            } else {
+                "Read it"
+            };
+            if ui
+                .add_enabled(free, egui::Button::new(label))
+                .on_hover_text("The MODX shows a pop-up while it answers")
+                .clicked()
+            {
+                send(Command::ReadUserTable {
+                    block,
+                    name,
+                    fields,
+                });
+            }
+        });
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -374,6 +530,49 @@ impl SystemPage {
 /// Whether an address is one of the System page's settings.
 pub fn shown(address: Address) -> bool {
     system_param(address).is_some_and(|p| GROUPS.iter().any(|(_, names)| names.contains(&p.name)))
+}
+
+/// One value of a user table, once read: changed as it's dragged out.
+#[allow(clippy::too_many_arguments)]
+fn user_value(
+    ui: &mut Ui,
+    state: &State,
+    send: &mut dyn FnMut(Command),
+    free: bool,
+    address: Address,
+    kind: Kind,
+    lo: u16,
+    hi: u16,
+    show: impl Fn(u16) -> String,
+) {
+    let Some(&v) = state.user_data.get(&address) else {
+        ui.label("–");
+        return;
+    };
+    // Held while dragged, sent when the drag ends.
+    let id = egui::Id::new(("user-drag", address.0));
+    let mut x = ui.data(|d| d.get_temp::<f64>(id)).unwrap_or(v as f64);
+    let r = ui.add_enabled(
+        free,
+        egui::DragValue::new(&mut x)
+            .range(lo as f64..=hi as f64)
+            .speed(0.25)
+            .custom_formatter(|n, _| show(n.round() as u16))
+            .custom_parser(|t| (lo..=hi).find(|&c| show(c) == t.trim()).map(|c| c as f64)),
+    );
+    let now = x.round() as u16;
+    if r.dragged() {
+        ui.data_mut(|d| d.insert_temp(id, x));
+    } else {
+        ui.data_mut(|d| d.remove::<f64>(id));
+        if (r.drag_stopped() || r.changed()) && now != v {
+            send(Command::SetUserField {
+                address,
+                kind,
+                value: now,
+            });
+        }
+    }
 }
 
 #[cfg(test)]

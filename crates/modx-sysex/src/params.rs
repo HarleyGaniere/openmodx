@@ -219,7 +219,7 @@ pub fn note_name(n: u8) -> String {
 
 /// One field of a block that repeats (a Drum key, a Curve, a Live Set
 /// slot): its byte within the block.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Field {
     pub name: &'static str,
     pub offset: u8,

@@ -91,6 +91,10 @@ pub struct State {
     /// a change on its panel sends nothing. The MODX shows a pop-up each
     /// time it answers.
     pub ask_panel: Ask,
+    /// User Micro Tuning tables and Curves read, by address.
+    pub user_data: Arc<BTreeMap<Address, u16>>,
+    /// Their names, by the address of their block.
+    pub user_names: Arc<BTreeMap<Address, String>>,
     /// When the editor last drew its window.
     pub seen: Arc<Mutex<Option<Instant>>>,
     pub folders: Folders,
@@ -223,6 +227,19 @@ pub enum Command {
     SyncTempo(bool),
     /// When to ask the MODX which Performance it plays.
     AskPanel(Ask),
+    /// Read a user Micro Tuning table or Curve: its name (at `name`) and
+    /// `fields`, from `block`.
+    ReadUserTable {
+        block: Address,
+        name: Address,
+        fields: &'static [modx_sysex::params::Field],
+    },
+    /// Change one value of a user Micro Tuning table or Curve.
+    SetUserField {
+        address: Address,
+        kind: Kind,
+        value: u16,
+    },
     /// Look at the folders again.
     Rescan,
     /// Read Live Set banks: one, or with `None` every one there is.
@@ -788,6 +805,16 @@ impl Worker {
             Command::SetSystem { address, value } => self.set_system(address, value),
             Command::SetParam { param, part, value } => self.set_param(param, part, value),
             Command::AskPanel(on) => self.set(|s| s.ask_panel = on),
+            Command::ReadUserTable {
+                block,
+                name,
+                fields,
+            } => self.read_user_table(block, name, fields),
+            Command::SetUserField {
+                address,
+                kind,
+                value,
+            } => self.set_user_field(address, kind, value),
             Command::SyncTempo(on) => {
                 self.synced = None;
                 self.set(|s| s.tempo_sync = on);
@@ -995,6 +1022,93 @@ impl Worker {
         if now.trim_end() != known {
             self.refresh();
             self.set(|s| s.chosen = None);
+        }
+    }
+
+    /// A name of 20 characters, by parameter request, one character at a
+    /// time unless the MODX answers with more.
+    fn read_name(link: &mut Link, at: Address) -> Option<String> {
+        let byte = |i: usize| Address::new(at.high(), at.mid(), at.low() + i as u8);
+        let mut name = link.request(at).ok()??;
+        while name.len() < NAME_LEN {
+            let d = link.request(byte(name.len())).ok()??;
+            name.push(*d.first()?);
+        }
+        name.truncate(NAME_LEN);
+        Some(name.iter().map(|&b| b as char).collect())
+    }
+
+    fn read_user_table(
+        &mut self,
+        block: Address,
+        name_at: Address,
+        fields: &'static [modx_sysex::params::Field],
+    ) {
+        let Some(link) = self.link.as_mut() else {
+            self.set(|s| s.done = Some("The MODX isn't connected.".into()));
+            return;
+        };
+        let name = Self::read_name(link, name_at);
+        let mut values = Vec::new();
+        for f in fields {
+            let address = Address::new(block.high(), block.mid(), f.offset);
+            let param = Param {
+                name: f.name,
+                page: "",
+                address,
+                kind: f.kind,
+            };
+            if let Ok(Some(d)) = link.request(address) {
+                if let Some(v) = param.value(&d) {
+                    values.push((address, v));
+                }
+            }
+        }
+        let read = values.len();
+        self.set(|s| {
+            let data = Arc::make_mut(&mut s.user_data);
+            for (a, v) in values {
+                data.insert(a, v);
+            }
+            if let Some(n) = name {
+                Arc::make_mut(&mut s.user_names).insert(block, n);
+            }
+            s.done = Some(if read == fields.len() {
+                "Read.".to_string()
+            } else {
+                format!(
+                    "Read {read} of {} values: the MODX didn't answer the rest.",
+                    fields.len()
+                )
+            });
+        });
+    }
+
+    fn set_user_field(&mut self, address: Address, kind: Kind, value: u16) {
+        let param = Param {
+            name: "",
+            page: "",
+            address,
+            kind,
+        };
+        let bytes = param.bytes(value);
+        let result = self.link().and_then(|l| {
+            l.send(&Message::parameter_change(DEVICE, address, bytes))?;
+            std::thread::sleep(Duration::from_millis(50));
+            l.request(address)
+        });
+        let mut s = self.state.lock().unwrap();
+        match result {
+            Ok(Some(d)) => {
+                if let Some(v) = param.value(&d) {
+                    Arc::make_mut(&mut s.user_data).insert(address, v);
+                    if v != value {
+                        s.done = Some("It didn't change as asked.".into());
+                    }
+                }
+            }
+            Ok(None) => s.done = Some("The MODX didn't answer.".into()),
+            Err(e) => s.done = Some(e),
         }
     }
 
