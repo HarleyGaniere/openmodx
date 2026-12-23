@@ -8,7 +8,7 @@
 //! draft and sent together, after asking.
 
 use modx_sysex::params::{self, Kind, Param};
-use modx_sysex::performance::Performance;
+use modx_sysex::performance::{Performance, Slot};
 use std::sync::{Arc, RwLock};
 
 use nih_plug_egui::egui::{self, Color32, RichText, Ui};
@@ -79,6 +79,10 @@ fn choices(p: &Performance, param: &Param, part: u8) -> Option<Choices> {
         }
         Kind::Sparse(names) => Choices::List(names.iter().map(|(v, _)| *v as u16).collect()),
         Kind::Plain { max } => Choices::Drag(0, max as u16),
+        // The MODX's tempo, 5 to 300 BPM.
+        Kind::Wide { zero: 0 } if param.address == modx_sysex::Address([0x30, 0x40, 0x2C]) => {
+            Choices::Drag(5, 300)
+        }
         Kind::Signed
         | Kind::Pan
         | Kind::Offset { .. }
@@ -106,6 +110,8 @@ enum From {
     Copy(u8),
     /// A Part of a Performance file.
     File(std::path::PathBuf, u8),
+    /// A Part of a Performance on the MODX, read for it.
+    Modx(Slot, u8),
 }
 
 /// The Add a Part dialog.
@@ -113,6 +119,23 @@ enum From {
 struct Adding {
     to: u8,
     from: From,
+    /// Looking among the MODX's Performances: the category and the text.
+    category: String,
+    search: String,
+    /// The one picked there, being read or read.
+    picked: Option<Slot>,
+}
+
+impl Adding {
+    fn new(to: u8) -> Self {
+        Adding {
+            to,
+            from: From::Init,
+            category: String::new(),
+            search: String::new(),
+            picked: None,
+        }
+    }
 }
 
 pub struct PerformancePage {
@@ -274,7 +297,7 @@ impl PerformancePage {
                     });
                 }
             });
-        self.add_dialog(ui.ctx(), &p, state, pal);
+        self.add_dialog(ui.ctx(), &p, state, send, pal);
     }
 
     /// The draft's line: what's changed, and sending it.
@@ -418,7 +441,14 @@ impl PerformancePage {
     }
 
     /// The Add a Part dialog: what goes in, and on which channel.
-    fn add_dialog(&mut self, ctx: &egui::Context, p: &Performance, state: &State, pal: &Palette) {
+    fn add_dialog(
+        &mut self,
+        ctx: &egui::Context,
+        p: &Performance,
+        state: &State,
+        send: &mut dyn FnMut(Command),
+        pal: &Palette,
+    ) {
         let Some(mut a) = self.adding.clone() else {
             return;
         };
@@ -457,6 +487,7 @@ impl PerformancePage {
                                 .unwrap_or_default(),
                             n + 1
                         ),
+                        From::Modx(slot, n) => modx_part_text(state, *slot, *n),
                     };
                     egui::ComboBox::from_id_salt("add-from")
                         .width(300.0)
@@ -497,6 +528,7 @@ impl PerformancePage {
                         });
                     ui.end_row();
                 });
+            modx_picker(ui, &mut a, state, send, pal);
             if used.contains(&a.to) {
                 ui.add_space(4.0);
                 ui.label(
@@ -534,10 +566,14 @@ impl PerformancePage {
                     From::Init => Ok(Performance::init()),
                     From::Copy(_) => Ok(p.clone()),
                     From::File(f, _) => crate::library::read_file(f).map(|(p, _)| p),
+                    From::Modx(slot, _) => match &state.fetched {
+                        Some((s, p)) if s == slot => Ok((**p).clone()),
+                        _ => Err("That Performance hasn't been read yet.".to_string()),
+                    },
                 };
                 let from = match a.from {
                     From::Init => 0,
-                    From::Copy(n) | From::File(_, n) => n,
+                    From::Copy(n) | From::File(_, n) | From::Modx(_, n) => n,
                 };
                 match source {
                     Ok(src) => {
@@ -666,10 +702,7 @@ impl PerformancePage {
                 .on_hover_text("Add a Part on the next free channel, or one you choose")
                 .clicked()
             {
-                self.adding = Some(Adding {
-                    to: free.unwrap_or(0),
-                    from: From::Init,
-                });
+                self.adding = Some(Adding::new(free.unwrap_or(0)));
             }
             let picked = match self.section {
                 Section::Part(n) => Some(n),
@@ -735,10 +768,7 @@ impl PerformancePage {
                             .on_hover_text(format!("Add a Part on channel {}", part + 1))
                             .clicked()
                         {
-                            self.adding = Some(Adding {
-                                to: part,
-                                from: From::Init,
-                            });
+                            self.adding = Some(Adding::new(part));
                         }
                     }
                 });
@@ -1134,6 +1164,132 @@ fn channel_text(c: u8, p: &Performance) -> String {
     match p.part_name(c) {
         Some(n) => format!("{}  (in place of {})", c + 1, n.trim_end()),
         None => format!("{}", c + 1),
+    }
+}
+
+/// A MODX Performance's Part, as the dialog names it.
+fn modx_part_text(state: &State, slot: Slot, n: u8) -> String {
+    match &state.fetched {
+        Some((s, p)) if *s == slot => format!(
+            "{}, Part {}: {}",
+            p.name().unwrap_or_default().trim_end(),
+            n + 1,
+            p.part_name(n).unwrap_or_default().trim_end()
+        ),
+        _ => format!("{slot}, Part {}", n + 1),
+    }
+}
+
+/// Finding a Part among the MODX's Performances, by category and name, as
+/// the MODX's own Category Search does: picking one reads it (nothing is
+/// played), then its Parts can be chosen.
+fn modx_picker(
+    ui: &mut Ui,
+    a: &mut Adding,
+    state: &State,
+    send: &mut dyn FnMut(Command),
+    pal: &Palette,
+) {
+    ui.add_space(10.0);
+    ui.label(RichText::new("From the MODX's Performances").color(pal.text));
+    let all = state.banks.search("");
+    let mut categories: Vec<&str> = all
+        .iter()
+        .filter_map(|(_, _, e)| match e {
+            crate::library::Entry::Filled { category, .. } => Some(category.as_str()),
+            _ => None,
+        })
+        .collect();
+    categories.sort_unstable();
+    categories.dedup();
+    ui.horizontal(|ui| {
+        egui::ComboBox::from_id_salt("add-category")
+            .width(180.0)
+            .selected_text(if a.category.is_empty() {
+                "Any category"
+            } else {
+                a.category.as_str()
+            })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut a.category, String::new(), "Any category");
+                for c in &categories {
+                    ui.selectable_value(&mut a.category, c.to_string(), *c);
+                }
+            });
+        ui.add(
+            egui::TextEdit::singleline(&mut a.search)
+                .hint_text("Name")
+                .desired_width(160.0),
+        );
+    });
+    if all.is_empty() {
+        ui.label(
+            RichText::new("Read some banks in the browser first to find them here.").color(pal.dim),
+        );
+        return;
+    }
+    let text = a.search.to_lowercase();
+    let free = state.port.is_some() && !state.busy && state.reading.is_none();
+    egui::ScrollArea::vertical()
+        .id_salt("add-from-modx")
+        .max_height(150.0)
+        .show(ui, |ui| {
+            let mut shown = 0;
+            for (bank, n, e) in &all {
+                let crate::library::Entry::Filled { name, category, .. } = e else {
+                    continue;
+                };
+                if (!a.category.is_empty() && category != &a.category)
+                    || (!text.is_empty() && !name.to_lowercase().contains(&text))
+                {
+                    continue;
+                }
+                shown += 1;
+                if shown > 300 {
+                    break;
+                }
+                let slot = bank.slot(*n);
+                let label = format!("{}   {}", name.trim_end(), slot);
+                let r = ui.add_enabled(
+                    free || a.picked == Some(slot),
+                    egui::SelectableLabel::new(a.picked == Some(slot), label),
+                );
+                if r.clicked() && a.picked != Some(slot) {
+                    a.picked = Some(slot);
+                    send(Command::Fetch(slot));
+                }
+            }
+            if shown == 0 {
+                ui.label(RichText::new("Nothing matches.").color(pal.dim));
+            }
+        });
+    let Some(slot) = a.picked else { return };
+    match &state.fetched {
+        Some((s, p)) if *s == slot => {
+            let parts = p.parts();
+            if !matches!(a.from, From::Modx(s2, _) if s2 == slot) {
+                if let Some(&first) = parts.first() {
+                    a.from = From::Modx(slot, first);
+                }
+            }
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("Its Part:").color(pal.dim));
+                for n in parts {
+                    ui.selectable_value(
+                        &mut a.from,
+                        From::Modx(slot, n),
+                        format!(
+                            "{}: {}",
+                            n + 1,
+                            p.part_name(n).unwrap_or_default().trim_end()
+                        ),
+                    );
+                }
+            });
+        }
+        _ => {
+            ui.label(RichText::new(format!("Reading {slot}…")).color(pal.dim));
+        }
     }
 }
 

@@ -62,6 +62,8 @@ pub struct State {
     /// The slot last chosen from here.
     pub chosen: Option<Slot>,
     pub banks: Arc<Banks>,
+    /// A slot's Performance read for its Parts, without playing it.
+    pub fetched: Option<(Slot, Arc<Performance>)>,
     pub folders: Folders,
     pub files: Arc<Vec<PerformanceFile>>,
     pub midi: Arc<Vec<MidiFile>>,
@@ -185,6 +187,9 @@ pub enum Command {
         to: Slot,
         name: Option<String>,
     },
+    /// Read a slot's Performance into [`State::fetched`], for its Parts:
+    /// nothing is played or stored.
+    Fetch(Slot),
     /// Look at the folders again.
     Rescan,
     /// Read Live Set banks: one, or with `None` every one there is.
@@ -735,6 +740,7 @@ impl Worker {
                 let result = match cmd {
                     Command::Choose(slot) => self.choose(slot),
                     Command::Save(slot) => self.save(slot),
+                    Command::Fetch(slot) => self.fetch(slot),
                     Command::Play(path) => self.play(&path),
                     Command::PlayBytes(bytes) => self.play_bytes(&bytes),
                     Command::PlayItem { item, own } => self.play_item(&item, &own),
@@ -1212,6 +1218,13 @@ impl Worker {
         let p = Performance::from_dumps(&library::dumps_of(&raw.concat()))
             .map_err(|e| format!("{slot}: {e}"))?;
         Ok((raw, p))
+    }
+
+    fn fetch(&mut self, slot: Slot) -> Result<String, String> {
+        let (_, p) = self.read_whole(slot)?;
+        let name = p.name().unwrap_or_default();
+        self.set(|s| s.fetched = Some((slot, Arc::new(p))));
+        Ok(format!("Read \"{}\" from {slot}.", name.trim_end()))
     }
 
     fn save(&mut self, slot: Slot) -> Result<String, String> {
