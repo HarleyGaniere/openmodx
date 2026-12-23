@@ -65,19 +65,59 @@ pub fn unit(name: &str) -> Option<(&'static str, u8, &str)> {
 }
 
 /// The values a parameter can be set to here, or `None` when it's only
-/// shown: two-byte values, effect parameters (their meaning changes with
-/// the effect Type), categories and catalog entries.
+/// shown (two-byte values whose range isn't known, and a few others).
 fn choices(p: &Performance, param: &Param, part: u8) -> Option<Choices> {
-    if p.effect_type(param, part).is_some()
-        || p.effect_slot(param, part).is_some()
-        || p.sub_category(param, part).is_some()
-        || p.catalog_name(param, part).is_some()
-    {
-        return None;
+    use modx_sysex::{catalog, effects, values};
+    let a = param.address(part);
+    if let Some(block) = effects::Block::of(a).filter(|_| a.low() == effects::TYPE_OFFSET) {
+        if p.effect_type(param, part).is_some() {
+            return Some(Choices::List(
+                effects::TYPES
+                    .iter()
+                    .filter(|t| t.allowed_in(block))
+                    .map(|t| t.value())
+                    .collect(),
+            ));
+        }
+    }
+    if let Some(s) = p.effect_slot(param, part) {
+        return Some(Choices::Drag(s.min, s.max));
+    }
+    if p.sub_category(param, part).is_some() {
+        let main = p
+            .blocks
+            .get(&modx_sysex::performance::part_common(part))?
+            .get(0x14)?;
+        return Some(Choices::List(
+            (0..=8)
+                .filter(|&x| values::sub_category(*main as u16, x).is_some())
+                .collect(),
+        ));
+    }
+    if p.catalog_name(param, part).is_some() {
+        let block = p
+            .blocks
+            .get(&modx_sysex::Address::new(a.high(), a.mid(), 0))?;
+        return match (a.high(), a.low()) {
+            // A preset Waveform; User and Library ones are only shown.
+            (0x41, 0x03) if *block.get(0x01)? == 0 => {
+                Some(Choices::Drag(1, catalog::wave_count() as u16))
+            }
+            (0x31, _) if param.name.contains("Arp") => Some(Choices::Drag(0, 12543)),
+            (_, 0x02) if effects::Block::of(a).is_some() => {
+                let t = block.get(effects::TYPE_OFFSET as usize..2)?;
+                let t = effects::find(effects::Block::of(a)?, (t[0] as u16) << 7 | t[1] as u16)?;
+                let n = catalog::effect_presets(t.name)?.len() as u16;
+                Some(Choices::List((0..n).collect()))
+            }
+            _ => None,
+        };
     }
     Some(match param.kind {
         Kind::Switch | Kind::Bit(_) => Choices::Toggle,
-        Kind::Names(names) => Choices::List((0..names.len() as u16).collect()),
+        Kind::Names(names) | Kind::WideNames(names) => {
+            Choices::List((0..names.len() as u16).collect())
+        }
         Kind::NamesFrom { first, names } => {
             Choices::List((first as u16..first as u16 + names.len() as u16).collect())
         }
@@ -85,6 +125,11 @@ fn choices(p: &Performance, param: &Param, part: u8) -> Option<Choices> {
         Kind::Plain { max } => Choices::Drag(0, max as u16),
         // The MODX's tempo, 5 to 300 BPM.
         Kind::Wide { zero: 0 } if param.address == TEMPO => Choices::Drag(5, 300),
+        Kind::Hz(n) => {
+            let t = effects::table(n)?;
+            Choices::Drag(t.first, t.first + t.values.len() as u16 - 1)
+        }
+        Kind::ControlNumber(names) => Choices::Drag(0, 95 + names.len() as u16),
         Kind::Signed
         | Kind::Pan
         | Kind::Offset { .. }
@@ -95,6 +140,62 @@ fn choices(p: &Performance, param: &Param, part: u8) -> Option<Choices> {
         | Kind::Tenths => Choices::Drag(0, 127),
         _ => return None,
     })
+}
+
+/// A value as its control shows it: an effect parameter's meaning, an
+/// effect Type's or catalog entry's name, as the MODX shows them.
+fn display(p: &Performance, param: &Param, part: u8, v: u16) -> String {
+    use modx_sysex::{catalog, effects, values};
+    let a = param.address(part);
+    if let Some(block) = effects::Block::of(a).filter(|_| a.low() == effects::TYPE_OFFSET) {
+        if p.effect_type(param, part).is_some() {
+            if let Some(t) = effects::find(block, v) {
+                return format!("{} {}", t.category, t.name);
+            }
+        }
+    }
+    if let Some(s) = p.effect_slot(param, part) {
+        return s.format(v);
+    }
+    if p.sub_category(param, part).is_some() {
+        let main = p
+            .blocks
+            .get(&modx_sysex::performance::part_common(part))
+            .and_then(|d| d.get(0x14).copied())
+            .unwrap_or(0);
+        return values::sub_category(main as u16, v)
+            .unwrap_or("–")
+            .to_string();
+    }
+    if p.catalog_name(param, part).is_some() {
+        let block = p
+            .blocks
+            .get(&modx_sysex::Address::new(a.high(), a.mid(), 0));
+        match (a.high(), a.low()) {
+            (0x41, 0x03) if block.and_then(|b| b.get(0x01)) == Some(&0) => {
+                if let Some(w) = catalog::wave(v) {
+                    return format!("{v} {}", w.name);
+                }
+            }
+            (0x31, _) if param.name.contains("Arp") => return catalog::arp_number(v),
+            (_, 0x02) => {
+                if let Some(t) = block
+                    .and_then(|b| b.get(effects::TYPE_OFFSET as usize..2))
+                    .and_then(|t| {
+                        effects::find(effects::Block::of(a)?, (t[0] as u16) << 7 | t[1] as u16)
+                    })
+                {
+                    if let Some(n) =
+                        catalog::effect_presets(t.name).and_then(|ps| ps.get(v as usize))
+                    {
+                        return n.to_string();
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    param.show(v)
 }
 
 enum Choices {
@@ -1065,10 +1166,10 @@ impl PerformancePage {
                 let mut chosen = v;
                 egui::ComboBox::from_id_salt((param.name, part))
                     .width(170.0)
-                    .selected_text(param.show(v))
+                    .selected_text(display(p, param, part, v))
                     .show_ui(ui, |ui| {
                         for x in values {
-                            ui.selectable_value(&mut chosen, x, param.show(x));
+                            ui.selectable_value(&mut chosen, x, display(p, param, part, x));
                         }
                     });
                 set(chosen);
@@ -1083,10 +1184,14 @@ impl PerformancePage {
                     egui::DragValue::new(&mut x)
                         .range(lo as f64..=hi as f64)
                         .speed(0.25)
-                        .custom_formatter(|n, _| param.show(n.round() as u16))
+                        .custom_formatter(|n, _| display(p, param, part, n.round() as u16))
                         .custom_parser(|t| {
                             let t = t.trim();
-                            (lo..=hi).find(|&c| param.show(c) == t).map(|c| c as f64)
+                            // As shown, or else the number itself.
+                            (lo..=hi)
+                                .find(|&c| display(p, param, part, c) == t)
+                                .or_else(|| t.parse::<u16>().ok().filter(|c| (lo..=hi).contains(c)))
+                                .map(|c| c as f64)
                         }),
                 );
                 let now = x.round() as u16;

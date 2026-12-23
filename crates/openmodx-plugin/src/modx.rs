@@ -1142,6 +1142,16 @@ impl Worker {
             Ok(None) => s.done = Some(format!("{}: the MODX didn't answer.", param.name)),
             Err(e) => s.done = Some(e),
         }
+        drop(s);
+        // A new effect Type or Preset sets the effect's other parameters:
+        // read the Performance again.
+        let effect = modx_sysex::effects::Block::of(address).is_some()
+            && (address.low() == modx_sysex::effects::TYPE_OFFSET || address.low() == 0x02);
+        if effect {
+            let done = self.state.lock().unwrap().done.clone();
+            self.refresh();
+            self.set(|s| s.done = done);
+        }
     }
 
     /// Notes what a slot holds, in the state and the cache on disk.
