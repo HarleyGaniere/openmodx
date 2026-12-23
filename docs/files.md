@@ -216,10 +216,18 @@ library file, byte for byte. What it knows so far:
   one at 140 (always 1). Everything else is laid out as in 5.0.1: the
   common block, effects and their numbers, Elements, drum keys, FM-X, Live
   Sets, arpeggios and waveforms. The system settings (709 bytes) are the
-  Montage's own, naming it, so `openmodx update` leaves them out. Format
-  4.0.4 is older still (Parts of 754 bytes) and isn't updated yet. An
+  Montage's own, naming it, so `openmodx update` leaves them out. An
   updated copy of a 4.0.5 Library the MODX had refused ("Illegal file")
   loads on the MODX, and its multi-Part Performances play every Part.
+- From 4.0.4 (older Montage) to 5.0.1: a 4.0.4 Performance is a 5.0.0
+  one without the same two bytes 4.0.5 has (a Part of 754 bytes gains one
+  at 304, 1 on Part 1; the A/D Part of 142 one at 140, 1), but its effects
+  are numbered as in 5.0.1 already. With those added it updates as a 5.0.0
+  one, effects left as they are. Live Sets, Patterns, Songs and system
+  settings are left out. Checked against a MODX backup holding the same
+  pack: all 112 shared Performances come out the same, once the pack's own
+  waveforms (bank 1 in the file, a Library bank once loaded, numbered by
+  the MODX) are left out of the comparison.
 - The file keeps every Part up to the last one in use (a Performance
   using Parts 1, 2 and 9 has nine), so file Part k is Part k.
 

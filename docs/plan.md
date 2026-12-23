@@ -151,7 +151,8 @@ through once building settles:
 - Back up and restore (in the menu): backing up the User and Library
   banks to files, restoring a backup's User banks, and importing .syx
   files into User slots.
-- Updating 4.0.4 Montage files (the check against the 2025 backup).
+- An updated 4.0.4 Montage Library loading on the MODX (its update
+  matches the 2025 backup: 112 of 112 the same).
 
 Not possible over MIDI, so left out: Songs and Patterns, and user
 waveforms and arpeggios.
