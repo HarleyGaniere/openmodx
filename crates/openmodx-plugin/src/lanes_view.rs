@@ -15,6 +15,8 @@ use crate::takes::{Arrangement, BlockId, TakeId};
 use crate::theme::{Palette, NEUTRAL};
 
 const HEAD: f32 = 210.0;
+/// How near a block's edge the pointer trims it, in points.
+const EDGE: f32 = 6.0;
 const LANE: f32 = 54.0;
 const RULER: f32 = 22.0;
 const REC: Color32 = Color32::from_rgb(218, 68, 83);
@@ -50,6 +52,8 @@ pub struct LanesView {
     /// A block being dragged: which, and how far from its start it was
     /// caught, in beats.
     drag: Option<(BlockId, f64)>,
+    /// A block's edge being dragged: its left edge when true.
+    trim: Option<(BlockId, bool)>,
     notes: HashMap<PathBuf, Option<Notes>>,
     /// A take let go over a lane: which, the lane and the beat.
     dropped: Option<(Arc<DragTake>, usize, f64)>,
@@ -62,6 +66,7 @@ impl LanesView {
             picked: None,
             lane: 0,
             drag: None,
+            trim: None,
             notes: HashMap::new(),
             dropped: None,
         }
@@ -232,6 +237,14 @@ impl LanesView {
             }
         }
 
+        // S splits the picked block at the playhead.
+        if ui.input(|i| i.key_pressed(egui::Key::S)) && !ui.ctx().wants_keyboard_input() {
+            if let Some(id) = self.picked {
+                if let Some(new) = arr.split(id, st.pos) {
+                    self.picked = Some(new);
+                }
+            }
+        }
         // Delete takes the picked block off its lane.
         if ui.input(|i| i.key_pressed(egui::Key::Delete)) && !ui.ctx().wants_keyboard_input() {
             if let Some(id) = self.picked.take() {
@@ -334,11 +347,37 @@ impl LanesView {
                 send(Command::CancelRender);
             }
             if let Some(id) = self.picked {
+                let inside = arr
+                    .blocks
+                    .iter()
+                    .find(|b| b.id == id)
+                    .is_some_and(|b| st.pos > b.start && st.pos < arr.end(b));
+                if ui
+                    .add_enabled(inside, egui::Button::new("Split"))
+                    .on_hover_text("Split the picked take at the playhead (S)")
+                    .on_disabled_hover_text("Put the playhead inside the picked take to split it")
+                    .clicked()
+                {
+                    if let Some(new) = arr.split(id, st.pos) {
+                        self.picked = Some(new);
+                    }
+                }
                 if ui.button("Delete").on_hover_text("Take the picked take off its lane").clicked() {
                     arr.blocks.retain(|b| b.id != id);
                     self.picked = None;
                 }
             }
+            ui.label(RichText::new("MODX delay").color(pal.dim))
+                .on_hover_text(
+                    "How much later the MODX is heard than the DAW's own audio: the lanes \
+                     play that much early to make up for it",
+                );
+            ui.add(
+                egui::DragValue::new(&mut arr.delay_ms)
+                    .range(0.0..=500.0)
+                    .speed(0.5)
+                    .suffix(" ms"),
+            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let pos = st.pos.max(0.0);
                 let bar = crate::takes::bar_beats(st.sig);
@@ -569,7 +608,7 @@ impl LanesView {
             let r = Rect::from_min_max(
                 Pos2::new(x_of(b.start), rect.top() + 3.0),
                 Pos2::new(
-                    x_of(b.start + take.beats).max(x_of(b.start) + 6.0),
+                    x_of(arr.end(&b)).max(x_of(b.start) + 6.0),
                     rect.bottom() - 3.0,
                 ),
             );
@@ -592,10 +631,14 @@ impl LanesView {
                     .fold((127u8, 0u8), |(lo, hi), n| (lo.min(n.2), hi.max(n.2)));
                 let range = (hi.saturating_sub(lo)).max(12) as f32;
                 let inner = r.shrink2(egui::vec2(2.0, 14.0));
+                let (from, to) = (b.offset, b.offset + arr.len(&b));
                 for &(s, l, k) in notes.iter() {
                     let s = s.min(take.beats);
-                    let x0 = x_of(b.start + s);
-                    let x1 = x_of(b.start + (s + l).min(take.beats)).max(x0 + 1.5);
+                    if s + l <= from || s >= to {
+                        continue;
+                    }
+                    let x0 = x_of(b.start + s.max(from) - from);
+                    let x1 = x_of(b.start + (s + l).min(to) - from).max(x0 + 1.5);
                     let y = inner.bottom() - (k.saturating_sub(lo)) as f32 / range * inner.height();
                     p.line_segment(
                         [Pos2::new(x0, y), Pos2::new(x1.min(r.right()), y)],
@@ -615,21 +658,66 @@ impl LanesView {
                 .on_hover_text(format!(
                     "{}\n{:.1} bars, {} notes, recorded {}\n{}",
                     take.name,
-                    take.beats / arr.bar_beats(),
+                    arr.len(&b) / arr.bar_beats(),
                     take.notes,
                     take.date,
                     short(&take.file)
                 ));
+            // Its edges trim it.
+            let edge = |x: f32| {
+                if x - r.left() < EDGE && r.width() > 3.0 * EDGE {
+                    Some(true)
+                } else if r.right() - x < EDGE {
+                    Some(false)
+                } else {
+                    None
+                }
+            };
+            if let Some(h) = resp.hover_pos() {
+                if edge(h.x).is_some() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+                }
+            }
             if resp.clicked() || resp.drag_started() {
                 self.picked = Some(id);
                 self.lane = i;
             }
             if resp.drag_started() {
                 if let Some(p) = resp.interact_pointer_pos() {
-                    self.drag = Some((id, beat_of(p.x) - b.start));
+                    match edge(p.x) {
+                        Some(left) => self.trim = Some((id, left)),
+                        None => self.drag = Some((id, beat_of(p.x) - b.start)),
+                    }
                 }
             }
-            if resp.dragged() {
+            if let (Some((t, left)), true, Some(p)) =
+                (self.trim, resp.dragged(), resp.interact_pointer_pos())
+            {
+                if t == id {
+                    let mut at = beat_of(p.x).max(0.0);
+                    if arr.snap {
+                        at = at.round();
+                    }
+                    let end = arr.end(&b);
+                    let min = 0.25;
+                    if let Some(x) = arr.blocks.iter_mut().find(|x| x.id == id) {
+                        if left {
+                            // Not before the take's start, nor past its end.
+                            let at = at.clamp(b.start - b.offset, end - min);
+                            x.offset = b.offset + (at - b.start);
+                            x.start = at;
+                            x.length = Some(end - at);
+                        } else {
+                            let room = take.beats - b.offset;
+                            x.length = Some((at - b.start).clamp(min, room.max(min)));
+                        }
+                    }
+                }
+            }
+            if resp.drag_stopped() {
+                self.trim = None;
+            }
+            if resp.dragged() && self.trim.is_none() {
                 if let (Some((d, grab)), Some(p)) = (self.drag, resp.interact_pointer_pos()) {
                     if d == id {
                         let mut start = (beat_of(p.x) - grab).max(0.0);

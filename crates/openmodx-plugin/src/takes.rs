@@ -57,6 +57,13 @@ pub struct Block {
     pub lane: usize,
     /// Where it starts, in beats from the project's start.
     pub start: f64,
+    /// How far into the take it starts playing, in beats: trimmed off its
+    /// front.
+    #[serde(default)]
+    pub offset: f64,
+    /// How much of the take it plays, in beats; `None` plays to its end.
+    #[serde(default)]
+    pub length: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -112,6 +119,10 @@ pub struct Arrangement {
     /// Snap placing and moving takes to beats.
     #[serde(default = "yes")]
     pub snap: bool,
+    /// How much later the MODX is heard than the DAW's own audio, in
+    /// milliseconds: the lanes play that much early to make up for it.
+    #[serde(default)]
+    pub delay_ms: f64,
 }
 
 fn yes() -> bool {
@@ -135,6 +146,7 @@ impl Default for Arrangement {
             bpm: 120.0,
             sig: (4, 4),
             snap: true,
+            delay_ms: 0.0,
         }
     }
 }
@@ -158,13 +170,47 @@ impl Arrangement {
             take,
             lane,
             start: start.max(0.0),
+            offset: 0.0,
+            length: None,
         });
         id
     }
 
+    /// How many beats of its take a block plays.
+    pub fn len(&self, b: &Block) -> f64 {
+        let beats = self.take(b.take).map_or(0.0, |t| t.beats);
+        let rest = (beats - b.offset).max(0.0);
+        b.length.map_or(rest, |l| l.min(rest)).max(0.0)
+    }
+
     /// Where a block ends, in beats.
     pub fn end(&self, b: &Block) -> f64 {
-        b.start + self.take(b.take).map_or(0.0, |t| t.beats)
+        b.start + self.len(b)
+    }
+
+    /// Splits block `id` at beat `at`: it keeps what's before, and a new
+    /// block on the same lane plays the rest. `None` when `at` isn't inside
+    /// it.
+    pub fn split(&mut self, id: BlockId, at: f64) -> Option<BlockId> {
+        let b = self.blocks.iter().find(|b| b.id == id)?.clone();
+        let len = self.len(&b);
+        let into = at - b.start;
+        if into <= 1e-6 || into >= len - 1e-6 {
+            return None;
+        }
+        let new = self.next_id();
+        self.blocks.push(Block {
+            id: new,
+            take: b.take,
+            lane: b.lane,
+            start: at,
+            offset: b.offset + into,
+            length: Some(len - into),
+        });
+        if let Some(first) = self.blocks.iter_mut().find(|x| x.id == id) {
+            first.length = Some(into);
+        }
+        Some(new)
     }
 
     /// The beat after the last block on `lane`.
@@ -279,14 +325,39 @@ pub fn schedule(arr: &Arrangement, mut load: impl FnMut(&TakeInfo) -> Option<Eve
         let Some(events) = load(info) else {
             continue;
         };
+        // Only what's between its trimmed ends; notes still held at its
+        // end are let go there.
+        let (from, to) = (b.offset, b.offset + arr.len(b));
+        let mut held: Vec<(u8, u8)> = Vec::new();
         for (t, e) in events {
+            let t = t.min(info.beats);
+            // An untrimmed end keeps what's right at it (a last note-off).
+            let past = if b.length.is_none() {
+                t > to + 1e-9
+            } else {
+                t >= to - 1e-9
+            };
+            if t < from - 1e-9 || past {
+                continue;
+            }
             let mut e = e.clone();
             if let (Some(ch), Some(s)) = (lane.channel, e.first_mut()) {
                 if (0x80..0xF0).contains(s) {
                     *s = (*s & 0xF0) | ch;
                 }
             }
-            out.push((b.start + t.min(info.beats), e));
+            if let [s, key, v] = e[..] {
+                match s & 0xF0 {
+                    0x90 if v > 0 => held.push((s & 0x0F, key)),
+                    0x80 | 0x90 => held.retain(|h| *h != (s & 0x0F, key)),
+                    _ => {}
+                }
+            }
+            out.push((b.start + t - from, e));
+        }
+        let end = b.start + to - from;
+        for (ch, key) in held {
+            out.push((end - 1e-6, vec![0x80 | ch, key, 0]));
         }
     }
     out.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -498,13 +569,82 @@ mod tests {
             ]
         );
         arr.lanes[0].mute = true;
+        // A note left held is let go at the take's end.
         assert_eq!(
             schedule(&arr, |_| Some(vec![(0.0, vec![0x91, 60, 100])])).len(),
-            1
+            2
         );
         assert_eq!(arr.length(), 8.0);
         arr.remove_lane(0);
         assert_eq!(arr.blocks.len(), 1);
         assert_eq!(arr.blocks[0].lane, 0);
+    }
+
+    fn one_take() -> Arrangement {
+        let mut arr = Arrangement::default();
+        arr.takes.push(TakeInfo {
+            id: 100,
+            name: "t".into(),
+            file: PathBuf::from("t.mid"),
+            beats: 8.0,
+            bpm: 120.0,
+            date: String::new(),
+            notes: 2,
+            channels: vec![0],
+            performance: String::new(),
+        });
+        arr
+    }
+
+    fn notes() -> Events {
+        vec![
+            (0.0, vec![0x90, 60, 100]),
+            (2.0, vec![0x80, 60, 0]),
+            (3.0, vec![0x90, 62, 100]),
+            (6.0, vec![0x80, 62, 0]),
+        ]
+    }
+
+    #[test]
+    fn a_split_take_plays_as_it_did() {
+        let mut arr = one_take();
+        let a = arr.place(100, 0, 4.0);
+        let whole = schedule(&arr, |_| Some(notes()));
+        let b = arr.split(a, 9.0).expect("inside it");
+        assert_eq!(arr.end(arr.blocks.iter().find(|x| x.id == a).unwrap()), 9.0);
+        let second = arr.blocks.iter().find(|x| x.id == b).unwrap();
+        assert_eq!(
+            (second.start, second.offset, arr.end(second)),
+            (9.0, 5.0, 12.0)
+        );
+        let after = schedule(&arr, |_| Some(notes()));
+        // The note held over the split is let go there; the rest is the same.
+        let kept: Events = after.into_iter().filter(|e| e.0 < 8.999).collect();
+        assert_eq!(
+            kept,
+            whole
+                .into_iter()
+                .filter(|e| e.0 < 8.999)
+                .collect::<Events>()
+        );
+        assert!(arr.split(a, 4.0).is_none());
+    }
+
+    #[test]
+    fn a_trimmed_take_plays_its_middle() {
+        let mut arr = one_take();
+        let a = arr.place(100, 0, 0.0);
+        let b = arr.blocks.iter_mut().find(|x| x.id == a).unwrap();
+        b.offset = 1.0;
+        b.start = 1.0;
+        b.length = Some(3.0);
+        let out = schedule(&arr, |_| Some(notes()));
+        // 60 starts before the trim and is only let go; 62 starts at 3 and
+        // is let go at the end, 4.
+        assert_eq!(out[0], (2.0, vec![0x80, 60, 0]));
+        assert_eq!(out[1], (3.0, vec![0x90, 62, 100]));
+        assert_eq!(out[2].1, vec![0x80, 62, 0]);
+        assert!((out[2].0 - 4.0).abs() < 1e-3);
+        assert_eq!(out.len(), 3);
     }
 }

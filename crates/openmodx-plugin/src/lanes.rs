@@ -403,9 +403,16 @@ impl Engine {
             self.gen = gen;
             self.rebuild();
         }
-        let (follow, bpm, sig, looping, range) = {
+        let (follow, bpm, sig, looping, range, delay_ms) = {
             let a = self.sh.arr.read().unwrap();
-            (a.follow_host, a.bpm, a.sig, a.looping, a.loop_range)
+            (
+                a.follow_host,
+                a.bpm,
+                a.sig,
+                a.looping,
+                a.loop_range,
+                a.delay_ms,
+            )
         };
         let host = self.sh.clock.load().filter(|_| follow);
         let mut own = *self.sh.own.lock().unwrap();
@@ -430,11 +437,13 @@ impl Engine {
 
         if playing {
             let jumped = self.last.is_none_or(|l| pos < l - 1e-6 || pos > l + 1.0);
+            // Played early by the MODX's delay, to be heard in time.
+            let ahead = pos + delay_ms.max(0.0) / 1000.0 * tempo / 60.0;
             if jumped {
                 self.silence();
-                self.next = self.schedule.partition_point(|e| e.0 < pos);
+                self.next = self.schedule.partition_point(|e| e.0 < ahead);
             }
-            while self.next < self.schedule.len() && self.schedule[self.next].0 <= pos {
+            while self.next < self.schedule.len() && self.schedule[self.next].0 <= ahead {
                 let e = self.schedule[self.next].1.clone();
                 self.track(&e);
                 self.send(&e);
