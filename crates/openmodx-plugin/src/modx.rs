@@ -952,6 +952,23 @@ impl Worker {
                             let mut s = self.state.lock().unwrap();
                             Arc::make_mut(&mut s.system).insert(address, v);
                         }
+                    } else {
+                        // An edit made on the MODX's panel, if it says so:
+                        // into the Performance shown.
+                        let block = Address::new(address.high(), address.mid(), 0);
+                        let at = address.low() as usize;
+                        let mut s = self.state.lock().unwrap();
+                        let fits = s.edit.as_ref().is_some_and(|e| {
+                            e.blocks.get(&block).is_some_and(|d| at + data.len() <= d.len())
+                        });
+                        if fits {
+                            if let Some(e) = s.edit.as_mut() {
+                                let e = Arc::make_mut(e);
+                                if let Some(d) = e.blocks.get_mut(&block) {
+                                    d[at..at + data.len()].copy_from_slice(&data);
+                                }
+                            }
+                        }
                     }
                 }
                 _ => {}

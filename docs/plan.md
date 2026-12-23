@@ -131,6 +131,24 @@ finds the MODX and shows the Performance being played.
     project's takes go. The device number and the OpenMODX folder are
     fixed for now.
 
+## To check on the MODX
+
+Built and passing their tests, but not yet tried with the MODX. To go
+through once building settles:
+
+- Effect parameters, effect Types and Presets, Sub Categories, preset
+  Waveforms and Arp Types changed from the Performance page (a new Type
+  or Preset reads the Performance again).
+- Tempo Sync and "Follow the MODX's panel" kept with the project.
+- Editor: "Make a 5.0.1 copy" of a 5.0.0 or 4.0.5 file.
+- Utility: reading and changing user Micro Tuning tables and Curves.
+- Lanes: recording and playback with the MODX, trimming takes by their
+  edges, splitting at the playhead, and the MODX delay setting.
+- The MIDI editor: moving, lengthening, adding and taking out notes,
+  velocity, and saving as a new take.
+- Render to audio and the Monitor with the MODX.
+- Edits made on the MODX's own panel showing in the plugin.
+
 Not possible over MIDI, so left out: Songs and Patterns, and user
 waveforms and arpeggios.
 
