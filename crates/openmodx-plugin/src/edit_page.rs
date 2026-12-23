@@ -674,6 +674,31 @@ impl EditPage {
             {
                 self.choose_save();
             }
+            let old = self
+                .opened
+                .as_ref()
+                .filter(|o| o.path.is_some())
+                .map(|o| o.file.version())
+                .filter(|v| v == "5.0.0" || v == "4.0.5");
+            if let Some(v) = old {
+                if ui
+                    .add_enabled(free, egui::Button::new("Make a 5.0.1 copy"))
+                    .on_hover_text(format!(
+                        "This file is in format {v}, which the MODX won't load. Makes a copy \
+                         beside it in the current format; this file is left as it is"
+                    ))
+                    .clicked()
+                {
+                    match self.opened.as_ref().map(|o| update_copy(o)) {
+                        Some(Ok((path, said))) => {
+                            self.open(path);
+                            self.message = Some(said);
+                        }
+                        Some(Err(e)) => self.message = Some(e),
+                        None => {}
+                    }
+                }
+            }
             let field = ui.add(
                 egui::TextEdit::singleline(&mut self.path_text)
                     .hint_text("or type a file's path and press Enter")
@@ -1775,6 +1800,50 @@ fn read_wavs(paths: &[PathBuf]) -> Result<Vec<Take>, String> {
 
 /// Writes the file to `path` (adding the extension if it's missing),
 /// checking it reads back first.
+/// A copy of an older file in format 5.0.1, beside it with "(5.0.1)" in
+/// its name (a Montage's .X7 extension becomes .X8). Nothing is replaced.
+fn update_copy(op: &Opened) -> Result<(PathBuf, String), String> {
+    let from = op.path.as_ref().ok_or("It hasn't been saved yet.")?;
+    let (up, report) = ysfc::update::to_5_0_1(&op.file).map_err(|e| e.to_string())?;
+    let bytes = up.write();
+    File::read(&bytes).map_err(|e| format!("The copy came out wrong, so it wasn't made: {e}"))?;
+    let ext = op.ext.replacen("X7", "X8", 1);
+    let stem = from
+        .file_stem()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    for n in 1..100 {
+        let name = if n == 1 {
+            format!("{stem} (5.0.1).{ext}")
+        } else {
+            format!("{stem} (5.0.1) {n}.{ext}")
+        };
+        let path = from.with_file_name(name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(mut f) => {
+                std::io::Write::write_all(&mut f, &bytes)
+                    .map_err(|e| format!("{}: {e}", path.display()))?;
+                let mut said = format!(
+                    "Made {}: format 5.0.1, {} Performances.",
+                    path.display(),
+                    report.performances
+                );
+                for what in &report.left_out {
+                    said.push_str(&format!(" Left out: {what}."));
+                }
+                return Ok((path, said));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        }
+    }
+    Err("Too many copies there already.".into())
+}
+
 fn save(op: &Opened, mut path: PathBuf) -> Result<PathBuf, String> {
     if ext_of(&path) != op.ext {
         let name = format!(
