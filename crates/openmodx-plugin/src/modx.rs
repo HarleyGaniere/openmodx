@@ -42,6 +42,16 @@ const WHOLE: Duration = Duration::from_secs(5);
 /// tool uses.
 const GAP: Duration = Duration::from_millis(20);
 
+/// When the MODX is asked which Performance it plays.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Ask {
+    Never,
+    /// While the plugin's window is open.
+    #[default]
+    WindowOpen,
+    Always,
+}
+
 /// What the editor shows.
 #[derive(Clone, Debug, Default)]
 pub struct State {
@@ -68,10 +78,12 @@ pub struct State {
     pub fetched: Option<(Slot, Arc<Performance>)>,
     /// The Performance's tempo follows the DAW's.
     pub tempo_sync: bool,
-    /// Ask the MODX every few seconds which Performance it plays, for a
-    /// change on its panel that sends no Program Change. The MODX shows a
-    /// pop-up each time it answers, so it's off unless asked for.
-    pub ask_panel: bool,
+    /// When to ask the MODX every few seconds which Performance it plays:
+    /// a change on its panel sends nothing. The MODX shows a pop-up each
+    /// time it answers.
+    pub ask_panel: Ask,
+    /// When the editor last drew its window.
+    pub seen: Arc<Mutex<Option<Instant>>>,
     pub folders: Folders,
     pub files: Arc<Vec<PerformanceFile>>,
     pub midi: Arc<Vec<MidiFile>>,
@@ -200,8 +212,8 @@ pub enum Command {
     Fetch(Slot),
     /// Have the Performance's tempo follow the DAW's, or stop.
     SyncTempo(bool),
-    /// Ask the MODX now and then which Performance it plays, or stop.
-    AskPanel(bool),
+    /// When to ask the MODX which Performance it plays.
+    AskPanel(Ask),
     /// Look at the folders again.
     Rescan,
     /// Read Live Set banks: one, or with `None` every one there is.
@@ -840,19 +852,6 @@ impl Worker {
                     s.message = None;
                 });
                 self.link = Some(link);
-                // Whether the MODX says when a Performance is chosen on its
-                // panel: Bank Select and Program Change, transmitted.
-                for address in [Address::new(0, 0, 0x14), Address::new(0, 0, 0x15)] {
-                    if let Some(p) = system_param(address) {
-                        if let Ok(Some(d)) = self.link.as_mut().unwrap().request(address) {
-                            if let Some(v) = p.value(&d) {
-                                self.set(|s| {
-                                    Arc::make_mut(&mut s.system).insert(address, v);
-                                });
-                            }
-                        }
-                    }
-                }
                 true
             }
             Err(e) => {
@@ -944,7 +943,17 @@ impl Worker {
         self.last_poll = Some(Instant::now());
         let known = {
             let s = self.state.lock().unwrap();
-            if !s.ask_panel || s.busy || s.reading.is_some() || s.playing.is_some() {
+            let open = s
+                .seen
+                .lock()
+                .unwrap()
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(2));
+            let ask = match s.ask_panel {
+                Ask::Never => false,
+                Ask::WindowOpen => open,
+                Ask::Always => true,
+            };
+            if !ask || s.busy || s.reading.is_some() || s.playing.is_some() {
                 return;
             }
             match &s.performance {

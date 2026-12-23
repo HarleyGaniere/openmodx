@@ -150,6 +150,8 @@ impl Editor {
         // The MIDI thread and the desktop's theme change on their own;
         // look again regularly.
         ctx.request_repaint_after(Duration::from_millis(250));
+        // The MIDI thread asks the MODX what it plays while this is open.
+        *state.seen.lock().unwrap() = Some(std::time::Instant::now());
 
         egui::TopBottomPanel::top("toolbar")
             .frame(

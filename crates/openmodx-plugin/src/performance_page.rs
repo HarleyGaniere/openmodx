@@ -14,7 +14,7 @@ use std::sync::{Arc, RwLock};
 use nih_plug_egui::egui::{self, Color32, RichText, Ui};
 
 use crate::library::Bank;
-use crate::modx::{syx, syx_name, Command, State};
+use crate::modx::{syx, syx_name, Ask, Command, State};
 
 /// The Performance's tempo.
 const TEMPO: modx_sysex::Address = modx_sysex::Address::new(0x30, 0x40, 0x2C);
@@ -151,8 +151,6 @@ pub struct PerformancePage {
     adding: Option<Adding>,
     /// Asking before sending the draft.
     sending: bool,
-    /// Asking before turning on the MODX's Bank Select and Program Change.
-    turning_on: bool,
     /// Why the last Part couldn't be added.
     error: Option<String>,
     /// The Performance kept with the DAW project, as `.syx` bytes.
@@ -179,7 +177,6 @@ impl PerformancePage {
             draft: None,
             adding: None,
             sending: false,
-            turning_on: false,
             error: None,
             kept,
             playing: None,
@@ -650,9 +647,9 @@ impl PerformancePage {
         }
     }
 
-    /// How Performances chosen on the MODX's panel show here: quietly,
-    /// by the Program Change it sends when its System settings say to, or
-    /// by asking it every few seconds, which shows a pop-up on it.
+    /// When the MODX is asked which Performance it plays: choosing one on
+    /// its panel sends nothing, so it's asked every few seconds, and shows
+    /// a pop-up each time it answers.
     fn panel_note(
         &mut self,
         ui: &mut Ui,
@@ -663,82 +660,31 @@ impl PerformancePage {
         if state.port.is_none() {
             return;
         }
-        let on = |a: u8| state.system.get(&modx_sysex::Address::new(0, 0, a)) == Some(&1);
-        if on(0x14) && on(0x15) && !state.ask_panel {
-            return;
-        }
-        ui.horizontal_wrapped(|ui| {
-            if !(on(0x14) && on(0x15)) {
-                ui.label(
-                    RichText::new(
-                        "Performances chosen on the MODX show here when its Bank Select and \
-                         Program Change are on.",
-                    )
-                    .color(pal.dim),
+        let text = |a: Ask| match a {
+            Ask::Never => "Never",
+            Ask::WindowOpen => "While this window is open",
+            Ask::Always => "Always",
+        };
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Follow the MODX's panel").color(pal.dim))
+                .on_hover_text(
+                    "The MODX says nothing when a Performance is chosen on it, so it's \
+                     asked every 3 s, and shows \"Now transmitting MIDI bulk data\" each time",
                 );
-                let free = !state.busy && state.reading.is_none();
-                if ui
-                    .add_enabled(free, egui::Button::new("Turn them on…"))
-                    .clicked()
-                {
-                    self.turning_on = true;
-                }
-            }
             let mut ask = state.ask_panel;
-            if ui
-                .checkbox(&mut ask, "Or ask it every 3 s")
-                .on_hover_text("The MODX shows \"Now transmitting MIDI bulk data\" each time")
-                .changed()
-            {
+            egui::ComboBox::from_id_salt("ask-panel")
+                .width(190.0)
+                .selected_text(text(ask))
+                .show_ui(ui, |ui| {
+                    for a in [Ask::WindowOpen, Ask::Always, Ask::Never] {
+                        ui.selectable_value(&mut ask, a, text(a));
+                    }
+                });
+            if ask != state.ask_panel {
                 send(Command::AskPanel(ask));
             }
         });
-        if self.turning_on {
-            let mut answer = None;
-            let modal = egui::Modal::new(egui::Id::new("turn-on-pc")).show(ui.ctx(), |ui| {
-                ui.set_width(420.0);
-                ui.label(
-                    RichText::new("Turn on Bank Select and Program Change?")
-                        .size(17.0)
-                        .color(pal.text),
-                );
-                ui.add_space(6.0);
-                ui.label(
-                    RichText::new(
-                        "Two of the MODX's System settings (Utility, Settings, MIDI I/O). \
-                         With them on, the MODX says which Performance is chosen on its \
-                         panel, with no pop-up, and also answers Bank Select and Program \
-                         Change it receives.",
-                    )
-                    .color(pal.dim),
-                );
-                ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    if ui.button("Turn them on").clicked() {
-                        answer = Some(true);
-                    }
-                    if ui.button("Cancel").clicked() {
-                        answer = Some(false);
-                    }
-                });
-            });
-            if modal.should_close() && answer.is_none() {
-                answer = Some(false);
-            }
-            if let Some(yes) = answer {
-                self.turning_on = false;
-                if yes {
-                    for a in [0x14, 0x15] {
-                        send(Command::SetSystem {
-                            address: modx_sysex::Address::new(0, 0, a),
-                            value: 1,
-                        });
-                    }
-                }
-            }
-        }
     }
-
     /// The Performance kept with the project: keep the one playing, or
     /// send the kept one back to the MODX.
     fn keeping(
