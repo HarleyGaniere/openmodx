@@ -25,6 +25,7 @@ pub mod librarian;
 pub mod library;
 pub mod live_sets_page;
 pub mod livesets;
+pub mod midi_editor;
 pub mod midi_in_page;
 pub mod modx;
 pub mod monitor;

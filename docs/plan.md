@@ -100,11 +100,15 @@ finds the MODX and shows the Performance being played.
    play back into the MODX in time with the DAW, on a MIDI connection of
    their own; takes are moved by dragging (to other lanes too), placed
    from the project's takes or the library, and taken off with Delete.
-   The arrangement is kept with the DAW project. Still to do: trimming
-   and splitting takes, and making up for the delay between the DAW's
-   audio and the MODX.
-7. **MIDI editor.** Edit a take's notes. Still to do; takes are shown in
-   their blocks as small piano rolls.
+   The arrangement is kept with the DAW project. A take's ends are
+   trimmed by dragging its edges, S (or Split) splits the picked take at
+   the playhead, and "MODX delay" plays the lanes that many milliseconds
+   early, to make up for the MODX being heard later than the DAW's audio.
+7. **MIDI editor.** Edit a take's notes. *Built, not yet tried on the
+   MODX:* double-clicking a take opens its notes in a piano roll: drag to
+   move them, drag a note's end to lengthen it, double-click to add one,
+   Delete to take one out, and change the picked note's velocity. Saving
+   writes a new take beside the old file, which the block then plays.
 8. **Render.** Play the MIDI into the MODX in time and record the MODX's
    USB audio back onto lanes, one take per run, through JACK/PipeWire as
    openaxe-plugin renders through the Axe-Fx. *Built:* "Render to audio"

@@ -54,6 +54,8 @@ pub struct LanesView {
     drag: Option<(BlockId, f64)>,
     /// A block's edge being dragged: its left edge when true.
     trim: Option<(BlockId, bool)>,
+    /// A take's notes being edited.
+    editor: Option<crate::midi_editor::MidiEditor>,
     notes: HashMap<PathBuf, Option<Notes>>,
     /// A take let go over a lane: which, the lane and the beat.
     dropped: Option<(Arc<DragTake>, usize, f64)>,
@@ -67,6 +69,7 @@ impl LanesView {
             lane: 0,
             drag: None,
             trim: None,
+            editor: None,
             notes: HashMap::new(),
             dropped: None,
         }
@@ -237,6 +240,14 @@ impl LanesView {
             }
         }
 
+        if let Some(ed) = &mut self.editor {
+            use crate::midi_editor::Done;
+            match ed.ui(ui.ctx(), &mut arr, &state.folders, pal) {
+                Done::Open => {}
+                Done::Closed => self.editor = None,
+                Done::Saved(m) => self.lanes.say(Some(m)),
+            }
+        }
         // S splits the picked block at the playhead.
         if ui.input(|i| i.key_pressed(egui::Key::S)) && !ui.ctx().wants_keyboard_input() {
             if let Some(id) = self.picked {
@@ -656,7 +667,7 @@ impl LanesView {
             let resp = ui
                 .interact(r, ui.id().with(("block", id)), Sense::click_and_drag())
                 .on_hover_text(format!(
-                    "{}\n{:.1} bars, {} notes, recorded {}\n{}",
+                    "{}\n{:.1} bars, {} notes, recorded {}\n{}\nDouble-click to edit its notes",
                     take.name,
                     arr.len(&b) / arr.bar_beats(),
                     take.notes,
@@ -681,6 +692,12 @@ impl LanesView {
             if resp.clicked() || resp.drag_started() {
                 self.picked = Some(id);
                 self.lane = i;
+            }
+            if resp.double_clicked() {
+                match crate::midi_editor::MidiEditor::open(id, &take) {
+                    Ok(ed) => self.editor = Some(ed),
+                    Err(e) => self.lanes.say(Some(e)),
+                }
             }
             if resp.drag_started() {
                 if let Some(p) = resp.interact_pointer_pos() {
