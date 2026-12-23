@@ -8,12 +8,16 @@
 //! draft and sent together, after asking.
 
 use modx_sysex::params::{self, Kind, Param};
-use modx_sysex::performance::{Performance, Slot};
+use modx_sysex::performance::{Performance, Slot, LIBRARY_BANKS};
 use std::sync::{Arc, RwLock};
 
 use nih_plug_egui::egui::{self, Color32, RichText, Ui};
 
+use crate::library::Bank;
 use crate::modx::{syx, syx_name, Command, State};
+
+/// The Performance's tempo.
+const TEMPO: modx_sysex::Address = modx_sysex::Address::new(0x30, 0x40, 0x2C);
 use crate::theme::Palette;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,9 +84,7 @@ fn choices(p: &Performance, param: &Param, part: u8) -> Option<Choices> {
         Kind::Sparse(names) => Choices::List(names.iter().map(|(v, _)| *v as u16).collect()),
         Kind::Plain { max } => Choices::Drag(0, max as u16),
         // The MODX's tempo, 5 to 300 BPM.
-        Kind::Wide { zero: 0 } if param.address == modx_sysex::Address([0x30, 0x40, 0x2C]) => {
-            Choices::Drag(5, 300)
-        }
+        Kind::Wide { zero: 0 } if param.address == TEMPO => Choices::Drag(5, 300),
         Kind::Signed
         | Kind::Pan
         | Kind::Offset { .. }
@@ -124,6 +126,8 @@ struct Adding {
     search: String,
     /// The one picked there, being read or read.
     picked: Option<Slot>,
+    /// Every Part of the source, on channels from `to` on.
+    all: bool,
 }
 
 impl Adding {
@@ -134,6 +138,7 @@ impl Adding {
             category: String::new(),
             search: String::new(),
             picked: None,
+            all: false,
         }
     }
 }
@@ -453,6 +458,9 @@ impl PerformancePage {
             return;
         };
         let used = p.parts();
+        let libraries: Vec<String> = (1..=8)
+            .map(|n| self.browser.library_title(state, n))
+            .collect();
         let mut answer = None;
         let modal = egui::Modal::new(egui::Id::new("add-part")).show(ctx, |ui| {
             ui.set_width(460.0);
@@ -528,7 +536,50 @@ impl PerformancePage {
                         });
                     ui.end_row();
                 });
-            modx_picker(ui, &mut a, state, send, pal);
+            modx_picker(ui, &mut a, state, &libraries, send, pal);
+            let source = source_parts(&a, p, state);
+            let k = source.len();
+            if k > 1 {
+                ui.add_space(6.0);
+                let fits = a.to as usize + k <= 16;
+                if !fits {
+                    a.all = false;
+                }
+                ui.add_enabled(
+                    fits,
+                    egui::Checkbox::new(
+                        &mut a.all,
+                        format!(
+                            "Add all {k} of its Parts, on channels {} to {}",
+                            a.to + 1,
+                            a.to as usize + k
+                        ),
+                    ),
+                )
+                .on_disabled_hover_text(format!(
+                    "Only {} channels from {} on: choose a lower channel to add all {k}",
+                    16 - a.to,
+                    a.to + 1
+                ));
+            } else {
+                a.all = false;
+            }
+            let targets: Vec<u8> = if a.all {
+                (a.to..a.to + k as u8).collect()
+            } else {
+                vec![a.to]
+            };
+            for t in targets.iter().filter(|t| used.contains(t) && **t != a.to) {
+                ui.label(
+                    RichText::new(format!(
+                        "Channel {} goes in place of Part {}: {}.",
+                        t + 1,
+                        t + 1,
+                        p.part_name(*t).unwrap_or_default().trim_end()
+                    ))
+                    .color(crate::theme::NEUTRAL),
+                );
+            }
             if used.contains(&a.to) {
                 ui.add_space(4.0);
                 ui.label(
@@ -577,7 +628,16 @@ impl PerformancePage {
                 };
                 match source {
                     Ok(src) => {
-                        self.change(p, |d| d.insert_part(a.to, &src, from));
+                        let parts = src.parts();
+                        if a.all && a.to as usize + parts.len() <= 16 {
+                            self.change(p, |d| {
+                                for (i, n) in parts.iter().enumerate() {
+                                    d.insert_part(a.to + i as u8, &src, *n);
+                                }
+                            });
+                        } else {
+                            self.change(p, |d| d.insert_part(a.to, &src, from));
+                        }
                         self.section = Section::Part(a.to);
                     }
                     Err(e) => self.error = Some(e),
@@ -914,6 +974,18 @@ impl PerformancePage {
                                         },
                                     );
                                     self.control(ui, p, param, part, v, send, free, pal);
+                                    if param.address == TEMPO {
+                                        let mut on = state.tempo_sync;
+                                        if ui
+                                            .toggle_value(&mut on, "Sync")
+                                            .on_hover_text(
+                                                "Follow the DAW's tempo: it's sent to the MODX whenever it changes",
+                                            )
+                                            .changed()
+                                        {
+                                            send(Command::SyncTempo(on));
+                                        }
+                                    }
                                 });
                             });
                     }
@@ -1167,6 +1239,36 @@ fn channel_text(c: u8, p: &Performance) -> String {
     }
 }
 
+/// A group of the picker's list: its place, title, and slots with labels.
+type Group = (usize, String, Vec<(Slot, String)>);
+
+/// The Parts the dialog's source has, in order.
+fn source_parts(a: &Adding, p: &Performance, state: &State) -> Vec<u8> {
+    match &a.from {
+        From::Init => vec![0],
+        From::Copy(n) => {
+            let _ = p;
+            vec![*n]
+        }
+        From::File(f, _) => state
+            .files
+            .iter()
+            .find(|x| &x.path == f)
+            .map(|x| {
+                x.summary
+                    .parts
+                    .iter()
+                    .map(|q| q.number.saturating_sub(1))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        From::Modx(slot, _) => match &state.fetched {
+            Some((s, q)) if s == slot => q.parts(),
+            _ => vec![],
+        },
+    }
+}
+
 /// A MODX Performance's Part, as the dialog names it.
 fn modx_part_text(state: &State, slot: Slot, n: u8) -> String {
     match &state.fetched {
@@ -1187,6 +1289,7 @@ fn modx_picker(
     ui: &mut Ui,
     a: &mut Adding,
     state: &State,
+    libraries: &[String],
     send: &mut dyn FnMut(Command),
     pal: &Palette,
 ) {
@@ -1230,36 +1333,67 @@ fn modx_picker(
     }
     let text = a.search.to_lowercase();
     let free = state.port.is_some() && !state.busy && state.reading.is_none();
+    // Grouped as the browser has them: Presets, each Library, User.
+    let mut groups: Vec<Group> = Vec::new();
+    for (bank, n, e) in &all {
+        let crate::library::Entry::Filled { name, category, .. } = e else {
+            continue;
+        };
+        if (!a.category.is_empty() && category != &a.category)
+            || (!text.is_empty() && !name.to_lowercase().contains(&text))
+        {
+            continue;
+        }
+        let (order, title) = match bank {
+            Bank::Preset(_) => (0, "Presets".to_string()),
+            Bank::Library(b) => {
+                let l = (b.saturating_sub(1) / LIBRARY_BANKS) as usize;
+                (
+                    l + 1,
+                    libraries
+                        .get(l)
+                        .cloned()
+                        .unwrap_or_else(|| format!("Library {}", l + 1)),
+                )
+            }
+            Bank::User(_) => (99, "User".to_string()),
+        };
+        let slot = bank.slot(*n);
+        let item = (slot, format!("{}   {}", name.trim_end(), slot));
+        match groups.iter_mut().find(|g| g.0 == order) {
+            Some(g) => g.2.push(item),
+            None => groups.push((order, title, vec![item])),
+        }
+    }
+    groups.sort_by_key(|g| g.0);
+    let filtering = !text.is_empty() || !a.category.is_empty();
     egui::ScrollArea::vertical()
         .id_salt("add-from-modx")
-        .max_height(150.0)
+        .max_height(220.0)
         .show(ui, |ui| {
-            let mut shown = 0;
-            for (bank, n, e) in &all {
-                let crate::library::Entry::Filled { name, category, .. } = e else {
-                    continue;
-                };
-                if (!a.category.is_empty() && category != &a.category)
-                    || (!text.is_empty() && !name.to_lowercase().contains(&text))
-                {
-                    continue;
-                }
-                shown += 1;
-                if shown > 300 {
-                    break;
-                }
-                let slot = bank.slot(*n);
-                let label = format!("{}   {}", name.trim_end(), slot);
-                let r = ui.add_enabled(
-                    free || a.picked == Some(slot),
-                    egui::SelectableLabel::new(a.picked == Some(slot), label),
-                );
-                if r.clicked() && a.picked != Some(slot) {
-                    a.picked = Some(slot);
-                    send(Command::Fetch(slot));
-                }
+            for (order, title, items) in &groups {
+                let holds = a.picked.is_some_and(|p| items.iter().any(|(s, _)| *s == p));
+                egui::CollapsingHeader::new(
+                    RichText::new(format!("{title}   {}", items.len())).color(pal.text),
+                )
+                .id_salt(("add-group", *order))
+                .default_open(holds)
+                .open(filtering.then_some(true))
+                .show(ui, |ui| {
+                    for (slot, label) in items {
+                        let slot = *slot;
+                        let r = ui.add_enabled(
+                            free || a.picked == Some(slot),
+                            egui::SelectableLabel::new(a.picked == Some(slot), label.as_str()),
+                        );
+                        if r.clicked() && a.picked != Some(slot) {
+                            a.picked = Some(slot);
+                            send(Command::Fetch(slot));
+                        }
+                    }
+                });
             }
-            if shown == 0 {
+            if groups.is_empty() {
                 ui.label(RichText::new("Nothing matches.").color(pal.dim));
             }
         });

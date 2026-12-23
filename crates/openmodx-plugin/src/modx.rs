@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 use modx_sysex::liveset::{self, Bank as LiveBank, LiveSet};
 use modx_sysex::params::{Kind, Param};
-use modx_sysex::performance::{part_common, Performance, Slot};
+use modx_sysex::performance::{part_common, Performance, Slot, NAME_LEN, PERFORMANCE_COMMON};
 use modx_sysex::{system, values, Address, BulkDump, Message, SysexAssembler};
 
 use crate::library::{self, today, Bank, Banks, Entry, Folders, MidiFile, PerformanceFile};
@@ -31,6 +31,8 @@ const CLIENT: &str = "OpenMODX";
 const DEVICE: u8 = 0;
 /// How often to look for the MODX while it isn't connected.
 const LOOK_EVERY: Duration = Duration::from_secs(2);
+/// How often the MODX is asked which Performance it plays.
+const POLL_EVERY: Duration = Duration::from_secs(3);
 /// An empty slot gets no answer at all; a filled one starts answering
 /// well within this.
 const FIRST_BLOCK: Duration = Duration::from_millis(1000);
@@ -64,6 +66,8 @@ pub struct State {
     pub banks: Arc<Banks>,
     /// A slot's Performance read for its Parts, without playing it.
     pub fetched: Option<(Slot, Arc<Performance>)>,
+    /// The Performance's tempo follows the DAW's.
+    pub tempo_sync: bool,
     pub folders: Folders,
     pub files: Arc<Vec<PerformanceFile>>,
     pub midi: Arc<Vec<MidiFile>>,
@@ -190,6 +194,8 @@ pub enum Command {
     /// Read a slot's Performance into [`State::fetched`], for its Parts:
     /// nothing is played or stored.
     Fetch(Slot),
+    /// Have the Performance's tempo follow the DAW's, or stop.
+    SyncTempo(bool),
     /// Look at the folders again.
     Rescan,
     /// Read Live Set banks: one, or with `None` every one there is.
@@ -248,6 +254,8 @@ pub struct Modx {
     stop: Arc<AtomicBool>,
     /// What's played on the MODX, for the lanes to record.
     tap: Arc<crate::lanes::Tap>,
+    /// The DAW's transport, for the tempo to follow.
+    clock: Arc<crate::lanes::Clock>,
     tx: Mutex<Option<Sender<Command>>>,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
@@ -259,6 +267,7 @@ impl Default for Modx {
             player: crate::song::Player::new(),
             renderer: crate::render::Renderer::new(),
             tap: Arc::default(),
+            clock: Arc::default(),
             stop: Arc::new(AtomicBool::new(false)),
             tx: Mutex::new(None),
             thread: Mutex::new(None),
@@ -279,9 +288,14 @@ impl Modx {
         let state = self.state.clone();
         let stop = self.stop.clone();
         let tap = self.tap.clone();
+        let clock = self.clock.clone();
         let handle = std::thread::Builder::new()
             .name("openmodx-midi".into())
-            .spawn(move || Worker::new(state, stop, tap).run(rx))
+            .spawn(move || {
+                let mut w = Worker::new(state, stop, tap);
+                w.clock = clock;
+                w.run(rx)
+            })
             .expect("start the MIDI thread");
         *tx = Some(t);
         *self.thread.lock().unwrap() = Some(handle);
@@ -290,6 +304,11 @@ impl Modx {
     /// What's played on the MODX, for the lanes to record.
     pub fn tap(&self) -> Arc<crate::lanes::Tap> {
         self.tap.clone()
+    }
+
+    /// The DAW's transport, written by the audio thread.
+    pub fn clock(&self) -> Arc<crate::lanes::Clock> {
+        self.clock.clone()
     }
 
     /// The MODX's port, while connected.
@@ -645,6 +664,11 @@ struct Worker {
     tap: Arc<crate::lanes::Tap>,
     link: Option<Link>,
     last_look: Option<Instant>,
+    clock: Arc<crate::lanes::Clock>,
+    /// The tempo last sent to follow the DAW.
+    synced: Option<u16>,
+    /// When the MODX was last asked which Performance it plays.
+    last_poll: Option<Instant>,
 }
 
 impl Worker {
@@ -655,6 +679,9 @@ impl Worker {
             tap,
             link: None,
             last_look: None,
+            clock: Arc::default(),
+            synced: None,
+            last_poll: None,
         }
     }
 
@@ -677,6 +704,8 @@ impl Worker {
                 }
             }
             self.follow();
+            self.poll();
+            self.sync_tempo();
             match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(cmd) => self.handle(cmd),
                 Err(RecvTimeoutError::Timeout) => {}
@@ -731,6 +760,10 @@ impl Worker {
             Command::ReadSystem => self.read_system(),
             Command::SetSystem { address, value } => self.set_system(address, value),
             Command::SetParam { param, part, value } => self.set_param(param, part, value),
+            Command::SyncTempo(on) => {
+                self.synced = None;
+                self.set(|s| s.tempo_sync = on);
+            }
             cmd => {
                 if self.link.is_none() {
                     self.set(|s| s.done = Some("The MODX isn't connected.".into()));
@@ -878,6 +911,74 @@ impl Worker {
             if let (Some(slot), Some(p)) = (slot, &playing) {
                 self.note(slot, Entry::of(p));
             }
+        }
+    }
+
+    /// Asks now and then for the name of the Performance being played: a
+    /// change on the MODX's panel that sent no Program Change shows that
+    /// way, and it's read again.
+    fn poll(&mut self) {
+        if self.link.is_none() || self.last_poll.is_some_and(|t| t.elapsed() < POLL_EVERY) {
+            return;
+        }
+        self.last_poll = Some(Instant::now());
+        let known = {
+            let s = self.state.lock().unwrap();
+            if s.busy || s.reading.is_some() || s.playing.is_some() {
+                return;
+            }
+            match &s.performance {
+                Some(p) => p.name.trim_end().to_string(),
+                None => return,
+            }
+        };
+        let Some(link) = self.link.as_mut() else {
+            return;
+        };
+        let at = |i: usize| {
+            Address::new(
+                PERFORMANCE_COMMON.high(),
+                PERFORMANCE_COMMON.mid(),
+                PERFORMANCE_COMMON.low() + i as u8,
+            )
+        };
+        let mut name: Vec<u8> = match link.request(at(0)) {
+            Ok(Some(d)) => d,
+            _ => return,
+        };
+        while name.len() < NAME_LEN {
+            match link.request(at(name.len())) {
+                Ok(Some(d)) if !d.is_empty() => name.push(d[0]),
+                _ => return,
+            }
+        }
+        name.truncate(NAME_LEN);
+        let now: String = name.iter().map(|&b| b as char).collect();
+        if now.trim_end() != known {
+            self.refresh();
+            self.set(|s| s.chosen = None);
+        }
+    }
+
+    /// Sends the DAW's tempo to the Performance while it's to follow it.
+    fn sync_tempo(&mut self) {
+        let on = self.state.lock().unwrap().tempo_sync;
+        if !on || self.link.is_none() {
+            return;
+        }
+        let Some(host) = self.clock.load() else {
+            return;
+        };
+        let bpm = host.tempo.round().clamp(5.0, 300.0) as u16;
+        if self.synced == Some(bpm) {
+            return;
+        }
+        if let Some(tempo) = modx_sysex::params::PERFORMANCE
+            .iter()
+            .find(|p| p.name == "Tempo")
+        {
+            self.synced = Some(bpm);
+            self.set_param(tempo, 0, bpm);
         }
     }
 

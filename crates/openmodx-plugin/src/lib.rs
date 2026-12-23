@@ -5,6 +5,10 @@
 //! thread of its own ([`modx`]), and shows what it reads in its window
 //! ([`editor`]), in KDE's Breeze look ([`theme`]).
 
+// nih-plug's VST3 export macro trips a lint of newer compilers; the
+// warning is its, not this crate's.
+#![allow(unknown_lints, semicolon_in_expressions_from_non_local_macros)]
+
 use std::sync::{Arc, Mutex, RwLock};
 
 use nih_plug::prelude::*;
@@ -75,7 +79,7 @@ impl Default for OpenModxPlugin {
     fn default() -> Self {
         let arrangement = Arc::new(RwLock::new(takes::Arrangement::default()));
         let modx = Arc::new(modx::Modx::default());
-        let clock = Arc::new(lanes::Clock::default());
+        let clock = modx.clock();
         let lanes = Arc::new(lanes::Lanes::new(
             arrangement.clone(),
             clock.clone(),

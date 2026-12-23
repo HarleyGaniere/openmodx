@@ -57,6 +57,19 @@ pub struct Browser {
 }
 
 impl Browser {
+    /// A Library's name as listed: the one given here, else its Live
+    /// Set's, else its number.
+    pub fn library_title(&self, state: &State, number: u8) -> String {
+        let default = state
+            .live_sets
+            .banks
+            .get(&modx_sysex::liveset::Bank::Library(number))
+            .map(|s| s.name.clone())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| format!("Library {number}"));
+        self.labels.get(&Labels::library_key(number), default)
+    }
+
     /// Starts a search, as if typed: `text` and a Main Category by name.
     pub fn search_for(&mut self, text: &str, category: Option<&str>) {
         self.search = text.into();
