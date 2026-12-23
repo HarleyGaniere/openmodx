@@ -220,6 +220,13 @@ pub enum Command {
         to: Slot,
         name: Option<String>,
     },
+    /// Save every Performance in these banks, one `.syx` file each, in a
+    /// new folder in the Backups folder. [`Command::Stop`] stops it.
+    BackUp(Vec<Bank>),
+    /// Store Performance files in User slots, one after another: a
+    /// backup's going back, or files imported. What each slot held is
+    /// saved first. [`Command::Stop`] stops it.
+    StoreMany(Vec<(Slot, PathBuf)>),
     /// Read a slot's Performance into [`State::fetched`], for its Parts:
     /// nothing is played or stored.
     Fetch(Slot),
@@ -791,6 +798,14 @@ impl Worker {
                 self.stop.store(false, Ordering::Relaxed);
                 self.read_bank(bank, again);
             }
+            Command::BackUp(banks) => {
+                self.stop.store(false, Ordering::Relaxed);
+                self.back_up(&banks);
+            }
+            Command::StoreMany(todo) => {
+                self.stop.store(false, Ordering::Relaxed);
+                self.store_many(&todo);
+            }
             Command::ReadBanks(banks) => {
                 self.stop.store(false, Ordering::Relaxed);
                 for bank in banks {
@@ -1296,6 +1311,114 @@ impl Worker {
         }
     }
 
+    fn back_up(&mut self, banks: &[Bank]) {
+        let folders = self.state.lock().unwrap().folders.clone();
+        let dir = folders
+            .backups()
+            .join(format!("MODX backup {}", library::now()));
+        let (mut saved, mut stopped) = (0, false);
+        'banks: for &bank in banks {
+            let sub = dir.join(bank.name());
+            if let Err(e) = std::fs::create_dir_all(&sub) {
+                self.set(|s| s.done = Some(format!("{}: {e}", sub.display())));
+                return;
+            }
+            for n in 1..=128u8 {
+                if self.stop.swap(false, Ordering::Relaxed) || self.link.is_none() {
+                    stopped = true;
+                    break 'banks;
+                }
+                self.set(|s| {
+                    s.reading = Some((bank, n));
+                    s.doing = Some(format!(
+                        "Backing up {} {n:03}… ({saved} saved)",
+                        bank.name()
+                    ));
+                });
+                let slot = bank.slot(n);
+                let raw = match self.link().and_then(|l| l.read_raw(slot)) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        self.lost(&e);
+                        stopped = true;
+                        break 'banks;
+                    }
+                };
+                let entry = match &raw {
+                    None => Entry::Empty,
+                    Some(raw) => match Performance::from_dumps(&library::dumps_of(&raw.concat())) {
+                        Ok(p) => {
+                            let name = p.name().unwrap_or_default();
+                            let path = Folders::new_file(
+                                &sub,
+                                &format!("{n:03} {}", name.trim_end()),
+                                "syx",
+                            );
+                            if let Err(e) = std::fs::write(&path, raw.concat()) {
+                                self.set(|s| s.done = Some(format!("{}: {e}", path.display())));
+                                stopped = true;
+                                break 'banks;
+                            }
+                            saved += 1;
+                            Entry::of(&Summary::of(&p))
+                        }
+                        Err(_) => continue,
+                    },
+                };
+                let mut s = self.state.lock().unwrap();
+                Arc::make_mut(&mut s.banks).set(bank, n, entry);
+            }
+        }
+        rescan(&self.state);
+        let mut s = self.state.lock().unwrap();
+        s.reading = None;
+        s.doing = None;
+        s.banks.save();
+        s.done = Some(format!(
+            "{} {saved} Performances to {}.",
+            if stopped {
+                "Stopped: backed up"
+            } else {
+                "Backed up"
+            },
+            library::short(&dir)
+        ));
+    }
+
+    fn store_many(&mut self, todo: &[(Slot, PathBuf)]) {
+        let (mut stored, mut failed, mut stopped) = (0, Vec::new(), false);
+        for (i, (slot, path)) in todo.iter().enumerate() {
+            if self.stop.swap(false, Ordering::Relaxed) || self.link.is_none() {
+                stopped = true;
+                break;
+            }
+            self.set(|s| {
+                s.busy = true;
+                s.doing = Some(format!("Storing in {slot} ({} of {})…", i + 1, todo.len()))
+            });
+            match self.store(Source::File(path.clone()), *slot, None) {
+                Ok(_) => stored += 1,
+                Err(e) => failed.push(format!("{slot}: {e}")),
+            }
+        }
+        rescan(&self.state);
+        self.set(|s| {
+            s.busy = false;
+            s.doing = None;
+            s.done = Some(format!(
+                "{} {stored} of {} Performances.{}{}",
+                if stopped { "Stopped: stored" } else { "Stored" },
+                todo.len(),
+                if failed.is_empty() {
+                    ""
+                } else {
+                    " Not stored: "
+                },
+                failed.join("; ")
+            ));
+        });
+    }
+
     /// Reads a bank's names; `true` if it was stopped or the MODX was lost.
     /// The caller clears the stop flag first, so a Stop pressed between
     /// two banks of [`Command::ReadBanks`] still counts.
@@ -1718,9 +1841,78 @@ fn import(state: &Arc<Mutex<State>>, midi: bool) {
     }
 }
 
+/// What a backup folder can restore: its User banks' files (`User 3/017
+/// Name.syx` goes to User 3, number 17), in order. Library banks can't be
+/// written over MIDI, so they're left out.
+pub fn backup_contents(dir: &Path) -> Vec<(Slot, PathBuf)> {
+    let mut out = Vec::new();
+    for b in 1..=5u8 {
+        let Ok(files) = std::fs::read_dir(dir.join(format!("User {b}"))) else {
+            continue;
+        };
+        for f in files.flatten() {
+            let path = f.path();
+            let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            let number = name.get(..3).and_then(|n| n.parse::<u8>().ok());
+            if let Some(n) = number.filter(|n| (1..=128).contains(n)) {
+                if ext.eq_ignore_ascii_case("syx") {
+                    out.push((Slot::User(b, n), path));
+                }
+            }
+        }
+    }
+    out.sort_by_key(|(s, _)| match s {
+        Slot::User(b, n) => (*b, *n),
+        _ => (0, 0),
+    });
+    out
+}
+
+/// The backups in the Backups folder, newest first.
+pub fn backups(folders: &Folders) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = std::fs::read_dir(folders.backups())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_dir()
+                && p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("MODX backup"))
+        })
+        .collect();
+    v.sort();
+    v.reverse();
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_backup_lists_its_user_slots_in_order() {
+        let dir = std::env::temp_dir().join(format!("openmodx-backup-{}", std::process::id()));
+        for (sub, name) in [
+            ("User 2", "017 Strings.syx"),
+            ("User 2", "003 Piano.syx"),
+            ("User 1", "128 Last.syx"),
+            ("User 1", "notes.txt"),
+            ("User 1", "200 Too far.syx"),
+            ("Library 1-1", "001 Lib.syx"),
+        ] {
+            std::fs::create_dir_all(dir.join(sub)).unwrap();
+            std::fs::write(dir.join(sub).join(name), b"").unwrap();
+        }
+        let got: Vec<Slot> = backup_contents(&dir).into_iter().map(|t| t.0).collect();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(
+            got,
+            vec![Slot::User(1, 128), Slot::User(2, 3), Slot::User(2, 17)]
+        );
+    }
 
     #[test]
     fn a_file_performance_saves_as_a_syx_that_reads_back() {

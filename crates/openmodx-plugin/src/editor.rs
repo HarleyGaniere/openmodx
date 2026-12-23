@@ -63,6 +63,8 @@ pub struct Editor {
     midi_in: crate::midi_in_page::MidiInPage,
     /// Whether the MIDI In dialog is open.
     midi_in_open: bool,
+    backup: crate::backup_page::BackupPage,
+    backup_open: bool,
     lanes: LanesView,
     /// A folder chooser asked for, for the project's takes.
     choosing: Option<std::sync::mpsc::Receiver<Option<std::path::PathBuf>>>,
@@ -86,6 +88,8 @@ impl Editor {
         Editor {
             midi_in: crate::midi_in_page::MidiInPage::new(midi_in.0, midi_in.1),
             midi_in_open: false,
+            backup: Default::default(),
+            backup_open: false,
             port,
             monitor: MonitorPage::new(monitor_settings, monitor),
             monitor_open: false,
@@ -187,6 +191,18 @@ impl Editor {
             self.monitor_open = open;
         }
 
+        if self.backup_open {
+            let mut open = true;
+            egui::Window::new("Back up and restore")
+                .open(&mut open)
+                .collapsible(false)
+                .resizable(false)
+                .default_width(620.0)
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                .show(ctx, |ui| self.backup.ui(ui, state, send, &pal));
+            self.backup_open = open;
+        }
+
         if self.midi_in_open {
             let mut open = true;
             egui::Window::new("MIDI In")
@@ -262,6 +278,16 @@ impl Editor {
                 .clicked()
             {
                 self.midi_in_open = true;
+                ui.close_menu();
+            }
+            if ui
+                .button("Back up and restore…")
+                .on_hover_text(
+                    "Save the MODX's User banks to files, put a backup back, or import files",
+                )
+                .clicked()
+            {
+                self.backup_open = true;
                 ui.close_menu();
             }
             self.project_menu(ui, state, pal);

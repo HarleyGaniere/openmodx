@@ -15,6 +15,7 @@ use nih_plug::prelude::*;
 use nih_plug_egui::{create_egui_editor, EguiState};
 
 pub mod audition;
+pub mod backup_page;
 pub mod browser;
 mod desktop;
 pub mod edit_page;

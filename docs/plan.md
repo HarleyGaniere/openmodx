@@ -148,6 +148,10 @@ through once building settles:
   velocity, and saving as a new take.
 - Render to audio and the Monitor with the MODX.
 - Edits made on the MODX's own panel showing in the plugin.
+- Back up and restore (in the menu): backing up the User and Library
+  banks to files, restoring a backup's User banks, and importing .syx
+  files into User slots.
+- Updating 4.0.4 Montage files (the check against the 2025 backup).
 
 Not possible over MIDI, so left out: Songs and Patterns, and user
 waveforms and arpeggios.
