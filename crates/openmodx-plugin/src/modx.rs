@@ -8,6 +8,8 @@
 //! stops when the [`Modx`] is dropped.
 
 use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -43,13 +45,20 @@ const WHOLE: Duration = Duration::from_secs(5);
 const GAP: Duration = Duration::from_millis(20);
 
 /// When the MODX is asked which Performance it plays.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Ask {
     Never,
     /// While the plugin's window is open.
     #[default]
     WindowOpen,
     Always,
+}
+
+/// Settings of the MIDI thread kept with the project.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Kept {
+    pub tempo_sync: bool,
+    pub ask_panel: Ask,
 }
 
 /// What the editor shows.

@@ -73,6 +73,9 @@ struct PluginParams {
     /// Where MIDI from the track goes on the MODX.
     #[persist = "midi-in"]
     midi_in: Arc<RwLock<thru::Routing>>,
+    /// Tempo Sync and following the MODX's panel.
+    #[persist = "follow"]
+    follow: Arc<RwLock<modx::Kept>>,
 }
 
 impl Default for OpenModxPlugin {
@@ -94,6 +97,7 @@ impl Default for OpenModxPlugin {
                 port: Arc::new(RwLock::new(None)),
                 kept: Arc::new(RwLock::new(None)),
                 midi_in: Arc::new(RwLock::new(thru::Routing::default())),
+                follow: Arc::default(),
             }),
             modx,
             monitor: Arc::new(monitor::Monitor::default()),
@@ -130,6 +134,9 @@ impl OpenModxPlugin {
             if let Some(p) = self.params.port.read().unwrap().clone() {
                 self.modx.send(modx::Command::UsePort(Some(p)));
             }
+            let kept = *self.params.follow.read().unwrap();
+            self.modx.send(modx::Command::SyncTempo(kept.tempo_sync));
+            self.modx.send(modx::Command::AskPanel(kept.ask_panel));
         }
     }
 }
@@ -176,6 +183,7 @@ impl Plugin for OpenModxPlugin {
     fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
         self.start_modx();
         let modx = self.modx.clone();
+        let follow = self.params.follow.clone();
         let editor = Mutex::new(editor::Editor::new(
             self.params.theme.clone(),
             self.params.port.clone(),
@@ -192,10 +200,15 @@ impl Plugin for OpenModxPlugin {
             |ctx, _| theme::load_fonts(ctx),
             move |ctx, _setter, _| {
                 let state = modx.state();
-                editor
-                    .lock()
-                    .unwrap()
-                    .ui(ctx, &state, &mut |c| modx.send(c));
+                editor.lock().unwrap().ui(ctx, &state, &mut |c| {
+                    // Kept with the project as they're changed.
+                    match &c {
+                        modx::Command::SyncTempo(on) => follow.write().unwrap().tempo_sync = *on,
+                        modx::Command::AskPanel(a) => follow.write().unwrap().ask_panel = *a,
+                        _ => {}
+                    }
+                    modx.send(c)
+                });
             },
         )
     }
