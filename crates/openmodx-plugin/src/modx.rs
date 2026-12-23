@@ -68,6 +68,10 @@ pub struct State {
     pub fetched: Option<(Slot, Arc<Performance>)>,
     /// The Performance's tempo follows the DAW's.
     pub tempo_sync: bool,
+    /// Ask the MODX every few seconds which Performance it plays, for a
+    /// change on its panel that sends no Program Change. The MODX shows a
+    /// pop-up each time it answers, so it's off unless asked for.
+    pub ask_panel: bool,
     pub folders: Folders,
     pub files: Arc<Vec<PerformanceFile>>,
     pub midi: Arc<Vec<MidiFile>>,
@@ -196,6 +200,8 @@ pub enum Command {
     Fetch(Slot),
     /// Have the Performance's tempo follow the DAW's, or stop.
     SyncTempo(bool),
+    /// Ask the MODX now and then which Performance it plays, or stop.
+    AskPanel(bool),
     /// Look at the folders again.
     Rescan,
     /// Read Live Set banks: one, or with `None` every one there is.
@@ -760,6 +766,7 @@ impl Worker {
             Command::ReadSystem => self.read_system(),
             Command::SetSystem { address, value } => self.set_system(address, value),
             Command::SetParam { param, part, value } => self.set_param(param, part, value),
+            Command::AskPanel(on) => self.set(|s| s.ask_panel = on),
             Command::SyncTempo(on) => {
                 self.synced = None;
                 self.set(|s| s.tempo_sync = on);
@@ -833,6 +840,19 @@ impl Worker {
                     s.message = None;
                 });
                 self.link = Some(link);
+                // Whether the MODX says when a Performance is chosen on its
+                // panel: Bank Select and Program Change, transmitted.
+                for address in [Address::new(0, 0, 0x14), Address::new(0, 0, 0x15)] {
+                    if let Some(p) = system_param(address) {
+                        if let Ok(Some(d)) = self.link.as_mut().unwrap().request(address) {
+                            if let Some(v) = p.value(&d) {
+                                self.set(|s| {
+                                    Arc::make_mut(&mut s.system).insert(address, v);
+                                });
+                            }
+                        }
+                    }
+                }
                 true
             }
             Err(e) => {
@@ -924,7 +944,7 @@ impl Worker {
         self.last_poll = Some(Instant::now());
         let known = {
             let s = self.state.lock().unwrap();
-            if s.busy || s.reading.is_some() || s.playing.is_some() {
+            if !s.ask_panel || s.busy || s.reading.is_some() || s.playing.is_some() {
                 return;
             }
             match &s.performance {

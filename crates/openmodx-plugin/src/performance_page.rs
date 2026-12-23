@@ -151,6 +151,8 @@ pub struct PerformancePage {
     adding: Option<Adding>,
     /// Asking before sending the draft.
     sending: bool,
+    /// Asking before turning on the MODX's Bank Select and Program Change.
+    turning_on: bool,
     /// Why the last Part couldn't be added.
     error: Option<String>,
     /// The Performance kept with the DAW project, as `.syx` bytes.
@@ -177,6 +179,7 @@ impl PerformancePage {
             draft: None,
             adding: None,
             sending: false,
+            turning_on: false,
             error: None,
             kept,
             playing: None,
@@ -255,6 +258,7 @@ impl PerformancePage {
             });
         });
         self.keeping(ui, state, send, pal);
+        self.panel_note(ui, state, send, pal);
         let Some(edit) = state.edit.clone() else {
             ui.add_space(8.0);
             ui.label(RichText::new("No Performance read yet.").color(pal.dim));
@@ -641,6 +645,95 @@ impl PerformancePage {
                         self.section = Section::Part(a.to);
                     }
                     Err(e) => self.error = Some(e),
+                }
+            }
+        }
+    }
+
+    /// How Performances chosen on the MODX's panel show here: quietly,
+    /// by the Program Change it sends when its System settings say to, or
+    /// by asking it every few seconds, which shows a pop-up on it.
+    fn panel_note(
+        &mut self,
+        ui: &mut Ui,
+        state: &State,
+        send: &mut dyn FnMut(Command),
+        pal: &Palette,
+    ) {
+        if state.port.is_none() {
+            return;
+        }
+        let on = |a: u8| state.system.get(&modx_sysex::Address::new(0, 0, a)) == Some(&1);
+        if on(0x14) && on(0x15) && !state.ask_panel {
+            return;
+        }
+        ui.horizontal_wrapped(|ui| {
+            if !(on(0x14) && on(0x15)) {
+                ui.label(
+                    RichText::new(
+                        "Performances chosen on the MODX show here when its Bank Select and \
+                         Program Change are on.",
+                    )
+                    .color(pal.dim),
+                );
+                let free = !state.busy && state.reading.is_none();
+                if ui
+                    .add_enabled(free, egui::Button::new("Turn them on…"))
+                    .clicked()
+                {
+                    self.turning_on = true;
+                }
+            }
+            let mut ask = state.ask_panel;
+            if ui
+                .checkbox(&mut ask, "Or ask it every 3 s")
+                .on_hover_text("The MODX shows \"Now transmitting MIDI bulk data\" each time")
+                .changed()
+            {
+                send(Command::AskPanel(ask));
+            }
+        });
+        if self.turning_on {
+            let mut answer = None;
+            let modal = egui::Modal::new(egui::Id::new("turn-on-pc")).show(ui.ctx(), |ui| {
+                ui.set_width(420.0);
+                ui.label(
+                    RichText::new("Turn on Bank Select and Program Change?")
+                        .size(17.0)
+                        .color(pal.text),
+                );
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(
+                        "Two of the MODX's System settings (Utility, Settings, MIDI I/O). \
+                         With them on, the MODX says which Performance is chosen on its \
+                         panel, with no pop-up, and also answers Bank Select and Program \
+                         Change it receives.",
+                    )
+                    .color(pal.dim),
+                );
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Turn them on").clicked() {
+                        answer = Some(true);
+                    }
+                    if ui.button("Cancel").clicked() {
+                        answer = Some(false);
+                    }
+                });
+            });
+            if modal.should_close() && answer.is_none() {
+                answer = Some(false);
+            }
+            if let Some(yes) = answer {
+                self.turning_on = false;
+                if yes {
+                    for a in [0x14, 0x15] {
+                        send(Command::SetSystem {
+                            address: modx_sysex::Address::new(0, 0, a),
+                            value: 1,
+                        });
+                    }
                 }
             }
         }
