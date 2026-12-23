@@ -159,9 +159,10 @@ pub fn to_5_0_1(file: &File) -> Result<(File, Report)> {
             if let Item::Data(d) = item {
                 if pfm {
                     *d = match from {
-                        From::Modx500 => performance(d)?,
+                        From::Modx500 => performance(d, true)?,
                         From::Montage405 => montage_performance(d)?,
-                        From::Montage404 => performance(&from_4_0_4(d)?)?,
+                        // Its effects are numbered as in 5.0.1 already.
+                        From::Montage404 => performance(&from_4_0_4(d)?, false)?,
                     };
                     report.performances += 1;
                 } else {
@@ -201,8 +202,9 @@ fn check(what: &str, b: &[u8], size: (usize, usize)) -> Result<()> {
     Ok(())
 }
 
-/// One Performance item.
-fn performance(d: &[u8]) -> Result<Vec<u8>> {
+/// One Performance item, its effects given their 5.0.1 numbers when
+/// `renumbered`.
+fn performance(d: &[u8], renumbered: bool) -> Result<Vec<u8>> {
     let mut r = Reader { b: d, at: 0 };
     let mut out = Vec::with_capacity(d.len() + 512);
     let common = r.block()?;
@@ -216,7 +218,7 @@ fn performance(d: &[u8]) -> Result<Vec<u8>> {
     );
     for n in 0..4 {
         let mut b = r.block()?.to_vec();
-        if n == 1 {
+        if n == 1 && renumbered {
             renumber(&mut b, 0);
         }
         put(&mut out, &b);
@@ -226,8 +228,10 @@ fn performance(d: &[u8]) -> Result<Vec<u8>> {
     for _ in 0..count {
         let mut part = r.block()?.to_vec();
         check("Part", &part, PART)?;
-        for at in INSERTIONS {
-            renumber(&mut part, at);
+        if renumbered {
+            for at in INSERTIONS {
+                renumber(&mut part, at);
+            }
         }
         put(&mut out, &insert(&part, (0..8).map(|s| 307 + 22 * s + 21)));
     }
@@ -385,7 +389,7 @@ mod tests {
         let new = include_bytes!("../templates/init-modx.bin");
         let old = downdate(new);
         assert_ne!(old.len(), new.len());
-        assert_eq!(performance(&old).unwrap(), new.to_vec());
+        assert_eq!(performance(&old, true).unwrap(), new.to_vec());
     }
 
     /// The inverse of `performance`, for the test: every inserted byte of
@@ -562,8 +566,26 @@ mod tests {
             let ad = it.ad.as_ptr() as usize - y.as_ptr() as usize;
             let filler =
                 |i: usize| (ad + 11..ad + 15).contains(&i) || (ad + 69..ad + 73).contains(&i);
+            // A file's own waveform (bank 1) is in a Library bank, with its
+            // own number, once the file is loaded: where depends on the
+            // MODX, so its bank and number aren't compared.
+            let own: Vec<usize> = crate::dpfm::Item::parse(x)
+                .map(|it| {
+                    it.voices
+                        .iter()
+                        .filter(|(kind, _)| *kind < 2)
+                        .flat_map(|(_, els)| els.iter())
+                        .filter(|e| e.get(1) == Some(&1))
+                        .flat_map(|e| {
+                            let at = e.as_ptr() as usize - x.as_ptr() as usize;
+                            [at + 1, at + 147]
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
             (0..x.len().max(y.len()))
                 .filter(|&i| x.get(i) != y.get(i) && !(filler(i) && y.get(i) == Some(&255)))
+                .filter(|i| !own.contains(i))
                 .collect()
         };
         let (a, b) = (by_name(&up), by_name(&new));
