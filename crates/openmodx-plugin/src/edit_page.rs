@@ -679,7 +679,7 @@ impl EditPage {
                 .as_ref()
                 .filter(|o| o.path.is_some())
                 .map(|o| o.file.version())
-                .filter(|v| v == "5.0.0" || v == "4.0.5");
+                .filter(|v| matches!(v.as_str(), "5.0.0" | "4.0.5" | "4.0.4"));
             if let Some(v) = old {
                 if ui
                     .add_enabled(free, egui::Button::new("Make a 5.0.1 copy"))

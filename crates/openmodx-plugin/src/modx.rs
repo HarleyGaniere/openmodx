@@ -959,7 +959,9 @@ impl Worker {
                         let at = address.low() as usize;
                         let mut s = self.state.lock().unwrap();
                         let fits = s.edit.as_ref().is_some_and(|e| {
-                            e.blocks.get(&block).is_some_and(|d| at + data.len() <= d.len())
+                            e.blocks
+                                .get(&block)
+                                .is_some_and(|d| at + data.len() <= d.len())
                         });
                         if fits {
                             if let Some(e) = s.edit.as_mut() {

@@ -57,7 +57,16 @@ const LEFT_OUT_MONTAGE: [(&[u8; 3], &str); 1] = [(
     "the Montage's system settings (a MODX keeps its own)",
 )];
 
+/// Left out of an updated 4.0.4 file: what 5.0.0 files leave out, and a
+/// Montage's system settings.
+const LEFT_OUT_4_0_4: [(&[u8; 3], &str); 4] =
+    [LEFT_OUT[0], LEFT_OUT[1], LEFT_OUT[2], LEFT_OUT_MONTAGE[0]];
+
 const MONTAGE_PART: (usize, usize) = (762, 763);
+/// A 4.0.4 Part and A/D Part: a 5.0.0 one without the byte a Montage's
+/// 4.0.5 files added at the same place.
+const PART_4_0_4: (usize, usize) = (754, 755);
+const AD_4_0_4: (usize, usize) = (142, 143);
 const MONTAGE_AD: (usize, usize) = (142, 143);
 
 const COMMON: (usize, usize) = (432, 512);
@@ -98,24 +107,36 @@ const SYSTEM_TAIL: [u8; 45] = [
     0x51, 0x52, 0x53, 0x55, 0x56, 0x57, 0x58, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
 ];
 
+/// The formats a file can be updated from.
+#[derive(Clone, Copy, PartialEq)]
+enum From {
+    /// An older MODX file.
+    Modx500,
+    /// A Montage file.
+    Montage405,
+    /// An older Montage file: 5.0.0's layout but for two bytes.
+    Montage404,
+}
+
 /// A copy of `file` in format 5.0.1. The file must be of format 5.0.0
-/// (an older MODX file) or 4.0.5 (a Montage file).
+/// (an older MODX file), 4.0.5 or 4.0.4 (Montage files).
 pub fn to_5_0_1(file: &File) -> Result<(File, Report)> {
-    let montage = match file.version().as_str() {
-        "5.0.0" => false,
-        "4.0.5" => true,
+    let from = match file.version().as_str() {
+        "5.0.0" => From::Modx500,
+        "4.0.5" => From::Montage405,
+        "4.0.4" => From::Montage404,
         v => {
             return err(format!(
-                "this file is of format {v}: only 5.0.0 and 4.0.5 files can be updated"
+                "this file is of format {v}: only 5.0.0, 4.0.5 and 4.0.4 files can be updated"
             ))
         }
     };
     let mut out = file.clone();
     let mut report = Report::default();
-    let left_out: &[(&[u8; 3], &str)] = if montage {
-        &LEFT_OUT_MONTAGE
-    } else {
-        &LEFT_OUT
+    let left_out: &[(&[u8; 3], &str)] = match from {
+        From::Modx500 => &LEFT_OUT,
+        From::Montage405 => &LEFT_OUT_MONTAGE,
+        From::Montage404 => &LEFT_OUT_4_0_4,
     };
     for &(kind, what) in left_out {
         let had = out
@@ -137,10 +158,10 @@ pub fn to_5_0_1(file: &File) -> Result<(File, Report)> {
         for item in &mut block.items {
             if let Item::Data(d) = item {
                 if pfm {
-                    *d = if montage {
-                        montage_performance(d)?
-                    } else {
-                        performance(d)?
+                    *d = match from {
+                        From::Modx500 => performance(d)?,
+                        From::Montage405 => montage_performance(d)?,
+                        From::Montage404 => performance(&from_4_0_4(d)?)?,
                     };
                     report.performances += 1;
                 } else {
@@ -172,7 +193,7 @@ fn insert(b: &[u8], at: impl IntoIterator<Item = usize>) -> Vec<u8> {
 fn check(what: &str, b: &[u8], size: (usize, usize)) -> Result<()> {
     if b.len() != size.0 {
         return err(format!(
-            "a Performance's {what} is {} bytes, not {} as in format 5.0.0",
+            "a Performance's {what} is {} bytes, not {} as its format has it",
             b.len(),
             size.0
         ));
@@ -281,6 +302,30 @@ fn montage_performance(d: &[u8]) -> Result<Vec<u8>> {
             put(&mut out, b);
         }
     }
+    out.extend(&d[r.at..]);
+    Ok(out)
+}
+
+/// A 4.0.4 Performance item in format 5.0.0: a byte at 304 in each Part
+/// (1 on Part 1) and at 140 in the A/D Part (1), as for 4.0.5.
+fn from_4_0_4(d: &[u8]) -> Result<Vec<u8>> {
+    let mut r = Reader { b: d, at: 0 };
+    let mut out = Vec::with_capacity(d.len() + 32);
+    for _ in 0..5 {
+        put(&mut out, r.block()?);
+    }
+    let count = r.u32()?;
+    out.extend(count.to_be_bytes());
+    for k in 0..count {
+        let mut part = r.block()?.to_vec();
+        check("Part", &part, PART_4_0_4)?;
+        part.insert(304, u8::from(k == 0));
+        put(&mut out, &part);
+    }
+    let mut ad = r.block()?.to_vec();
+    check("A/D Part", &ad, AD_4_0_4)?;
+    ad.insert(140, 1);
+    put(&mut out, &ad);
     out.extend(&d[r.at..]);
     Ok(out)
 }
@@ -472,10 +517,13 @@ mod tests {
     }
 
     #[test]
-    fn only_5_0_0_and_4_0_5_files_are_updated() {
+    fn only_older_files_are_updated() {
         let f = crate::File::new(crate::build::MODX_VERSION);
         assert!(to_5_0_1(&f).is_err());
-        assert!(to_5_0_1(&crate::File::new("4.0.4")).is_err());
+        assert!(to_5_0_1(&crate::File::new("4.0.3")).is_err());
+        let mut old = crate::File::new("4.0.4");
+        old.blocks.clear();
+        assert!(to_5_0_1(&old).is_ok());
         let mut old = crate::File::new("5.0.0");
         old.blocks.clear();
         assert!(to_5_0_1(&old).is_ok());
