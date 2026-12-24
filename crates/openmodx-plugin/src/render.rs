@@ -94,6 +94,50 @@ impl Renderer {
     }
 }
 
+impl Renderer {
+    /// Samples `plan` from the MODX through `out` into a new folder in
+    /// `dir`, as [`Renderer::start`] renders. `then` runs when it's done.
+    pub fn sample(
+        &self,
+        plan: crate::sampler::Plan,
+        out: Out,
+        dir: PathBuf,
+        then: Box<dyn FnOnce() + Send>,
+    ) {
+        if self.progress().done.is_some() {
+            return;
+        }
+        if let Some(h) = self.thread.lock().unwrap().take() {
+            let _ = h.join();
+        }
+        self.cancel.store(false, Ordering::Relaxed);
+        self.done.store(0f32.to_bits(), Ordering::Relaxed);
+        *self.message.lock().unwrap() = Some(format!("Sampling \"{}\"…", plan.name));
+        let (cancel, done, message) =
+            (self.cancel.clone(), self.done.clone(), self.message.clone());
+        let handle = std::thread::Builder::new()
+            .name("openmodx-sample".into())
+            .spawn(move || {
+                let song = Arc::new(plan.song());
+                let result = record_song(&song, None, out, &cancel, &|f| {
+                    done.store((f * 0.95).to_bits(), Ordering::Relaxed)
+                })
+                .and_then(|(frames, rate)| {
+                    let cuts = crate::sampler::cut(&plan, &frames, rate);
+                    crate::sampler::write(&plan, &cuts, rate, &dir)
+                });
+                *message.lock().unwrap() = Some(match result {
+                    Ok((_, said)) => said,
+                    Err(e) => e,
+                });
+                done.store(f32::NAN.to_bits(), Ordering::Relaxed);
+                then();
+            })
+            .expect("start sampling");
+        *self.thread.lock().unwrap() = Some(handle);
+    }
+}
+
 /// Plays and records; the take's path.
 pub fn render(
     song: &Arc<Song>,
@@ -103,6 +147,22 @@ pub fn render(
     cancel: &AtomicBool,
     progress: &dyn Fn(f32),
 ) -> Result<PathBuf, String> {
+    let (frames, rate) = record_song(song, source, out, cancel, progress)?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let path = crate::library::Folders::new_file(dir, &song.name, "wav");
+    write_wav(&path, rate, &frames).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(path)
+}
+
+/// Plays `song` into the MODX and records what comes back, from its start
+/// to [`TAIL`] seconds after its end: the frames and their rate.
+pub fn record_song(
+    song: &Arc<Song>,
+    source: Option<(String, String)>,
+    out: Out,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(f32),
+) -> Result<(Vec<[f32; 2]>, u32), String> {
     let (mut rec, rate) = direct::record(source)?;
     let player = Player::new();
     player.play(song.clone(), 0.0, out);
@@ -114,7 +174,7 @@ pub fn render(
         rec.drain(&mut frames);
         if cancel.load(Ordering::Relaxed) {
             player.stop();
-            return Err("Render cancelled.".into());
+            return Err("Cancelled.".into());
         }
         let at = player.position();
         if at.is_some() && started.is_none() {
@@ -132,10 +192,7 @@ pub fn render(
     rec.stop();
     let want = (total * rate as f64) as usize;
     frames.truncate(want);
-    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let path = crate::library::Folders::new_file(dir, &song.name, "wav");
-    write_wav(&path, rate, &frames).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(path)
+    Ok((frames, rate))
 }
 
 /// A 32-bit float stereo WAV file.

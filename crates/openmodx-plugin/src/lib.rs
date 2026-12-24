@@ -33,6 +33,8 @@ pub mod monitor;
 pub mod monitor_page;
 pub mod performance_page;
 pub mod render;
+pub mod sampler;
+pub mod sampler_page;
 pub mod song;
 pub mod system_page;
 pub mod takes;

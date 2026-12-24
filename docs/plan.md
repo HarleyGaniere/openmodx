@@ -151,8 +151,26 @@ through once building settles:
 - Back up and restore (in the menu): backing up the User and Library
   banks to files, restoring a backup's User banks, and importing .syx
   files into User slots.
+- The sampler (Sample the MODX… in the menu): notes cut cleanly, loops
+  that hold, the SFZ in sfizz, and the .X8L loading on the MODX.
 - An updated 4.0.4 Montage Library loading on the MODX (its update
   matches the 2025 backup: 112 of 112 the same).
+
+## The sampler
+
+Sample the MODX… (in the menu) plays a Part note by note (keys from low
+to high every few keys, at each velocity layer, held and released for
+the times set) and records the MODX's USB audio, as Render does. Each
+note is cut out where it starts and ends, the delay before the first one
+setting it for all; a loop can be found in each held note (between
+rising zero crossings, where the sound after each is most alike). It
+writes, in a new folder in `~/OpenMODX/Samples`: the notes as 24-bit
+WAVs whose `smpl` chunk gives the root key and loop, an SFZ file mapping
+them (keys halfway to the next sample, velocities up to each layer's),
+and a MODX Library file (.X8L) with them as one waveform (16-bit, at
+most 256 keybanks) and a Performance that plays it. Nothing is written
+over. Later: other synths through the MODX's A/D input, release samples
+and round robins, Decent Sampler.
 
 Not possible over MIDI, so left out: Songs and Patterns, and user
 waveforms and arpeggios.

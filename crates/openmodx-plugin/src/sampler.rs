@@ -1,0 +1,580 @@
+//! The sampler: plays notes into the MODX one at a time, records what
+//! comes back over its USB audio, and makes an instrument of it. Each note
+//! is cut out of the recording (silence trimmed, a loop found for held
+//! sounds if asked), written as a 24-bit WAV carrying its root key and
+//! loop, and mapped in an SFZ file; a MODX Library file with the samples
+//! as one waveform can be made too.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use crate::song::Song;
+
+/// What to sample.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plan {
+    pub name: String,
+    /// The channel played, 0..15: the Part to sample.
+    pub channel: u8,
+    /// The lowest and highest keys sampled, and the keys between samples.
+    pub low: u8,
+    pub high: u8,
+    pub step: u8,
+    /// The velocity of each layer, softest first.
+    pub velocities: Vec<u8>,
+    /// How long a note is held, and how long its release is kept, in
+    /// seconds.
+    pub hold: f64,
+    pub release: f64,
+    /// Find a loop in held notes.
+    pub loops: bool,
+    /// Make a MODX Library file too.
+    pub modx: bool,
+}
+
+impl Default for Plan {
+    fn default() -> Self {
+        Plan {
+            name: "Sampled".into(),
+            channel: 0,
+            low: 24,
+            high: 108,
+            step: 3,
+            velocities: vec![64, 127],
+            hold: 3.0,
+            release: 2.0,
+            loops: false,
+            modx: true,
+        }
+    }
+}
+
+/// One note played: its key, velocity and when it starts, in seconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shot {
+    pub key: u8,
+    pub vel: u8,
+    pub at: f64,
+}
+
+/// Seconds of quiet before the first note and between notes.
+const GAP: f64 = 0.6;
+/// Louder than this starts a note: about -60 dB.
+const ONSET: f32 = 0.001;
+/// Quieter than this, to the end, is silence: about -70 dB.
+const SILENT: f32 = 0.000_3;
+
+impl Plan {
+    pub fn keys(&self) -> Vec<u8> {
+        let step = self.step.max(1) as usize;
+        let mut k: Vec<u8> = (self.low..=self.high.max(self.low)).step_by(step).collect();
+        if k.last() != Some(&self.high.max(self.low)) {
+            k.push(self.high.max(self.low));
+        }
+        k
+    }
+
+    fn layers(&self) -> Vec<u8> {
+        let mut v: Vec<u8> = self.velocities.iter().map(|v| (*v).clamp(1, 127)).collect();
+        v.sort_unstable();
+        v.dedup();
+        if v.is_empty() {
+            v.push(100);
+        }
+        v
+    }
+
+    /// Every note, in the order played.
+    pub fn shots(&self) -> Vec<Shot> {
+        let each = self.hold + self.release + GAP;
+        let mut out = Vec::new();
+        for key in self.keys() {
+            for vel in self.layers() {
+                out.push(Shot {
+                    key,
+                    vel,
+                    at: GAP + out.len() as f64 * each,
+                });
+            }
+        }
+        out
+    }
+
+    /// How long sampling takes, in seconds.
+    pub fn seconds(&self) -> f64 {
+        GAP + self.shots().len() as f64 * (self.hold + self.release + GAP)
+    }
+
+    /// The notes as a song to play into the MODX.
+    pub fn song(&self) -> Song {
+        let ch = self.channel & 0x0F;
+        let mut events = Vec::new();
+        for s in self.shots() {
+            events.push((s.at, vec![0x90 | ch, s.key, s.vel]));
+            events.push((s.at + self.hold, vec![0x80 | ch, s.key, 0]));
+        }
+        let length = events.last().map_or(0.0, |e| e.0) + self.release;
+        Song {
+            name: self.name.clone(),
+            tracks: Vec::new(),
+            events,
+            bpm: 120.0,
+            beats: 4,
+            length,
+        }
+    }
+
+    /// The keys each sampled key plays: halfway to its neighbours, the
+    /// lowest down to 0 and the highest up to 127.
+    pub fn key_ranges(&self) -> Vec<(u8, u8, u8)> {
+        let keys = self.keys();
+        keys.iter()
+            .enumerate()
+            .map(|(i, &k)| {
+                let lo = if i == 0 {
+                    0
+                } else {
+                    (keys[i - 1] as u16 + k as u16) / 2 + 1
+                };
+                let hi = keys
+                    .get(i + 1)
+                    .map_or(127, |&n| ((k as u16 + n as u16) / 2) as u8);
+                (lo as u8, hi, k)
+            })
+            .collect()
+    }
+
+    /// The velocities each layer plays: from just above the softer layer's
+    /// up to its own, the loudest up to 127.
+    pub fn velocity_ranges(&self) -> Vec<(u8, u8, u8)> {
+        let v = self.layers();
+        v.iter()
+            .enumerate()
+            .map(|(i, &x)| {
+                let lo = if i == 0 { 1 } else { v[i - 1] + 1 };
+                let hi = if i + 1 == v.len() { 127 } else { x };
+                (lo, hi, x)
+            })
+            .collect()
+    }
+}
+
+/// A note cut out of the recording.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cut {
+    pub shot: Shot,
+    pub frames: Vec<[f32; 2]>,
+    /// The loop's first and last frame.
+    pub looped: Option<(u32, u32)>,
+}
+
+fn level(f: &[f32; 2]) -> f32 {
+    f[0].abs().max(f[1].abs())
+}
+
+/// Cuts each note out of `frames`, a recording of [`Plan::song`] that
+/// started a little before it (by however long the MODX and the audio
+/// took): the first sound found sets that delay for every note. Notes
+/// that made no sound are left out.
+pub fn cut(plan: &Plan, frames: &[[f32; 2]], rate: u32) -> Vec<Cut> {
+    let shots = plan.shots();
+    let Some(first) = shots.first() else {
+        return Vec::new();
+    };
+    let r = rate as f64;
+    let at = |t: f64| (t * r).round() as isize;
+    // The delay: where the first note starts sounding, against when it was
+    // played.
+    let search = at(first.at + plan.hold + plan.release).clamp(0, frames.len() as isize) as usize;
+    let Some(onset) = frames[..search].iter().position(|f| level(f) > ONSET) else {
+        return Vec::new();
+    };
+    let delay = onset as isize - at(first.at);
+    let each = plan.hold + plan.release + GAP;
+    let pre = (0.002 * r) as usize;
+    let mut out = Vec::new();
+    for s in &shots {
+        let from = (at(s.at - 0.05) + delay).max(0) as usize;
+        let to = ((at(s.at + each - 0.1) + delay).max(0) as usize).min(frames.len());
+        if from >= to {
+            continue;
+        }
+        let w = &frames[from..to];
+        let Some(start) = w.iter().position(|f| level(f) > ONSET) else {
+            continue;
+        };
+        // Just past the last frame that sounds.
+        let end = w.iter().rposition(|f| level(f) > SILENT).unwrap_or(start) + 1;
+        let start = start.saturating_sub(pre);
+        let end = (end + (0.05 * r) as usize).min(w.len());
+        let mut v = w[start..end].to_vec();
+        fade_out(&mut v, (0.01 * r) as usize);
+        let looped = if plan.loops {
+            let held = ((plan.hold * r) as usize).min(v.len());
+            find_loop(&v[..held], rate)
+        } else {
+            None
+        };
+        out.push(Cut {
+            shot: *s,
+            frames: v,
+            looped,
+        });
+    }
+    out
+}
+
+fn fade_out(v: &mut [[f32; 2]], n: usize) {
+    let n = n.min(v.len());
+    let len = v.len();
+    for i in 0..n {
+        let g = i as f32 / n as f32;
+        let f = &mut v[len - 1 - i];
+        f[0] *= g;
+        f[1] *= g;
+    }
+}
+
+/// A loop in a held sound: its start and end, both where the sound
+/// rises through zero, chosen so the sound just after each is as alike as
+/// can be found. Searched between 35% and 90% of the way through; `None`
+/// when that's under half a second.
+pub fn find_loop(v: &[[f32; 2]], rate: u32) -> Option<(u32, u32)> {
+    let mono: Vec<f32> = v.iter().map(|f| (f[0] + f[1]) * 0.5).collect();
+    let (a, b) = (mono.len() * 35 / 100, mono.len() * 90 / 100);
+    let shortest = rate as usize / 2;
+    if b <= a + shortest {
+        return None;
+    }
+    const W: usize = 256;
+    let rising = |i: usize| mono[i - 1] <= 0.0 && mono[i] > 0.0;
+    let ups: Vec<usize> = (a.max(1)..b.saturating_sub(W))
+        .filter(|&i| rising(i))
+        .collect();
+    if ups.len() < 2 {
+        return None;
+    }
+    // Ends near the end of the range, starts anywhere before them.
+    let ends: Vec<usize> = ups.iter().rev().take(40).copied().collect();
+    let stride = (ups.len() / 300).max(1);
+    let mut best: Option<(f32, usize, usize)> = None;
+    for &e in &ends {
+        for &s in ups.iter().step_by(stride) {
+            if e < s + shortest {
+                break;
+            }
+            let d: f32 = (0..W).map(|k| (mono[s + k] - mono[e + k]).powi(2)).sum();
+            if best.is_none_or(|(bd, ..)| d < bd) {
+                best = Some((d, s, e));
+            }
+        }
+    }
+    best.map(|(_, s, e)| (s as u32, e as u32 - 1))
+}
+
+/// A sample's file name: the plan's name, its note and velocity.
+pub fn file_name(plan: &Plan, s: &Shot) -> String {
+    let safe: String = plan
+        .name
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    format!(
+        "{safe}_{}_v{:03}.wav",
+        crate::song::note_name(s.key).replace('#', "s"),
+        s.vel
+    )
+}
+
+/// A 24-bit stereo WAV, with a `smpl` chunk giving its root key and loop.
+pub fn wav24(rate: u32, frames: &[[f32; 2]], root: u8, looped: Option<(u32, u32)>) -> Vec<u8> {
+    let data = frames.len() * 6;
+    let smpl = 36 + if looped.is_some() { 24 } else { 0 };
+    let mut b = Vec::with_capacity(data + 120);
+    b.extend(b"RIFF");
+    b.extend(((4 + 24 + 8 + smpl + 8 + data) as u32).to_le_bytes());
+    b.extend(b"WAVEfmt ");
+    b.extend(16u32.to_le_bytes());
+    b.extend(1u16.to_le_bytes());
+    b.extend(2u16.to_le_bytes());
+    b.extend(rate.to_le_bytes());
+    b.extend((rate * 6).to_le_bytes());
+    b.extend(6u16.to_le_bytes());
+    b.extend(24u16.to_le_bytes());
+    b.extend(b"smpl");
+    b.extend((smpl as u32).to_le_bytes());
+    let period = 1_000_000_000u32 / rate.max(1);
+    for v in [0, 0, period, root as u32, 0, 0, 0] {
+        b.extend(v.to_le_bytes());
+    }
+    b.extend(u32::from(looped.is_some()).to_le_bytes());
+    b.extend(0u32.to_le_bytes());
+    if let Some((s, e)) = looped {
+        for v in [0, 0, s, e, 0, 0] {
+            b.extend(v.to_le_bytes());
+        }
+    }
+    b.extend(b"data");
+    b.extend((data as u32).to_le_bytes());
+    for f in frames {
+        for x in f {
+            let v = (x.clamp(-1.0, 1.0) * 8_388_607.0).round() as i32;
+            b.extend(&v.to_le_bytes()[..3]);
+        }
+    }
+    b
+}
+
+/// The SFZ file mapping the samples.
+pub fn sfz(plan: &Plan, cuts: &[Cut]) -> String {
+    let keys = plan.key_ranges();
+    let vels = plan.velocity_ranges();
+    let mut s = format!(
+        "// {}: sampled from the MODX by OpenMODX.\n\n<control>\ndefault_path=samples/\n\n<global>\nampeg_release={:.2}\n\n",
+        plan.name,
+        (plan.release * 0.5).max(0.05)
+    );
+    for c in cuts {
+        let Some(&(lokey, hikey, _)) = keys.iter().find(|k| k.2 == c.shot.key) else {
+            continue;
+        };
+        let Some(&(lovel, hivel, _)) = vels.iter().find(|v| v.2 == c.shot.vel) else {
+            continue;
+        };
+        s.push_str(&format!(
+            "<region> sample={} pitch_keycenter={} lokey={lokey} hikey={hikey} lovel={lovel} hivel={hivel}",
+            file_name(plan, &c.shot),
+            c.shot.key
+        ));
+        if let Some((a, b)) = c.looped {
+            s.push_str(&format!(
+                " loop_mode=loop_continuous loop_start={a} loop_end={b}"
+            ));
+        }
+        s.push('\n');
+    }
+    s
+}
+
+/// A MODX Library file holding the samples as one waveform, with a
+/// Performance that plays it.
+pub fn modx_file(plan: &Plan, cuts: &[Cut], rate: u32) -> Result<ysfc::File, String> {
+    use ysfc::import::Take;
+    let keys = plan.key_ranges();
+    let vels = plan.velocity_ranges();
+    let mut takes = Vec::new();
+    for c in cuts {
+        let (Some(k), Some(v)) = (
+            keys.iter().find(|k| k.2 == c.shot.key),
+            vels.iter().find(|v| v.2 == c.shot.vel),
+        ) else {
+            continue;
+        };
+        let pcm = |ch: usize| -> Vec<i16> {
+            c.frames
+                .iter()
+                .map(|f| (f[ch].clamp(-1.0, 1.0) * 32767.0).round() as i16)
+                .collect()
+        };
+        let sound = ysfc::wav::Sound {
+            rate,
+            channels: vec![pcm(0), pcm(1)],
+            root: Some(c.shot.key),
+            looped: c.looped,
+        };
+        let mut t = Take::new(&file_name(plan, &c.shot), sound);
+        t.keys = (k.0, k.1);
+        t.velocities = (v.0, v.1);
+        takes.push(t);
+    }
+    let mut file = ysfc::File::new(ysfc::build::MODX_VERSION);
+    let first = file.next_sample_number();
+    let mut keybanks = Vec::new();
+    let mut sounds = Vec::new();
+    for t in &takes {
+        keybanks.extend(t.keybanks(first + keybanks.len() as u32));
+        sounds.extend(t.sound.channels.iter().cloned());
+    }
+    if keybanks.len() > ysfc::build::MAX_KEYBANKS {
+        return Err(format!(
+            "{} samples make {} keybanks, more than the {} a MODX waveform holds: sample \
+             fewer keys or layers for the MODX file",
+            takes.len(),
+            keybanks.len(),
+            ysfc::build::MAX_KEYBANKS
+        ));
+    }
+    let name: String = plan.name.chars().take(ysfc::build::NAME_LENGTH).collect();
+    let n = file.add_waveform(&name, ysfc::build::NO_CATEGORY, &keybanks, &sounds);
+    file.add_performance(&name, n);
+    Ok(file)
+}
+
+/// Writes the instrument into a new folder in `dir`: the WAVs in
+/// `samples`, the SFZ beside them, and the MODX file if asked. Nothing
+/// already there is written over.
+pub fn write(
+    plan: &Plan,
+    cuts: &[Cut],
+    rate: u32,
+    dir: &Path,
+) -> Result<(PathBuf, String), String> {
+    if cuts.is_empty() {
+        return Err("Nothing sounded: check the MODX plays on that channel.".into());
+    }
+    // A folder of its own: "Name", else "Name 2" and so on.
+    let folder = (1..)
+        .map(|n| {
+            if n == 1 {
+                dir.join(&plan.name)
+            } else {
+                dir.join(format!("{} {n}", plan.name))
+            }
+        })
+        .find(|f| !f.exists())
+        .expect("a free name");
+    let samples = folder.join("samples");
+    std::fs::create_dir_all(&samples).map_err(|e| format!("{}: {e}", samples.display()))?;
+    let new = |path: &Path, bytes: &[u8]| -> Result<(), String> {
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        f.write_all(bytes)
+            .map_err(|e| format!("{}: {e}", path.display()))
+    };
+    for c in cuts {
+        new(
+            &samples.join(file_name(plan, &c.shot)),
+            &wav24(rate, &c.frames, c.shot.key, c.looped),
+        )?;
+    }
+    new(
+        &folder.join(format!("{}.sfz", plan.name)),
+        sfz(plan, cuts).as_bytes(),
+    )?;
+    let mut said = format!(
+        "Sampled {} notes into {}.",
+        cuts.len(),
+        crate::library::short(&folder)
+    );
+    if plan.modx {
+        match modx_file(plan, cuts, rate) {
+            Ok(f) => {
+                new(&folder.join(format!("{}.X8L", plan.name)), &f.write())?;
+                said.push_str(" The MODX file is beside it.");
+            }
+            Err(e) => said.push_str(&format!(" No MODX file: {e}.")),
+        }
+    }
+    Ok((folder, said))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plan() -> Plan {
+        Plan {
+            name: "Test".into(),
+            low: 48,
+            high: 60,
+            step: 6,
+            velocities: vec![127, 64],
+            hold: 0.5,
+            release: 0.2,
+            ..Plan::default()
+        }
+    }
+
+    #[test]
+    fn maps_keys_and_layers() {
+        let p = plan();
+        assert_eq!(p.keys(), vec![48, 54, 60]);
+        assert_eq!(
+            p.key_ranges(),
+            vec![(0, 51, 48), (52, 57, 54), (58, 127, 60)]
+        );
+        assert_eq!(p.velocity_ranges(), vec![(1, 64, 64), (65, 127, 127)]);
+        assert_eq!(p.shots().len(), 6);
+        let song = p.song();
+        assert_eq!(song.events.len(), 12);
+        assert_eq!(song.events[0].1, vec![0x90, 48, 64]);
+    }
+
+    #[test]
+    fn cuts_notes_out_of_a_late_recording() {
+        let p = plan();
+        let rate = 1000;
+        let late = 0.25;
+        let mut frames = vec![[0.0f32; 2]; (p.seconds() * rate as f64) as usize + 500];
+        for s in p.shots() {
+            let from = ((s.at + late) * rate as f64) as usize;
+            for f in &mut frames[from..from + 400] {
+                *f = [0.5, -0.5];
+            }
+        }
+        let cuts = cut(&p, &frames, rate);
+        assert_eq!(cuts.len(), 6);
+        for c in &cuts {
+            // 400 frames of sound, 2 before it, 50 after.
+            assert_eq!(c.frames.len(), 402 + 50);
+        }
+        let text = sfz(&p, &cuts);
+        assert!(text.contains("sample=Test_C2_v064.wav pitch_keycenter=48 lokey=0 hikey=51"));
+    }
+
+    #[test]
+    fn finds_a_loop_in_a_steady_tone() {
+        let rate = 8000;
+        let v: Vec<[f32; 2]> = (0..rate * 3)
+            .map(|i| {
+                let x = (i as f32 * 2.0 * std::f32::consts::PI * 100.0 / rate as f32).sin();
+                [x, x]
+            })
+            .collect();
+        let (s, e) = find_loop(&v, rate).expect("a loop");
+        // A whole number of cycles of 80 frames.
+        assert_eq!((e + 1 - s) % 80, 0);
+        assert!(e - s >= rate / 2);
+    }
+
+    #[test]
+    fn writes_a_wav_with_its_root_and_loop() {
+        let w = wav24(44100, &[[0.5, -0.5]; 10], 60, Some((2, 8)));
+        assert_eq!(&w[..4], b"RIFF");
+        assert_eq!(
+            u32::from_le_bytes(w[4..8].try_into().unwrap()) as usize,
+            w.len() - 8
+        );
+        let s = ysfc::wav::Sound::read(&w).unwrap();
+        assert_eq!(s.root, Some(60));
+        assert_eq!(s.looped, Some((2, 8)));
+        assert_eq!(s.frames(), 10);
+    }
+
+    #[test]
+    fn makes_a_modx_file() {
+        let p = plan();
+        let cuts: Vec<Cut> = p
+            .shots()
+            .into_iter()
+            .map(|shot| Cut {
+                shot,
+                frames: vec![[0.1, 0.1]; 100],
+                looped: None,
+            })
+            .collect();
+        let f = modx_file(&p, &cuts, 44100).unwrap();
+        let back = ysfc::File::read(&f.write()).unwrap();
+        assert_eq!(back.waveforms().len(), 1);
+        assert_eq!(back.waveforms()[0].keybanks.len(), 12);
+    }
+}

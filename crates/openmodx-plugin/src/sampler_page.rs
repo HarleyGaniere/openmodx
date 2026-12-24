@@ -1,0 +1,216 @@
+//! The sampler's dialog: which Part, keys and velocities, how long each
+//! note is held, then sampling with its progress.
+
+use nih_plug_egui::egui::{self, RichText, Ui};
+
+use crate::modx::{Command, State};
+use crate::sampler::Plan;
+use crate::song::note_name;
+use crate::theme::Palette;
+
+pub struct SamplerPage {
+    plan: Plan,
+    /// The velocity layers as typed, e.g. "64, 127".
+    layers: String,
+    /// The Performance the name was last taken from.
+    named_from: Option<String>,
+}
+
+impl Default for SamplerPage {
+    fn default() -> Self {
+        let plan = Plan::default();
+        SamplerPage {
+            layers: list(&plan.velocities),
+            plan,
+            named_from: None,
+        }
+    }
+}
+
+fn list(v: &[u8]) -> String {
+    v.iter()
+        .map(|x| x.to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn key_drag(ui: &mut Ui, key: &mut u8) {
+    let mut k = *key as f64;
+    ui.add(
+        egui::DragValue::new(&mut k)
+            .range(0.0..=127.0)
+            .speed(0.2)
+            .custom_formatter(|n, _| note_name(n.round() as u8))
+            .custom_parser(|t| {
+                (0..=127u8)
+                    .find(|&c| note_name(c).eq_ignore_ascii_case(t.trim()))
+                    .map(|c| c as f64)
+            }),
+    );
+    *key = k.round() as u8;
+}
+
+impl SamplerPage {
+    pub fn ui(&mut self, ui: &mut Ui, state: &State, send: &mut dyn FnMut(Command), pal: &Palette) {
+        // Named after the Performance playing, until a name is typed.
+        let playing = state
+            .performance
+            .as_ref()
+            .map(|p| p.name.trim_end().to_string());
+        if playing.is_some() && playing != self.named_from {
+            if self.named_from.is_none()
+                || self.named_from.as_deref() == Some(self.plan.name.as_str())
+            {
+                self.plan.name = playing.clone().unwrap_or_default();
+            }
+            self.named_from = playing;
+        }
+        let running = state.render.done.is_some();
+        ui.label(
+            RichText::new(
+                "Plays each note into the MODX and records it from its USB audio, then makes an \
+                 instrument: 24-bit WAVs, an SFZ file mapping them, and a MODX Library file \
+                 with them as one waveform. Everything goes in a new folder in Samples.",
+            )
+            .color(pal.dim),
+        );
+        ui.add_space(6.0);
+        ui.add_enabled_ui(!running, |ui| {
+            egui::Grid::new("sampler-grid")
+                .num_columns(2)
+                .spacing([12.0, 6.0])
+                .show(ui, |ui| {
+                    ui.label(RichText::new("Name").color(pal.dim));
+                    ui.add(egui::TextEdit::singleline(&mut self.plan.name).desired_width(240.0));
+                    ui.end_row();
+
+                    ui.label(RichText::new("Part").color(pal.dim));
+                    let part_text = |c: u8| {
+                        let name = state
+                            .edit
+                            .as_ref()
+                            .and_then(|p| p.part_name(c))
+                            .map(|n| n.trim_end().to_string())
+                            .unwrap_or_default();
+                        format!("{} {name}", c + 1)
+                    };
+                    egui::ComboBox::from_id_salt("sampler-part")
+                        .width(240.0)
+                        .selected_text(part_text(self.plan.channel))
+                        .show_ui(ui, |ui| {
+                            let parts = state.edit.as_ref().map(|p| p.parts()).unwrap_or_default();
+                            for c in 0..16u8 {
+                                if parts.is_empty() || parts.contains(&c) {
+                                    ui.selectable_value(&mut self.plan.channel, c, part_text(c));
+                                }
+                            }
+                        })
+                        .response
+                        .on_hover_text(
+                            "Played on this Part's channel: the Parts that listen to it sound \
+                             together, as on the keyboard",
+                        );
+                    ui.end_row();
+
+                    ui.label(RichText::new("Keys").color(pal.dim));
+                    ui.horizontal(|ui| {
+                        key_drag(ui, &mut self.plan.low);
+                        ui.label("to");
+                        key_drag(ui, &mut self.plan.high);
+                        ui.label("every");
+                        let mut step = self.plan.step as u32;
+                        ui.add(egui::DragValue::new(&mut step).range(1..=24).suffix(" keys"));
+                        self.plan.step = step as u8;
+                    });
+                    ui.end_row();
+
+                    ui.label(RichText::new("Velocities").color(pal.dim));
+                    let r = ui.add(
+                        egui::TextEdit::singleline(&mut self.layers)
+                            .hint_text("e.g. 40, 80, 127")
+                            .desired_width(240.0),
+                    );
+                    if r.changed() {
+                        self.plan.velocities = self
+                            .layers
+                            .split([',', ' '])
+                            .filter_map(|t| t.trim().parse::<u8>().ok())
+                            .filter(|v| (1..=127).contains(v))
+                            .collect();
+                    }
+                    ui.end_row();
+
+                    ui.label(RichText::new("Hold").color(pal.dim));
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::DragValue::new(&mut self.plan.hold)
+                                .range(0.1..=30.0)
+                                .speed(0.05)
+                                .suffix(" s"),
+                        );
+                        ui.label(RichText::new("then release for").color(pal.dim));
+                        ui.add(
+                            egui::DragValue::new(&mut self.plan.release)
+                                .range(0.0..=30.0)
+                                .speed(0.05)
+                                .suffix(" s"),
+                        );
+                    });
+                    ui.end_row();
+
+                    ui.label("");
+                    ui.checkbox(&mut self.plan.loops, "Find a loop in each held note")
+                        .on_hover_text("For sounds that hold steady, so a note can be held longer than it was sampled");
+                    ui.end_row();
+                    ui.label("");
+                    ui.checkbox(&mut self.plan.modx, "Make a MODX Library file too (.X8L)");
+                    ui.end_row();
+                });
+        });
+        if self.plan.low > self.plan.high {
+            std::mem::swap(&mut self.plan.low, &mut self.plan.high);
+        }
+        let notes = self.plan.shots().len();
+        let secs = self.plan.seconds();
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(format!(
+                "{notes} notes ({} keys × {} layers), about {}:{:02} to sample.",
+                self.plan.keys().len(),
+                notes / self.plan.keys().len().max(1),
+                secs as u64 / 60,
+                secs as u64 % 60
+            ))
+            .color(pal.dim),
+        );
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let free = state.port.is_some() && !state.busy && !running;
+            if ui
+                .add_enabled(
+                    free && !self.plan.name.trim().is_empty(),
+                    egui::Button::new("Sample"),
+                )
+                .on_disabled_hover_text("The MODX must be connected, and nothing else running")
+                .clicked()
+            {
+                let mut plan = self.plan.clone();
+                plan.name = plan.name.trim().to_string();
+                send(Command::Sample(plan));
+            }
+            if running && ui.button("Cancel").clicked() {
+                send(Command::CancelRender);
+            }
+            if let Some(f) = state.render.done {
+                ui.add(
+                    egui::ProgressBar::new(f)
+                        .desired_width(220.0)
+                        .show_percentage(),
+                );
+            }
+        });
+        if let Some(m) = &state.render.message {
+            ui.label(RichText::new(m).color(pal.dim));
+        }
+    }
+}

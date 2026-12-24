@@ -220,6 +220,8 @@ pub enum Command {
         to: Slot,
         name: Option<String>,
     },
+    /// Sample the MODX as the plan says, into the Samples folder.
+    Sample(crate::sampler::Plan),
     /// Save every Performance in these banks, one `.syx` file each, in a
     /// new folder in the Backups folder. [`Command::Stop`] stops it.
     BackUp(Vec<Bank>),
@@ -401,6 +403,20 @@ impl Modx {
             }
             Command::StopSong => {
                 self.player.stop();
+                return;
+            }
+            Command::Sample(plan) => {
+                let (port, dir) = {
+                    let s = self.state.lock().unwrap();
+                    (s.port.clone(), s.folders.root.join("Samples"))
+                };
+                match port
+                    .ok_or_else(|| "The MODX isn't connected.".to_string())
+                    .and_then(|p| output(&p))
+                {
+                    Ok(out) => self.renderer.sample(plan, out, dir, Box::new(|| {})),
+                    Err(e) => self.state.lock().unwrap().done = Some(e),
+                }
                 return;
             }
             Command::Render { song, dir } => {

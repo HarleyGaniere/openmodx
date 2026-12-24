@@ -65,6 +65,8 @@ pub struct Editor {
     midi_in_open: bool,
     backup: crate::backup_page::BackupPage,
     backup_open: bool,
+    sampler: crate::sampler_page::SamplerPage,
+    sampler_open: bool,
     lanes: LanesView,
     /// A folder chooser asked for, for the project's takes.
     choosing: Option<std::sync::mpsc::Receiver<Option<std::path::PathBuf>>>,
@@ -90,6 +92,8 @@ impl Editor {
             midi_in_open: false,
             backup: Default::default(),
             backup_open: false,
+            sampler: Default::default(),
+            sampler_open: false,
             port,
             monitor: MonitorPage::new(monitor_settings, monitor),
             monitor_open: false,
@@ -191,6 +195,18 @@ impl Editor {
             self.monitor_open = open;
         }
 
+        if self.sampler_open {
+            let mut open = true;
+            egui::Window::new("Sample the MODX")
+                .open(&mut open)
+                .collapsible(false)
+                .resizable(false)
+                .default_width(560.0)
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                .show(ctx, |ui| self.sampler.ui(ui, state, send, &pal));
+            self.sampler_open = open;
+        }
+
         if self.backup_open {
             let mut open = true;
             egui::Window::new("Back up and restore")
@@ -278,6 +294,14 @@ impl Editor {
                 .clicked()
             {
                 self.midi_in_open = true;
+                ui.close_menu();
+            }
+            if ui
+                .button("Sample the MODX…")
+                .on_hover_text("Record a Part note by note into an SFZ instrument and a MODX file")
+                .clicked()
+            {
+                self.sampler_open = true;
                 ui.close_menu();
             }
             if ui
