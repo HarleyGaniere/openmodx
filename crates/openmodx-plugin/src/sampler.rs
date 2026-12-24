@@ -464,6 +464,76 @@ pub fn normalized(cuts: &[Cut], how: Normalize) -> (Vec<Cut>, Option<f32>) {
     }
 }
 
+/// What the level meter says about the input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    /// Nothing coming in.
+    Silent,
+    TooLow,
+    Ok,
+    TooHot,
+}
+
+/// A level meter for setting the input's gain before sampling: the level
+/// now, the loudest of the last few seconds, and whether it clipped since
+/// it was reset.
+#[derive(Clone, Debug, Default)]
+pub struct Meter {
+    /// The loudest sample in each block fed, newest last, with its length.
+    blocks: std::collections::VecDeque<(f32, usize)>,
+    /// The level now, falling back slowly.
+    pub now: f32,
+    pub clipped: bool,
+}
+
+/// How long the meter holds its loudest peak, in seconds.
+pub const HOLD: f64 = 3.0;
+
+impl Meter {
+    pub fn feed(&mut self, frames: &[[f32; 2]], rate: u32) {
+        if frames.is_empty() {
+            return;
+        }
+        let peak = frames.iter().map(level).fold(0.0, f32::max);
+        if clips(frames) {
+            self.clipped = true;
+        }
+        // Falls 20 dB a second.
+        let fall = 10f32.powf(-20.0 / 20.0 * frames.len() as f32 / rate.max(1) as f32);
+        self.now = peak.max(self.now * fall);
+        self.blocks.push_back((peak, frames.len()));
+        let keep = (HOLD * rate as f64) as usize;
+        let mut total: usize = self.blocks.iter().map(|b| b.1).sum();
+        while total > keep && self.blocks.len() > 1 {
+            total -= self.blocks.pop_front().map_or(0, |b| b.1);
+        }
+    }
+
+    /// The loudest peak of the last [`HOLD`] seconds.
+    pub fn held(&self) -> f32 {
+        self.blocks.iter().map(|b| b.0).fold(0.0, f32::max)
+    }
+
+    pub fn reset(&mut self) {
+        *self = Meter::default();
+    }
+
+    /// Too hot once it's clipped or peaked over -1 dB, too low under
+    /// -18 dB, silent under -60 dB.
+    pub fn verdict(&self) -> Verdict {
+        let p = db(self.held());
+        if self.clipped || p > -1.0 {
+            Verdict::TooHot
+        } else if p < -60.0 {
+            Verdict::Silent
+        } else if p < -18.0 {
+            Verdict::TooLow
+        } else {
+            Verdict::Ok
+        }
+    }
+}
+
 /// A sample's file name: the plan's name, its note and velocity.
 pub fn file_name(plan: &Plan, s: &Shot) -> String {
     let safe: String = plan
@@ -857,6 +927,37 @@ mod tests {
                 .len(),
             12
         );
+    }
+
+    #[test]
+    fn the_meter_says_too_low_ok_and_too_hot() {
+        let rate = 1000;
+        let tone = |x: f32| -> Vec<[f32; 2]> {
+            (0..100)
+                .map(|i| if i % 2 == 0 { [x, x] } else { [-x, -x] })
+                .collect()
+        };
+        let mut m = Meter::default();
+        assert_eq!(m.verdict(), Verdict::Silent);
+        m.feed(&tone(0.05), rate);
+        assert_eq!(m.verdict(), Verdict::TooLow);
+        m.feed(&tone(0.5), rate);
+        assert_eq!(m.verdict(), Verdict::Ok);
+        // Held for three seconds, then let go.
+        for _ in 0..40 {
+            m.feed(&tone(0.05), rate);
+        }
+        assert_eq!(m.verdict(), Verdict::TooLow);
+        m.feed(&tone(1.0), rate);
+        assert_eq!(m.verdict(), Verdict::TooHot);
+        for _ in 0..40 {
+            m.feed(&tone(0.5), rate);
+        }
+        // Clipping stays until reset.
+        assert_eq!(m.verdict(), Verdict::TooHot);
+        m.reset();
+        m.feed(&tone(0.5), rate);
+        assert_eq!(m.verdict(), Verdict::Ok);
     }
 
     #[test]

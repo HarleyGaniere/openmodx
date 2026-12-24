@@ -156,6 +156,11 @@ through once building settles:
 - Sampling another synth (the Atelier on its own port, through the A/D
   Input and through another audio input).
 - Round robins and release samples in sfizz.
+- The sampler's Input level meter (Listen): too low, OK and too hot
+  while playing the synth, the clip warning staying until Reset.
+- Finding the Effect Switch settings (UTILITY) with `openmodx watch
+  --performance`, flipping one switch at a time, so the sampler can
+  record dry by itself.
 - Check the level: clipping and quiet both caught, with the A/D Input's
   Gain knob; normalizing.
 - An updated 4.0.4 Montage Library loading on the MODX (its update
@@ -182,7 +187,11 @@ ends, so an analog synth's hiss isn't taken for sound. "Check the level"
 plays the lowest, middle and highest keys at the loudest velocity and
 says to turn the gain down (a sample at full scale, or the wave held
 flat at a loud value, as a clipped input does) or up (peaking under
--18 dB); sampling says the same when it's done. Normalizing raises the
+-18 dB); sampling says the same when it's done. The Input level row's Listen
+shows the input live while the synth is played: a meter over -60..0 dB
+with the good range (-18 to -1 dB) marked, the loudest peak of the last
+3 s, and too low, OK or too hot (clipping stays until Reset).
+Normalizing raises the
 level so the loudest peak is at -1 dB: all notes by one gain (the
 layers keep their difference) or each note on its own. Round robins: each note sampled several times, the SFZ playing them in
 turn (seq_length/seq_position); the MODX file keeps the first. Release

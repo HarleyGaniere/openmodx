@@ -204,6 +204,9 @@ impl Editor {
                 .default_width(560.0)
                 .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .show(ctx, |ui| self.sampler.ui(ui, state, send, &pal));
+            if !open {
+                self.sampler.close();
+            }
             self.sampler_open = open;
         }
 

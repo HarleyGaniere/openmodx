@@ -4,9 +4,13 @@
 use nih_plug_egui::egui::{self, RichText, Ui};
 
 use crate::modx::{Command, State};
-use crate::sampler::{Normalize, Plan};
+use crate::render::Recording;
+use crate::sampler::{db, Meter, Normalize, Plan, Verdict};
 use crate::song::note_name;
 use crate::theme::Palette;
+
+/// A recording, its rate, and the ports it's from.
+type Listening = (Recording, u32, Option<(String, String)>);
 
 pub struct SamplerPage {
     plan: Plan,
@@ -18,6 +22,12 @@ pub struct SamplerPage {
     midi_ports: Vec<String>,
     listed: Option<std::time::Instant>,
     audio_ports: Option<Result<crate::monitor::Ports, String>>,
+    /// The input being listened to for setting the level: the recording,
+    /// its rate, and which ports it's from.
+    listening: Option<Listening>,
+    meter: Meter,
+    listen_error: Option<String>,
+    drained: Vec<[f32; 2]>,
 }
 
 impl Default for SamplerPage {
@@ -30,6 +40,10 @@ impl Default for SamplerPage {
             midi_ports: Vec::new(),
             listed: None,
             audio_ports: None,
+            listening: None,
+            meter: Meter::default(),
+            listen_error: None,
+            drained: Vec::new(),
         }
     }
 }
@@ -58,6 +72,124 @@ fn key_drag(ui: &mut Ui, key: &mut u8) {
 }
 
 impl SamplerPage {
+    /// Stops listening to the input, when the window closes.
+    pub fn close(&mut self) {
+        if let Some((rec, ..)) = self.listening.take() {
+            rec.stop();
+        }
+    }
+
+    /// The input's level, live: a meter, its loudest of the last few
+    /// seconds, and too low, OK or too hot.
+    fn level_meter(&mut self, ui: &mut Ui, running: bool, pal: &Palette) {
+        // Sampling records on its own; a changed input starts again.
+        let changed = self
+            .listening
+            .as_ref()
+            .is_some_and(|l| l.2 != self.plan.audio);
+        if running || changed {
+            self.close();
+        }
+        if let Some((rec, rate, _)) = &mut self.listening {
+            self.drained.clear();
+            rec.drain(&mut self.drained);
+            self.meter.feed(&self.drained, *rate);
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(30));
+        }
+        ui.horizontal(|ui| {
+            let on = self.listening.is_some();
+            if ui
+                .add_enabled(
+                    !running,
+                    egui::Button::new(if on { "Stop" } else { "Listen" }),
+                )
+                .on_hover_text(
+                    "Shows how loud the input is while you play the synth, to set its gain \
+                     before sampling",
+                )
+                .clicked()
+            {
+                if on {
+                    self.close();
+                } else {
+                    self.meter.reset();
+                    match crate::render::listen(self.plan.audio.clone()) {
+                        Ok((rec, rate)) => {
+                            self.listening = Some((rec, rate, self.plan.audio.clone()));
+                            self.listen_error = None;
+                        }
+                        Err(e) => self.listen_error = Some(e),
+                    }
+                }
+            }
+            if !on {
+                if let Some(e) = &self.listen_error {
+                    ui.label(RichText::new(e).color(pal.dim));
+                } else {
+                    ui.label(RichText::new("Play loud notes to set the gain").color(pal.dim));
+                }
+                return;
+            }
+            // -60..0 dB across the bar.
+            let place = |x: f32| ((db(x) + 60.0) / 60.0).clamp(0.0, 1.0);
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(220.0, 14.0), egui::Sense::hover());
+            let p = ui.painter();
+            p.rect_filled(rect, 2.0, pal.line);
+            let x = |f: f32| rect.left() + rect.width() * f;
+            let now = place(self.meter.now);
+            let colour = match db(self.meter.now) {
+                d if d > -1.0 => egui::Color32::from_rgb(0xE0, 0x50, 0x40),
+                d if d < -18.0 => egui::Color32::from_rgb(0xD0, 0xA0, 0x30),
+                _ => egui::Color32::from_rgb(0x50, 0xB0, 0x60),
+            };
+            p.rect_filled(
+                egui::Rect::from_min_max(rect.min, egui::pos2(x(now), rect.max.y)),
+                2.0,
+                colour,
+            );
+            // The good range, -18 to -1 dB, marked.
+            for d in [-18.0f32, -1.0] {
+                let at = x((d + 60.0) / 60.0);
+                p.line_segment(
+                    [egui::pos2(at, rect.top()), egui::pos2(at, rect.bottom())],
+                    egui::Stroke::new(1.0_f32, pal.dim),
+                );
+            }
+            let held = x(place(self.meter.held()));
+            p.line_segment(
+                [
+                    egui::pos2(held, rect.top()),
+                    egui::pos2(held, rect.bottom()),
+                ],
+                egui::Stroke::new(2.0_f32, ui.visuals().strong_text_color()),
+            );
+            let (text, c) = match self.meter.verdict() {
+                Verdict::Silent => ("Nothing coming in".to_string(), pal.dim),
+                Verdict::TooLow => (
+                    format!("Too low ({:.0} dB): turn it up", db(self.meter.held())),
+                    egui::Color32::from_rgb(0xD0, 0xA0, 0x30),
+                ),
+                Verdict::Ok => (
+                    format!("OK ({:.0} dB)", db(self.meter.held())),
+                    egui::Color32::from_rgb(0x50, 0xB0, 0x60),
+                ),
+                Verdict::TooHot => (
+                    if self.meter.clipped {
+                        "Too hot: it clipped, turn it down".to_string()
+                    } else {
+                        format!("Too hot ({:.1} dB): turn it down", db(self.meter.held()))
+                    },
+                    egui::Color32::from_rgb(0xE0, 0x50, 0x40),
+                ),
+            };
+            ui.label(RichText::new(text).color(c).strong());
+            if self.meter.clipped && ui.small_button("Reset").clicked() {
+                self.meter.reset();
+            }
+        });
+    }
+
     pub fn ui(&mut self, ui: &mut Ui, state: &State, send: &mut dyn FnMut(Command), pal: &Palette) {
         if self.listed.is_none_or(|t| t.elapsed().as_secs() >= 3) {
             self.midi_ports = crate::modx::output_ports()
@@ -145,6 +277,10 @@ impl SamplerPage {
                             ui.label(RichText::new(e).color(pal.dim));
                         }
                     }
+                    ui.end_row();
+
+                    ui.label(RichText::new("Input level").color(pal.dim));
+                    self.level_meter(ui, running, pal);
                     ui.end_row();
 
                     ui.label(RichText::new(if other { "Channel" } else { "Part" }).color(pal.dim));

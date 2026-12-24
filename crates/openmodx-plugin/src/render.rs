@@ -298,6 +298,8 @@ pub fn read_take(path: &Path) -> Result<Take, String> {
     })
 }
 
+pub use direct::{record as listen, Recording};
+
 #[cfg(target_os = "linux")]
 mod direct {
     use jack::{AudioIn, Client, ClientOptions};
