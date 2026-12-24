@@ -153,6 +153,8 @@ through once building settles:
   files into User slots.
 - The sampler (Sample the MODX… in the menu): notes cut cleanly, loops
   that hold, the SFZ in sfizz, and the .X8L loading on the MODX.
+- Sampling another synth (the Atelier on its own port, through the A/D
+  Input and through another audio input).
 - An updated 4.0.4 Montage Library loading on the MODX (its update
   matches the 2025 backup: 112 of 112 the same).
 
@@ -169,8 +171,12 @@ WAVs whose `smpl` chunk gives the root key and loop, an SFZ file mapping
 them (keys halfway to the next sample, velocities up to each layer's),
 and a MODX Library file (.X8L) with them as one waveform (16-bit, at
 most 256 keybanks) and a Performance that plays it. Nothing is written
-over. Later: other synths through the MODX's A/D input, release samples
-and round robins, Decent Sampler.
+over. Another synth can be sampled too: the notes go to its own MIDI
+port ("Play on") and its audio is recorded from the MODX (into the A/D
+Input, the Performance's A/D Part on) or any other audio input ("Record
+from"). The noise before the first note sets where a note starts and
+ends, so an analog synth's hiss isn't taken for sound. Later: release
+samples and round robins, Decent Sampler.
 
 Not possible over MIDI, so left out: Songs and Patterns, and user
 waveforms and arpeggios.

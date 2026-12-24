@@ -410,6 +410,10 @@ impl Modx {
                     let s = self.state.lock().unwrap();
                     (s.port.clone(), s.folders.root.join("Samples"))
                 };
+                let port = match &plan.midi_port {
+                    Some(other) => Some(other.clone()),
+                    None => port,
+                };
                 match port
                     .ok_or_else(|| "The MODX isn't connected.".to_string())
                     .and_then(|p| output(&p))
@@ -690,6 +694,21 @@ pub fn syx_name(bytes: &[u8]) -> Option<String> {
         .ok()?
         .name()
         .map(|n| n.trim_end().to_string())
+}
+
+/// The MIDI ports notes can be sent to, but OpenMODX's own.
+pub fn output_ports() -> Vec<String> {
+    let Ok(output) = MidiOutput::new(CLIENT) else {
+        return Vec::new();
+    };
+    let mut v: Vec<String> = output
+        .ports()
+        .iter()
+        .filter_map(|p| output.port_name(p).ok())
+        .filter(|n| !n.contains("OpenMODX") && !n.starts_with("Midi Through"))
+        .collect();
+    v.dedup();
+    v
 }
 
 /// A connection of its own to `port`, for the player.

@@ -14,6 +14,10 @@ pub struct SamplerPage {
     layers: String,
     /// The Performance the name was last taken from.
     named_from: Option<String>,
+    /// MIDI output ports, and when they were listed.
+    midi_ports: Vec<String>,
+    listed: Option<std::time::Instant>,
+    audio_ports: Option<Result<crate::monitor::Ports, String>>,
 }
 
 impl Default for SamplerPage {
@@ -23,6 +27,9 @@ impl Default for SamplerPage {
             layers: list(&plan.velocities),
             plan,
             named_from: None,
+            midi_ports: Vec::new(),
+            listed: None,
+            audio_ports: None,
         }
     }
 }
@@ -52,11 +59,23 @@ fn key_drag(ui: &mut Ui, key: &mut u8) {
 
 impl SamplerPage {
     pub fn ui(&mut self, ui: &mut Ui, state: &State, send: &mut dyn FnMut(Command), pal: &Palette) {
-        // Named after the Performance playing, until a name is typed.
-        let playing = state
-            .performance
-            .as_ref()
-            .map(|p| p.name.trim_end().to_string());
+        if self.listed.is_none_or(|t| t.elapsed().as_secs() >= 3) {
+            self.midi_ports = crate::modx::output_ports()
+                .into_iter()
+                .filter(|n| Some(n) != state.port.as_ref())
+                .collect();
+            self.listed = Some(std::time::Instant::now());
+        }
+        let other = self.plan.midi_port.is_some();
+        // Named after the Performance playing, or the synth played, until
+        // a name is typed.
+        let playing = match &self.plan.midi_port {
+            Some(p) => Some(crate::thru::port_name(p)),
+            None => state
+                .performance
+                .as_ref()
+                .map(|p| p.name.trim_end().to_string()),
+        };
         if playing.is_some() && playing != self.named_from {
             if self.named_from.is_none()
                 || self.named_from.as_deref() == Some(self.plan.name.as_str())
@@ -68,9 +87,11 @@ impl SamplerPage {
         let running = state.render.done.is_some();
         ui.label(
             RichText::new(
-                "Plays each note into the MODX and records it from its USB audio, then makes an \
+                "Plays each note into the MODX, or another synth, and records it, then makes an \
                  instrument: 24-bit WAVs, an SFZ file mapping them, and a MODX Library file \
-                 with them as one waveform. Everything goes in a new folder in Samples.",
+                 with them as one waveform. Everything goes in a new folder in Samples. \
+                 Another synth can be heard through the MODX: plug its audio into the A/D \
+                 Input, with the Performance's A/D Part on and the MODX's own Parts quiet.",
             )
             .color(pal.dim),
         );
@@ -84,7 +105,49 @@ impl SamplerPage {
                     ui.add(egui::TextEdit::singleline(&mut self.plan.name).desired_width(240.0));
                     ui.end_row();
 
-                    ui.label(RichText::new("Part").color(pal.dim));
+                    ui.label(RichText::new("Play on").color(pal.dim));
+                    egui::ComboBox::from_id_salt("sampler-port")
+                        .width(240.0)
+                        .selected_text(match &self.plan.midi_port {
+                            None => "The MODX".to_string(),
+                            Some(n) => crate::thru::port_name(n),
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.plan.midi_port, None, "The MODX");
+                            for n in &self.midi_ports {
+                                ui.selectable_value(
+                                    &mut self.plan.midi_port,
+                                    Some(n.clone()),
+                                    crate::thru::port_name(n),
+                                );
+                            }
+                        })
+                        .response
+                        .on_hover_text("The MIDI port the notes are sent to");
+                    ui.end_row();
+
+                    ui.label(RichText::new("Record from").color(pal.dim));
+                    let ports = self
+                        .audio_ports
+                        .get_or_insert_with(crate::monitor::ports)
+                        .clone();
+                    match &ports {
+                        Ok(p) => crate::monitor_page::pick(
+                            ui,
+                            "sampler-audio",
+                            &mut self.plan.audio,
+                            &p.sources,
+                            p.modx(),
+                            "the MODX's Main L&R",
+                            pal,
+                        ),
+                        Err(e) => {
+                            ui.label(RichText::new(e).color(pal.dim));
+                        }
+                    }
+                    ui.end_row();
+
+                    ui.label(RichText::new(if other { "Channel" } else { "Part" }).color(pal.dim));
                     let part_text = |c: u8| {
                         let name = state
                             .edit
@@ -92,13 +155,21 @@ impl SamplerPage {
                             .and_then(|p| p.part_name(c))
                             .map(|n| n.trim_end().to_string())
                             .unwrap_or_default();
-                        format!("{} {name}", c + 1)
+                        if other {
+                            format!("{}", c + 1)
+                        } else {
+                            format!("{} {name}", c + 1)
+                        }
                     };
                     egui::ComboBox::from_id_salt("sampler-part")
                         .width(240.0)
                         .selected_text(part_text(self.plan.channel))
                         .show_ui(ui, |ui| {
-                            let parts = state.edit.as_ref().map(|p| p.parts()).unwrap_or_default();
+                            let parts = if other {
+                                Vec::new()
+                            } else {
+                                state.edit.as_ref().map(|p| p.parts()).unwrap_or_default()
+                            };
                             for c in 0..16u8 {
                                 if parts.is_empty() || parts.contains(&c) {
                                     ui.selectable_value(&mut self.plan.channel, c, part_text(c));
@@ -185,13 +256,15 @@ impl SamplerPage {
         );
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            let free = state.port.is_some() && !state.busy && !running;
+            let free = (other || state.port.is_some()) && !state.busy && !running;
             if ui
                 .add_enabled(
                     free && !self.plan.name.trim().is_empty(),
                     egui::Button::new("Sample"),
                 )
-                .on_disabled_hover_text("The MODX must be connected, and nothing else running")
+                .on_disabled_hover_text(
+                    "The MODX must be connected (or another synth picked), and nothing else running",
+                )
                 .clicked()
             {
                 let mut plan = self.plan.clone();

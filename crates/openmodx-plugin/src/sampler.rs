@@ -30,6 +30,12 @@ pub struct Plan {
     pub loops: bool,
     /// Make a MODX Library file too.
     pub modx: bool,
+    /// The MIDI port the notes go to: another synth's; `None` for the
+    /// MODX.
+    pub midi_port: Option<String>,
+    /// The audio ports recorded; `None` for the MODX's Main L&R (which
+    /// carry its A/D Input too).
+    pub audio: Option<(String, String)>,
 }
 
 impl Default for Plan {
@@ -45,6 +51,8 @@ impl Default for Plan {
             release: 2.0,
             loops: false,
             modx: true,
+            midi_port: None,
+            audio: None,
         }
     }
 }
@@ -183,13 +191,18 @@ pub fn cut(plan: &Plan, frames: &[[f32; 2]], rate: u32) -> Vec<Cut> {
     };
     let r = rate as f64;
     let at = |t: f64| (t * r).round() as isize;
+    // The noise before the first note (an analog synth's hiss, an input's
+    // hum) raises where sound starts and ends.
+    let quiet = &frames[..((first.at * 0.5 * r) as usize).min(frames.len())];
+    let floor = quiet.iter().map(level).fold(0.0f32, f32::max);
+    let (onset, silent) = (ONSET.max(floor * 4.0), SILENT.max(floor * 2.0));
     // The delay: where the first note starts sounding, against when it was
     // played.
     let search = at(first.at + plan.hold + plan.release).clamp(0, frames.len() as isize) as usize;
-    let Some(onset) = frames[..search].iter().position(|f| level(f) > ONSET) else {
+    let Some(heard) = frames[..search].iter().position(|f| level(f) > onset) else {
         return Vec::new();
     };
-    let delay = onset as isize - at(first.at);
+    let delay = heard as isize - at(first.at);
     let each = plan.hold + plan.release + GAP;
     let pre = (0.002 * r) as usize;
     let mut out = Vec::new();
@@ -200,11 +213,11 @@ pub fn cut(plan: &Plan, frames: &[[f32; 2]], rate: u32) -> Vec<Cut> {
             continue;
         }
         let w = &frames[from..to];
-        let Some(start) = w.iter().position(|f| level(f) > ONSET) else {
+        let Some(start) = w.iter().position(|f| level(f) > onset) else {
             continue;
         };
         // Just past the last frame that sounds.
-        let end = w.iter().rposition(|f| level(f) > SILENT).unwrap_or(start) + 1;
+        let end = w.iter().rposition(|f| level(f) > silent).unwrap_or(start) + 1;
         let start = start.saturating_sub(pre);
         let end = (end + (0.05 * r) as usize).min(w.len());
         let mut v = w[start..end].to_vec();
@@ -336,7 +349,7 @@ pub fn sfz(plan: &Plan, cuts: &[Cut]) -> String {
     let keys = plan.key_ranges();
     let vels = plan.velocity_ranges();
     let mut s = format!(
-        "// {}: sampled from the MODX by OpenMODX.\n\n<control>\ndefault_path=samples/\n\n<global>\nampeg_release={:.2}\n\n",
+        "// {}: sampled by OpenMODX.\n\n<control>\ndefault_path=samples/\n\n<global>\nampeg_release={:.2}\n\n",
         plan.name,
         (plan.release * 0.5).max(0.05)
     );
@@ -529,6 +542,26 @@ mod tests {
         }
         let text = sfz(&p, &cuts);
         assert!(text.contains("sample=Test_C2_v064.wav pitch_keycenter=48 lokey=0 hikey=51"));
+    }
+
+    #[test]
+    fn hiss_before_the_notes_is_not_a_note() {
+        let p = plan();
+        let rate = 1000;
+        let mut frames = vec![[0.0f32; 2]; (p.seconds() * rate as f64) as usize + 500];
+        for (i, f) in frames.iter_mut().enumerate() {
+            let n = if i % 2 == 0 { 0.003 } else { -0.003 };
+            *f = [n, n];
+        }
+        for s in p.shots() {
+            let from = ((s.at + 0.1) * rate as f64) as usize;
+            for f in &mut frames[from..from + 400] {
+                *f = [0.5, -0.5];
+            }
+        }
+        let cuts = cut(&p, &frames, rate);
+        assert_eq!(cuts.len(), 6);
+        assert!(cuts.iter().all(|c| c.frames.len() == 452));
     }
 
     #[test]

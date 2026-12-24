@@ -207,7 +207,7 @@ fn pair_name(p: &(String, String)) -> String {
 /// A pair of ports, or Auto (`None`) for what's found by itself. The pairs
 /// are listed under their devices, PipeWire's sinks and sources first.
 #[allow(clippy::too_many_arguments)]
-fn pick(
+pub fn pick(
     ui: &mut Ui,
     id: &str,
     value: &mut Option<(String, String)>,

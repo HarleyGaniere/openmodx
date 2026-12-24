@@ -119,7 +119,7 @@ impl Renderer {
             .name("openmodx-sample".into())
             .spawn(move || {
                 let song = Arc::new(plan.song());
-                let result = record_song(&song, None, out, &cancel, &|f| {
+                let result = record_song(&song, plan.audio.clone(), out, &cancel, &|f| {
                     done.store((f * 0.95).to_bits(), Ordering::Relaxed)
                 })
                 .and_then(|(frames, rate)| {
