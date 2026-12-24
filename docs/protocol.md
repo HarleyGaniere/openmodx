@@ -1026,6 +1026,16 @@ Not in a Performance dump; from the Data List only. Tables in
 | `04 ps 00`, `05 ps 00` | 26 | Live Set slot s + 1 of page p + 1 (`05` for pages 9..16): name, colour, bank, Performance, volume, switch |
 | `5P kk 00` | 47 | Drum Part P key kk: wave, pan, sends, level, AEG, tune, filters, EQ |
 
+### Finding where a panel setting lives
+
+`openmodx watch` reads the System (`00 00 00`, 60 addresses) and
+Sequencer (`00 05 00`, 22) settings with parameter requests every 1.5 s,
+and with `--performance` the Performance playing as bulk dumps, and
+prints each byte that changes between reads. Change one setting on the
+panel at a time, a few seconds apart, and the line printed is its
+address. It only reads. Next to find this way: the Effect Switch page
+(UTILITY), so the sampler can record dry.
+
 ## Writing a Performance back (confirmed)
 
 Sending the edit buffer's dumps back, header `0E 25 00` to footer

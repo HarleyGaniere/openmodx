@@ -34,6 +34,20 @@ enum Command {
         #[arg(long, default_value = "1000")]
         wait_ms: u64,
     },
+    /// Read the System settings (and with --performance, the Performance
+    /// playing) over and over, printing each byte that changes: for
+    /// finding where a setting on the panel lives. Only reads.
+    Watch {
+        /// Address ranges read with parameter requests, as "ADDRESS+COUNT".
+        #[arg(default_values = ["00 00 00+60", "00 05 00+22"])]
+        ranges: Vec<String>,
+        /// Read the whole Performance playing too, as bulk dumps.
+        #[arg(long)]
+        performance: bool,
+        /// Time between reads.
+        #[arg(long, default_value = "1500")]
+        every_ms: u64,
+    },
     /// Print everything the MODX sends.
     Monitor {
         /// Show clock and active sensing too.
@@ -215,6 +229,11 @@ fn run(cli: Cli) -> ports::Result<()> {
             None,
         ),
         Command::Monitor { all } => monitor(&cli.port, all),
+        Command::Watch {
+            ranges,
+            performance,
+            every_ms,
+        } => watch(&cli.port, cli.device, &ranges, performance, every_ms),
         Command::Write {
             file,
             slot,
@@ -363,6 +382,115 @@ fn exchange(port: &str, bytes: &[u8], wait_ms: u64, save: Option<&str>) -> ports
         eprintln!("Saved {} bytes to {path}.", saved.len());
     }
     Ok(())
+}
+
+/// Address ranges as "ADDRESS+COUNT", e.g. "00 00 00+60".
+fn parse_ranges(ranges: &[String]) -> ports::Result<Vec<Address>> {
+    let mut out = Vec::new();
+    for r in ranges {
+        let (a, n) = r.split_once('+').unwrap_or((r.as_str(), "1"));
+        let a: Address = a.trim().parse().map_err(|e| format!("{r}: {e}"))?;
+        let n: u16 = n.trim().parse().map_err(|e| format!("{r}: {e}"))?;
+        for i in 0..n {
+            let low = a.0[2] as u16 + i;
+            if low > 0x7F {
+                break;
+            }
+            out.push(Address::new(a.0[0], a.0[1], low as u8));
+        }
+    }
+    Ok(out)
+}
+
+/// Each address's bytes, as last read: a parameter's by its address, a
+/// bulk block's byte by the block's address and its place in it.
+type Seen = std::collections::BTreeMap<([u8; 3], Option<usize>), Vec<u8>>;
+
+fn watch(
+    port: &str,
+    device: u8,
+    ranges: &[String],
+    performance: bool,
+    every_ms: u64,
+) -> ports::Result<()> {
+    let addresses = parse_ranges(ranges)?;
+    let (_conn, rx) = listen(port)?;
+    let mut out = ports::connect_out("openmodx", port)?;
+    let mut seen = Seen::new();
+    let mut first = true;
+    eprintln!(
+        "Reading {} addresses{} every {every_ms} ms. Change a setting on the MODX, wait for \
+         the next read, and note what it was. Ctrl+C to stop.",
+        addresses.len(),
+        if performance {
+            " and the Performance playing"
+        } else {
+            ""
+        }
+    );
+    let started = Instant::now();
+    loop {
+        let mut now = Seen::new();
+        let take = |msg: &[u8], now: &mut Seen| match Message::decode(msg) {
+            Ok(Message::ParameterChange { address, data, .. }) => {
+                now.insert((address.0, None), data);
+            }
+            Ok(Message::BulkDump(b)) => {
+                for (i, v) in b.data.iter().enumerate() {
+                    now.insert((b.address.0, Some(i)), vec![*v]);
+                }
+            }
+            _ => {}
+        };
+        for a in &addresses {
+            out.send(&Message::parameter_request(device, *a).encode())
+                .map_err(|e| e.to_string())?;
+            std::thread::sleep(Duration::from_millis(4));
+        }
+        if performance {
+            out.send(&Message::bulk_request(device, Address::new(0x0E, 0x25, 0x00)).encode())
+                .map_err(|e| e.to_string())?;
+        }
+        // Replies, until none come for a while.
+        while let Ok(msg) =
+            rx.recv_timeout(Duration::from_millis(if performance { 400 } else { 150 }))
+        {
+            take(&msg, &mut now);
+        }
+        if first {
+            eprintln!("Read {} values. Watching…", now.len());
+            first = false;
+        } else {
+            let t = started.elapsed().as_secs_f32();
+            for (key, v) in &now {
+                let (a, at) = key;
+                let place = match at {
+                    Some(i) => format!("{} byte {i}", hex(a)),
+                    None => hex(a),
+                };
+                match seen.get(key) {
+                    Some(old) if old != v => {
+                        let name = modx_sysex::system::SYSTEM
+                            .iter()
+                            .chain(modx_sysex::system::SEQUENCER)
+                            .find(|p| at.is_none() && p.address == Address(*a))
+                            .map(|p| p.name)
+                            .unwrap_or("");
+                        println!("{t:7.1}s  {place}: {} -> {}  {name}", hex(old), hex(v));
+                    }
+                    None if !seen.is_empty() => {
+                        println!("{t:7.1}s  {place}: (new) {}", hex(v));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // A missed reply isn't taken as a change.
+        for (a, v) in now {
+            seen.insert(a, v);
+        }
+        std::thread::sleep(Duration::from_millis(every_ms));
+    }
 }
 
 fn monitor(port: &str, all: bool) -> ports::Result<()> {
@@ -632,4 +760,17 @@ fn performance(
     }
     println!("{} blocks.", p.blocks.len());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ranges_read_as_addresses() {
+        let a = parse_ranges(&["00 00 3E+4".into(), "00 05 00".into()]).unwrap();
+        let low: Vec<u8> = a.iter().map(|a| a.0[2]).collect();
+        assert_eq!(low, vec![0x3E, 0x3F, 0x40, 0x41, 0x00]);
+        assert!(parse_ranges(&["00 00+2".into()]).is_err());
+    }
 }
