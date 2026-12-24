@@ -51,6 +51,11 @@ pub struct Plan {
     /// carry its A/D Input too).
     pub audio: Option<(String, String)>,
     pub normalize: Normalize,
+    /// How many times each note is sampled, played in turn by the SFZ.
+    pub round_robins: u8,
+    /// Keep what sounds after each key is let go as a sample of its own,
+    /// played on key up by the SFZ.
+    pub releases: bool,
 }
 
 impl Default for Plan {
@@ -69,6 +74,8 @@ impl Default for Plan {
             midi_port: None,
             audio: None,
             normalize: Normalize::Together,
+            round_robins: 1,
+            releases: false,
         }
     }
 }
@@ -78,6 +85,8 @@ impl Default for Plan {
 pub struct Shot {
     pub key: u8,
     pub vel: u8,
+    /// Which round robin, from 1.
+    pub rr: u8,
     pub at: f64,
 }
 
@@ -102,6 +111,8 @@ impl Plan {
             release: self.release.min(1.0),
             loops: false,
             modx: false,
+            round_robins: 1,
+            releases: false,
             ..self.clone()
         }
     }
@@ -131,11 +142,14 @@ impl Plan {
         let mut out = Vec::new();
         for key in self.keys() {
             for vel in self.layers() {
-                out.push(Shot {
-                    key,
-                    vel,
-                    at: GAP + out.len() as f64 * each,
-                });
+                for rr in 1..=self.round_robins.max(1) {
+                    out.push(Shot {
+                        key,
+                        vel,
+                        rr,
+                        at: GAP + out.len() as f64 * each,
+                    });
+                }
             }
         }
         out
@@ -207,6 +221,8 @@ pub struct Cut {
     pub frames: Vec<[f32; 2]>,
     /// The loop's first and last frame.
     pub looped: Option<(u32, u32)>,
+    /// What sounded from the key's release on.
+    pub release: Option<Vec<[f32; 2]>>,
 }
 
 fn level(f: &[f32; 2]) -> f32 {
@@ -255,6 +271,21 @@ pub fn cut(plan: &Plan, frames: &[[f32; 2]], rate: u32) -> Vec<Cut> {
         let end = (end + (0.05 * r) as usize).min(w.len());
         let mut v = w[start..end].to_vec();
         fade_out(&mut v, (0.01 * r) as usize);
+        // From the note off, faded in over 5 ms.
+        let release = plan
+            .releases
+            .then(|| at(s.at + plan.hold) + delay - (from + start) as isize)
+            .filter(|&off| off > 0 && (off as usize) + (0.02 * r) as usize <= v.len())
+            .map(|off| {
+                let mut t = v[off as usize..].to_vec();
+                let n = ((0.005 * r) as usize).min(t.len());
+                for (i, f) in t.iter_mut().take(n).enumerate() {
+                    let g = i as f32 / n as f32;
+                    f[0] *= g;
+                    f[1] *= g;
+                }
+                t
+            });
         let looped = if plan.loops {
             let held = ((plan.hold * r) as usize).min(v.len());
             find_loop(&v[..held], rate)
@@ -265,6 +296,7 @@ pub fn cut(plan: &Plan, frames: &[[f32; 2]], rate: u32) -> Vec<Cut> {
             shot: *s,
             frames: v,
             looped,
+            release,
         });
     }
     out
@@ -409,9 +441,13 @@ pub fn advice(l: &Level) -> String {
 /// The cuts made louder as `how` says; the gain, in dB, for one gain.
 pub fn normalized(cuts: &[Cut], how: Normalize) -> (Vec<Cut>, Option<f32>) {
     let gain = |peak: f32| (TOP / peak.max(1e-6)).min(100.0);
-    let scale = |c: &Cut, g: f32| Cut {
-        frames: c.frames.iter().map(|f| [f[0] * g, f[1] * g]).collect(),
-        ..c.clone()
+    let scale = |c: &Cut, g: f32| {
+        let s = |v: &Vec<[f32; 2]>| v.iter().map(|f| [f[0] * g, f[1] * g]).collect();
+        Cut {
+            frames: s(&c.frames),
+            release: c.release.as_ref().map(s),
+            ..c.clone()
+        }
     };
     match how {
         Normalize::Off => (cuts.to_vec(), None),
@@ -441,11 +477,21 @@ pub fn file_name(plan: &Plan, s: &Shot) -> String {
             }
         })
         .collect();
+    let rr = if plan.round_robins > 1 {
+        format!("_rr{}", s.rr)
+    } else {
+        String::new()
+    };
     format!(
-        "{safe}_{}_v{:03}.wav",
+        "{safe}_{}_v{:03}{rr}.wav",
         crate::song::note_name(s.key).replace('#', "s"),
         s.vel
     )
+}
+
+/// A release sample's file name: its note's, ending "_rel".
+pub fn release_name(plan: &Plan, s: &Shot) -> String {
+    file_name(plan, s).replace(".wav", "_rel.wav")
 }
 
 /// A 24-bit stereo WAV, with a `smpl` chunk giving its root key and loop.
@@ -494,8 +540,15 @@ pub fn sfz(plan: &Plan, cuts: &[Cut]) -> String {
     let mut s = format!(
         "// {}: sampled by OpenMODX.\n\n<control>\ndefault_path=samples/\n\n<global>\nampeg_release={:.2}\n\n",
         plan.name,
-        (plan.release * 0.5).max(0.05)
+        // With release samples the note itself stops quickly: its release
+        // plays the rest.
+        if plan.releases {
+            0.03
+        } else {
+            (plan.release * 0.5).max(0.05)
+        }
     );
+    let rrs = plan.round_robins.max(1);
     for c in cuts {
         let Some(&(lokey, hikey, _)) = keys.iter().find(|k| k.2 == c.shot.key) else {
             continue;
@@ -508,12 +561,25 @@ pub fn sfz(plan: &Plan, cuts: &[Cut]) -> String {
             file_name(plan, &c.shot),
             c.shot.key
         ));
+        if rrs > 1 {
+            s.push_str(&format!(" seq_length={rrs} seq_position={}", c.shot.rr));
+        }
         if let Some((a, b)) = c.looped {
             s.push_str(&format!(
                 " loop_mode=loop_continuous loop_start={a} loop_end={b}"
             ));
         }
         s.push('\n');
+        // The first round robin's release, for every one.
+        if c.release.is_some() && c.shot.rr == 1 {
+            s.push_str(&format!(
+                "<region> sample={} trigger=release pitch_keycenter={} lokey={lokey} \
+                 hikey={hikey} lovel={lovel} hivel={hivel} ampeg_release={:.2}\n",
+                release_name(plan, &c.shot),
+                c.shot.key,
+                plan.release.max(0.05)
+            ));
+        }
     }
     s
 }
@@ -525,7 +591,8 @@ pub fn modx_file(plan: &Plan, cuts: &[Cut], rate: u32) -> Result<ysfc::File, Str
     let keys = plan.key_ranges();
     let vels = plan.velocity_ranges();
     let mut takes = Vec::new();
-    for c in cuts {
+    // A waveform can't take turns: the first round robin only.
+    for c in cuts.iter().filter(|c| c.shot.rr == 1) {
         let (Some(k), Some(v)) = (
             keys.iter().find(|k| k.2 == c.shot.key),
             vels.iter().find(|v| v.2 == c.shot.vel),
@@ -614,6 +681,12 @@ pub fn write(
             &samples.join(file_name(plan, &c.shot)),
             &wav24(rate, &c.frames, c.shot.key, c.looped),
         )?;
+        if let Some(r) = &c.release {
+            new(
+                &samples.join(release_name(plan, &c.shot)),
+                &wav24(rate, r, c.shot.key, None),
+            )?;
+        }
     }
     new(
         &folder.join(format!("{}.sfz", plan.name)),
@@ -723,12 +796,14 @@ mod tests {
             shot: Shot {
                 key: 60,
                 vel: 127,
+                rr: 1,
                 at: 0.0,
             },
             frames: (0..100)
                 .map(|i| if i % 2 == 0 { [x, x] } else { [-x, -x] })
                 .collect(),
             looped: None,
+            release: None,
         };
         let mut flat = cut(0.6);
         for f in &mut flat.frames[10..16] {
@@ -747,6 +822,41 @@ mod tests {
         let p = plan().level_check();
         assert_eq!(p.keys(), vec![48, 54, 60]);
         assert_eq!(p.velocities, vec![127]);
+    }
+
+    #[test]
+    fn round_robins_and_releases() {
+        let p = Plan {
+            round_robins: 2,
+            releases: true,
+            ..plan()
+        };
+        assert_eq!(p.shots().len(), 12);
+        let rate = 1000;
+        let mut frames = vec![[0.0f32; 2]; (p.seconds() * rate as f64) as usize + 500];
+        // Each note sounds through its hold and 100 ms past it.
+        for s in p.shots() {
+            let from = (s.at * rate as f64) as usize;
+            for f in &mut frames[from..from + 600] {
+                *f = [0.5, -0.5];
+            }
+        }
+        let cuts = cut(&p, &frames, rate);
+        assert_eq!(cuts.len(), 12);
+        // Hold is 500 ms: the release starts 2 ms of lead-in later.
+        assert_eq!(cuts[0].release.as_ref().map(Vec::len), Some(652 - 502));
+        let text = sfz(&p, &cuts);
+        assert!(text.contains("Test_C2_v064_rr2.wav"));
+        assert!(text.contains("seq_length=2 seq_position=2"));
+        assert_eq!(text.matches("trigger=release").count(), 6);
+        assert!(text.contains("ampeg_release=0.03"));
+        let f = modx_file(&p, &cuts, 1000).unwrap();
+        assert_eq!(
+            ysfc::File::read(&f.write()).unwrap().waveforms()[0]
+                .keybanks
+                .len(),
+            12
+        );
     }
 
     #[test]
@@ -788,6 +898,7 @@ mod tests {
                 shot,
                 frames: vec![[0.1, 0.1]; 100],
                 looped: None,
+                release: None,
             })
             .collect();
         let f = modx_file(&p, &cuts, 44100).unwrap();

@@ -229,6 +229,25 @@ impl SamplerPage {
                     });
                     ui.end_row();
 
+                    ui.label(RichText::new("Round robins").color(pal.dim));
+                    ui.horizontal(|ui| {
+                        let mut n = self.plan.round_robins.max(1) as u32;
+                        ui.add(egui::DragValue::new(&mut n).range(1..=8).suffix(" each"))
+                            .on_hover_text(
+                                "Samples each note this many times; the SFZ plays them in turn, \
+                                 so a repeated note isn't the same recording every time. Only \
+                                 worth it for sounds that vary from one note to the next",
+                            );
+                        self.plan.round_robins = n as u8;
+                        ui.add_space(12.0);
+                        ui.checkbox(&mut self.plan.releases, "Release samples").on_hover_text(
+                            "Keeps what sounds after each key is let go as a sample of its own, \
+                             played on key up by the SFZ, so a note released early still ends \
+                             as it should",
+                        );
+                    });
+                    ui.end_row();
+
                     ui.label("");
                     ui.checkbox(&mut self.plan.loops, "Find a loop in each held note")
                         .on_hover_text("For sounds that hold steady, so a note can be held longer than it was sampled");
@@ -268,11 +287,19 @@ impl SamplerPage {
         ui.add_space(6.0);
         ui.label(
             RichText::new(format!(
-                "{notes} notes ({} keys × {} layers), about {}:{:02} to sample.",
+                "{notes} notes ({} keys × {} layers × {} round robin{}), about {}:{:02} to \
+                 sample.{}",
                 self.plan.keys().len(),
-                notes / self.plan.keys().len().max(1),
+                notes / self.plan.keys().len().max(1) / self.plan.round_robins.max(1) as usize,
+                self.plan.round_robins.max(1),
+                if self.plan.round_robins > 1 { "s" } else { "" },
                 secs as u64 / 60,
-                secs as u64 % 60
+                secs as u64 % 60,
+                if self.plan.modx && (self.plan.round_robins > 1 || self.plan.releases) {
+                    " The MODX file keeps the first round robin, without release samples."
+                } else {
+                    ""
+                }
             ))
             .color(pal.dim),
         );
