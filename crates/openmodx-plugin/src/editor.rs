@@ -197,7 +197,7 @@ impl Editor {
 
         if self.sampler_open {
             let mut open = true;
-            egui::Window::new("Sample the MODX")
+            egui::Window::new("Sampler")
                 .open(&mut open)
                 .collapsible(false)
                 .resizable(false)
@@ -300,8 +300,8 @@ impl Editor {
                 ui.close_menu();
             }
             if ui
-                .button("Sample the MODX…")
-                .on_hover_text("Record a Part note by note into an SFZ instrument and a MODX file")
+                .button("Sampler…")
+                .on_hover_text("Record a synth note by note into an SFZ instrument and a MODX file")
                 .clicked()
             {
                 self.sampler_open = true;

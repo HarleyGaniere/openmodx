@@ -220,7 +220,7 @@ pub enum Command {
         to: Slot,
         name: Option<String>,
     },
-    /// Sample the MODX as the plan says, into the Samples folder.
+    /// Sample a synth as the plan says, into the Samples folder.
     Sample(crate::sampler::Plan),
     /// Play a few loud notes as the plan would and say whether the level
     /// is right.

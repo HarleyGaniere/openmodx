@@ -151,7 +151,7 @@ through once building settles:
 - Back up and restore (in the menu): backing up the User and Library
   banks to files, restoring a backup's User banks, and importing .syx
   files into User slots.
-- The sampler (Sample the MODX… in the menu): notes cut cleanly, loops
+- The Sampler (Sampler… in the menu): notes cut cleanly, loops
   that hold, the SFZ in sfizz, and the .X8L loading on the MODX.
 - Sampling another synth (the Atelier on its own port, through the A/D
   Input and through another audio input).
@@ -168,7 +168,7 @@ through once building settles:
 
 ## The sampler
 
-Sample the MODX… (in the menu) plays a Part note by note (keys from low
+Sampler… (in the menu) plays a synth note by note (keys from low
 to high every few keys, at each velocity layer, held and released for
 the times set) and records the MODX's USB audio, as Render does. Each
 note is cut out where it starts and ends, the delay before the first one

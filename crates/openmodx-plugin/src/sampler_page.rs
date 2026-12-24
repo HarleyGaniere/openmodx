@@ -219,11 +219,12 @@ impl SamplerPage {
         let running = state.render.done.is_some();
         ui.label(
             RichText::new(
-                "Plays each note into the MODX, or another synth, and records it, then makes an \
-                 instrument: 24-bit WAVs, an SFZ file mapping them, and a MODX Library file \
-                 with them as one waveform. Everything goes in a new folder in Samples. \
-                 Another synth can be heard through the MODX: plug its audio into the A/D \
-                 Input, with the Performance's A/D Part on and the MODX's own Parts quiet.",
+                "Plays a synth note by note over MIDI and records what comes back, then makes \
+                 an instrument: 24-bit WAVs, an SFZ file mapping them, and a MODX Library file \
+                 with them as one waveform. Everything goes in a new folder in Samples. Record \
+                 from any input: an audio interface or converter such as a Ferrofish, or the \
+                 MODX's USB audio, which carries its A/D Input (with the Performance's A/D \
+                 Part on and its other Parts quiet) as well as its own sounds.",
             )
             .color(pal.dim),
         );
