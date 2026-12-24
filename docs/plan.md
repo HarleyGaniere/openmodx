@@ -155,6 +155,8 @@ through once building settles:
   that hold, the SFZ in sfizz, and the .X8L loading on the MODX.
 - Sampling another synth (the Atelier on its own port, through the A/D
   Input and through another audio input).
+- Check the level: clipping and quiet both caught, with the A/D Input's
+  Gain knob; normalizing.
 - An updated 4.0.4 Montage Library loading on the MODX (its update
   matches the 2025 backup: 112 of 112 the same).
 
@@ -175,7 +177,13 @@ over. Another synth can be sampled too: the notes go to its own MIDI
 port ("Play on") and its audio is recorded from the MODX (into the A/D
 Input, the Performance's A/D Part on) or any other audio input ("Record
 from"). The noise before the first note sets where a note starts and
-ends, so an analog synth's hiss isn't taken for sound. Later: release
+ends, so an analog synth's hiss isn't taken for sound. "Check the level"
+plays the lowest, middle and highest keys at the loudest velocity and
+says to turn the gain down (a sample at full scale, or the wave held
+flat at a loud value, as a clipped input does) or up (peaking under
+-18 dB); sampling says the same when it's done. Normalizing raises the
+level so the loudest peak is at -1 dB: all notes by one gain (the
+layers keep their difference) or each note on its own. Later: release
 samples and round robins, Decent Sampler.
 
 Not possible over MIDI, so left out: Songs and Patterns, and user

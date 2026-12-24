@@ -10,6 +10,20 @@ use std::path::{Path, PathBuf};
 
 use crate::song::Song;
 
+/// How the samples' level is raised before they're written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Normalize {
+    Off,
+    /// One gain for every note, the loudest peaking at [`TOP`]: the
+    /// layers keep their difference.
+    Together,
+    /// Each note peaking at [`TOP`] on its own.
+    Each,
+}
+
+/// Where normalizing puts the loudest peak: -1 dB.
+pub const TOP: f32 = 0.891;
+
 /// What to sample.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plan {
@@ -36,6 +50,7 @@ pub struct Plan {
     /// The audio ports recorded; `None` for the MODX's Main L&R (which
     /// carry its A/D Input too).
     pub audio: Option<(String, String)>,
+    pub normalize: Normalize,
 }
 
 impl Default for Plan {
@@ -53,6 +68,7 @@ impl Default for Plan {
             modx: true,
             midi_port: None,
             audio: None,
+            normalize: Normalize::Together,
         }
     }
 }
@@ -73,6 +89,23 @@ const ONSET: f32 = 0.001;
 const SILENT: f32 = 0.000_3;
 
 impl Plan {
+    /// A short plan for checking the level: the lowest, middle and
+    /// highest keys at the loudest velocity.
+    pub fn level_check(&self) -> Plan {
+        let (lo, hi) = (self.low.min(self.high), self.high.max(self.low));
+        Plan {
+            low: lo,
+            high: hi,
+            step: ((hi - lo) / 2).max(1),
+            velocities: vec![self.layers().last().copied().unwrap_or(127)],
+            hold: self.hold.min(2.0),
+            release: self.release.min(1.0),
+            loops: false,
+            modx: false,
+            ..self.clone()
+        }
+    }
+
     pub fn keys(&self) -> Vec<u8> {
         let step = self.step.max(1) as usize;
         let mut k: Vec<u8> = (self.low..=self.high.max(self.low)).step_by(step).collect();
@@ -285,6 +318,116 @@ pub fn find_loop(v: &[[f32; 2]], rate: u32) -> Option<(u32, u32)> {
     best.map(|(_, s, e)| (s as u32, e as u32 - 1))
 }
 
+/// How loud the notes came in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Level {
+    /// The loudest sample, 0..1 (1 = full scale).
+    pub peak: f32,
+    /// The notes that clipped.
+    pub clipped: Vec<Shot>,
+}
+
+/// Whether a note clipped: a sample at full scale, or the wave held flat
+/// at the same loud value for several samples, as a clipped input does
+/// before it reaches the computer.
+pub fn clips(frames: &[[f32; 2]]) -> bool {
+    for ch in 0..2 {
+        let mut run = 0;
+        let mut last = f32::NAN;
+        for f in frames {
+            let x = f[ch];
+            if x.abs() >= 0.999 {
+                return true;
+            }
+            if x.abs() > 0.5 && x == last {
+                run += 1;
+                if run >= 3 {
+                    return true;
+                }
+            } else {
+                run = 0;
+            }
+            last = x;
+        }
+    }
+    false
+}
+
+pub fn level_of(cuts: &[Cut]) -> Level {
+    Level {
+        peak: cuts
+            .iter()
+            .flat_map(|c| c.frames.iter())
+            .map(level)
+            .fold(0.0, f32::max),
+        clipped: cuts
+            .iter()
+            .filter(|c| clips(&c.frames))
+            .map(|c| c.shot)
+            .collect(),
+    }
+}
+
+pub fn db(x: f32) -> f32 {
+    20.0 * x.max(1e-9).log10()
+}
+
+/// What to do about the level: turn it down if it clipped, up if it's
+/// quiet.
+pub fn advice(l: &Level) -> String {
+    if !l.clipped.is_empty() {
+        let mut names: Vec<String> = l
+            .clipped
+            .iter()
+            .take(4)
+            .map(|s| format!("{} v{}", crate::song::note_name(s.key), s.vel))
+            .collect();
+        if l.clipped.len() > 4 {
+            names.push("…".into());
+        }
+        return format!(
+            "Clipping: {} note{} ({}). Turn the gain down (the synth's volume, or the A/D \
+             Input's Gain knob on the MODX) and try again.",
+            l.clipped.len(),
+            if l.clipped.len() == 1 { "" } else { "s" },
+            names.join(", ")
+        );
+    }
+    let p = db(l.peak);
+    if p < -18.0 {
+        format!(
+            "Quiet: the loudest note peaks at {p:.1} dB. Turn the gain up for less noise, \
+             to peak around -6 dB."
+        )
+    } else if p > -1.0 {
+        format!("Close to clipping: the loudest note peaks at {p:.1} dB. A little lower is safer.")
+    } else {
+        format!("The level is good: the loudest note peaks at {p:.1} dB.")
+    }
+}
+
+/// The cuts made louder as `how` says; the gain, in dB, for one gain.
+pub fn normalized(cuts: &[Cut], how: Normalize) -> (Vec<Cut>, Option<f32>) {
+    let gain = |peak: f32| (TOP / peak.max(1e-6)).min(100.0);
+    let scale = |c: &Cut, g: f32| Cut {
+        frames: c.frames.iter().map(|f| [f[0] * g, f[1] * g]).collect(),
+        ..c.clone()
+    };
+    match how {
+        Normalize::Off => (cuts.to_vec(), None),
+        Normalize::Together => {
+            let g = gain(level_of(cuts).peak);
+            (cuts.iter().map(|c| scale(c, g)).collect(), Some(db(g)))
+        }
+        Normalize::Each => (
+            cuts.iter()
+                .map(|c| scale(c, gain(c.frames.iter().map(level).fold(0.0, f32::max))))
+                .collect(),
+            None,
+        ),
+    }
+}
+
 /// A sample's file name: the plan's name, its note and velocity.
 pub fn file_name(plan: &Plan, s: &Shot) -> String {
     let safe: String = plan
@@ -439,8 +582,11 @@ pub fn write(
     dir: &Path,
 ) -> Result<(PathBuf, String), String> {
     if cuts.is_empty() {
-        return Err("Nothing sounded: check the MODX plays on that channel.".into());
+        return Err("Nothing sounded: check the synth plays on that channel and port.".into());
     }
+    let heard = advice(&level_of(cuts));
+    let (cuts, gain) = normalized(cuts, plan.normalize);
+    let cuts = &cuts[..];
     // A folder of its own: "Name", else "Name 2" and so on.
     let folder = (1..)
         .map(|n| {
@@ -487,6 +633,13 @@ pub fn write(
             Err(e) => said.push_str(&format!(" No MODX file: {e}.")),
         }
     }
+    match (plan.normalize, gain) {
+        (Normalize::Together, Some(g)) => said.push_str(&format!(" Normalized by {g:+.1} dB.")),
+        (Normalize::Each, _) => said.push_str(" Each note normalized."),
+        _ => {}
+    }
+    said.push(' ');
+    said.push_str(&heard);
     Ok((folder, said))
 }
 
@@ -562,6 +715,38 @@ mod tests {
         let cuts = cut(&p, &frames, rate);
         assert_eq!(cuts.len(), 6);
         assert!(cuts.iter().all(|c| c.frames.len() == 452));
+    }
+
+    #[test]
+    fn tells_clipping_and_quiet_apart() {
+        let cut = |x: f32| Cut {
+            shot: Shot {
+                key: 60,
+                vel: 127,
+                at: 0.0,
+            },
+            frames: (0..100)
+                .map(|i| if i % 2 == 0 { [x, x] } else { [-x, -x] })
+                .collect(),
+            looped: None,
+        };
+        let mut flat = cut(0.6);
+        for f in &mut flat.frames[10..16] {
+            *f = [0.7, 0.7];
+        }
+        assert!(advice(&level_of(&[cut(1.0)])).starts_with("Clipping: 1 note (C3 v127)"));
+        assert!(advice(&level_of(&[flat])).starts_with("Clipping"));
+        assert!(advice(&level_of(&[cut(0.05)])).starts_with("Quiet"));
+        assert!(advice(&level_of(&[cut(0.5)])).starts_with("The level is good"));
+        let (n, g) = normalized(&[cut(0.5), cut(0.25)], Normalize::Together);
+        assert!((n[0].frames[0][0] - TOP).abs() < 1e-4);
+        assert!((n[1].frames[0][0] - TOP / 2.0).abs() < 1e-4);
+        assert!((g.unwrap() - db(TOP / 0.5)).abs() < 1e-3);
+        let (n, _) = normalized(&[cut(0.5), cut(0.25)], Normalize::Each);
+        assert!((n[1].frames[0][0] - TOP).abs() < 1e-4);
+        let p = plan().level_check();
+        assert_eq!(p.keys(), vec![48, 54, 60]);
+        assert_eq!(p.velocities, vec![127]);
     }
 
     #[test]

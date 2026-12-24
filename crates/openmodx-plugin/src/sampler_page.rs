@@ -4,7 +4,7 @@
 use nih_plug_egui::egui::{self, RichText, Ui};
 
 use crate::modx::{Command, State};
-use crate::sampler::Plan;
+use crate::sampler::{Normalize, Plan};
 use crate::song::note_name;
 use crate::theme::Palette;
 
@@ -233,6 +233,28 @@ impl SamplerPage {
                     ui.checkbox(&mut self.plan.loops, "Find a loop in each held note")
                         .on_hover_text("For sounds that hold steady, so a note can be held longer than it was sampled");
                     ui.end_row();
+                    ui.label(RichText::new("Normalize").color(pal.dim));
+                    let text = |n: Normalize| match n {
+                        Normalize::Off => "Off",
+                        Normalize::Together => "All notes together",
+                        Normalize::Each => "Each note on its own",
+                    };
+                    egui::ComboBox::from_id_salt("sampler-normalize")
+                        .width(240.0)
+                        .selected_text(text(self.plan.normalize))
+                        .show_ui(ui, |ui| {
+                            for n in [Normalize::Together, Normalize::Each, Normalize::Off] {
+                                ui.selectable_value(&mut self.plan.normalize, n, text(n));
+                            }
+                        })
+                        .response
+                        .on_hover_text(
+                            "Raises the level so the loudest peak is at -1 dB. All together keeps \
+                             soft layers softer than loud ones; each on its own makes every note \
+                             as loud as the next",
+                        );
+                    ui.end_row();
+
                     ui.label("");
                     ui.checkbox(&mut self.plan.modx, "Make a MODX Library file too (.X8L)");
                     ui.end_row();
@@ -270,6 +292,16 @@ impl SamplerPage {
                 let mut plan = self.plan.clone();
                 plan.name = plan.name.trim().to_string();
                 send(Command::Sample(plan));
+            }
+            if ui
+                .add_enabled(free, egui::Button::new("Check the level"))
+                .on_hover_text(
+                    "Plays the lowest, middle and highest keys at the loudest velocity and says \
+                     whether to turn the gain down (clipping) or up (too quiet)",
+                )
+                .clicked()
+            {
+                send(Command::CheckLevel(self.plan.clone()));
             }
             if running && ui.button("Cancel").clicked() {
                 send(Command::CancelRender);

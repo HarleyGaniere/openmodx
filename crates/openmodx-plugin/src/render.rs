@@ -100,10 +100,12 @@ impl Renderer {
     pub fn sample(
         &self,
         plan: crate::sampler::Plan,
+        check: bool,
         out: Out,
         dir: PathBuf,
         then: Box<dyn FnOnce() + Send>,
     ) {
+        let plan = if check { plan.level_check() } else { plan };
         if self.progress().done.is_some() {
             return;
         }
@@ -112,7 +114,11 @@ impl Renderer {
         }
         self.cancel.store(false, Ordering::Relaxed);
         self.done.store(0f32.to_bits(), Ordering::Relaxed);
-        *self.message.lock().unwrap() = Some(format!("Sampling \"{}\"…", plan.name));
+        *self.message.lock().unwrap() = Some(if check {
+            "Checking the level…".to_string()
+        } else {
+            format!("Sampling \"{}\"…", plan.name)
+        });
         let (cancel, done, message) =
             (self.cancel.clone(), self.done.clone(), self.message.clone());
         let handle = std::thread::Builder::new()
@@ -124,6 +130,15 @@ impl Renderer {
                 })
                 .and_then(|(frames, rate)| {
                     let cuts = crate::sampler::cut(&plan, &frames, rate);
+                    if check {
+                        if cuts.is_empty() {
+                            return Err("Nothing sounded: check the synth plays on that channel \
+                                        and port, and where it's recorded from."
+                                .into());
+                        }
+                        let l = crate::sampler::level_of(&cuts);
+                        return Ok((dir.clone(), crate::sampler::advice(&l)));
+                    }
                     crate::sampler::write(&plan, &cuts, rate, &dir)
                 });
                 *message.lock().unwrap() = Some(match result {
