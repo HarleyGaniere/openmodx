@@ -245,6 +245,33 @@ pub struct Take {
 /// Reads a WAV file written by [`write_wav`], or any 16-bit or 32-bit
 /// float PCM WAV, into a take.
 pub fn read_take(path: &Path) -> Result<Take, String> {
+    let (samples, channels, rate) = read_samples(path)?;
+    let frames = samples.len() / channels;
+    let slices = frames.clamp(1, 2000);
+    let per = frames.div_ceil(slices).max(1);
+    let peaks = samples
+        .chunks(per * channels)
+        .map(|c| c.iter().fold(0f32, |m, s| m.max(s.abs())))
+        .collect();
+    Ok(Take {
+        path: path.to_path_buf(),
+        seconds: frames as f64 / rate as f64,
+        peaks,
+    })
+}
+
+/// A WAV file's audio as stereo frames (a mono file in both), and its rate.
+pub fn read_frames(path: &Path) -> Result<(Vec<[f32; 2]>, u32), String> {
+    let (samples, channels, rate) = read_samples(path)?;
+    let frames = samples
+        .chunks_exact(channels)
+        .map(|c| [c[0], c[if channels > 1 { 1 } else { 0 }]])
+        .collect();
+    Ok((frames, rate))
+}
+
+/// A WAV file's samples, interleaved, with its channels and rate.
+fn read_samples(path: &Path) -> Result<(Vec<f32>, usize, u32), String> {
     let mut bytes = Vec::new();
     std::fs::File::open(path)
         .and_then(|mut f| f.read_to_end(&mut bytes))
@@ -284,18 +311,7 @@ pub fn read_take(path: &Path) -> Result<Take, String> {
             .collect(),
         _ => return Err(bad()),
     };
-    let frames = samples.len() / channels;
-    let slices = frames.clamp(1, 2000);
-    let per = frames.div_ceil(slices).max(1);
-    let peaks = samples
-        .chunks(per * channels)
-        .map(|c| c.iter().fold(0f32, |m, s| m.max(s.abs())))
-        .collect();
-    Ok(Take {
-        path: path.to_path_buf(),
-        seconds: frames as f64 / rate as f64,
-        peaks,
-    })
+    Ok((samples, channels, rate))
 }
 
 pub use direct::{record as listen, Recording};

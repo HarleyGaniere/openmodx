@@ -47,6 +47,14 @@ pub struct TakeInfo {
     /// The Performance the MODX was playing when it was recorded.
     #[serde(default)]
     pub performance: String,
+    /// An audio take (a WAV file, the MODX rendered): played by the
+    /// plugin's output, not sent to the MODX.
+    #[serde(default)]
+    pub audio: bool,
+    /// Seconds at the start of an audio take to skip: the MODX's delay,
+    /// so it lines up with the notes it was rendered from.
+    #[serde(default)]
+    pub lead: f64,
 }
 
 /// A take placed on a lane.
@@ -64,6 +72,34 @@ pub struct Block {
     /// How much of the take it plays, in beats; `None` plays to its end.
     #[serde(default)]
     pub length: Option<f64>,
+    /// Its other takes, stacked as REAPER's takes are (the notes and what
+    /// the MODX made of them, say): one plays, the others wait.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alts: Vec<Alt>,
+}
+
+/// A take stacked in a block that isn't playing.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Alt {
+    pub take: TakeId,
+    /// Where it starts in its own beats compared with the playing take: 0
+    /// for a take rendered from the block's notes.
+    #[serde(default)]
+    pub shift: f64,
+}
+
+impl Block {
+    /// Every take in it, the playing one first.
+    pub fn takes(&self) -> impl Iterator<Item = TakeId> + '_ {
+        std::iter::once(self.take).chain(self.alts.iter().map(|a| a.take))
+    }
+
+    /// Its takes in the order they were made, as "Take 1/2" counts them.
+    pub fn sorted_takes(&self) -> Vec<TakeId> {
+        let mut t: Vec<TakeId> = self.takes().collect();
+        t.sort();
+        t
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -176,6 +212,7 @@ impl Arrangement {
             start: start.max(0.0),
             offset: 0.0,
             length: None,
+            alts: Vec::new(),
         });
         id
     }
@@ -210,6 +247,7 @@ impl Arrangement {
             start: at,
             offset: b.offset + into,
             length: Some(len - into),
+            alts: b.alts.clone(),
         });
         if let Some(first) = self.blocks.iter_mut().find(|x| x.id == id) {
             first.length = Some(into);
@@ -251,10 +289,140 @@ impl Arrangement {
         }
     }
 
-    /// Forgets a take and takes it off the lanes; its file stays.
+    /// Forgets a take and takes it off the lanes; its file stays. Blocks
+    /// it played in play their next take, or go when it was their only one.
     pub fn forget(&mut self, take: TakeId) {
         self.takes.retain(|t| t.id != take);
+        let ids: Vec<BlockId> = self
+            .blocks
+            .iter()
+            .filter(|b| b.take == take && !b.alts.is_empty())
+            .map(|b| b.id)
+            .collect();
+        for id in ids {
+            let next = self.blocks.iter().find(|b| b.id == id).unwrap().alts[0].take;
+            self.switch_take(id, next);
+        }
         self.blocks.retain(|b| b.take != take);
+        for b in &mut self.blocks {
+            b.alts.retain(|a| a.take != take);
+        }
+    }
+
+    /// Stacks blocks into one, as REAPER's "Implode items across tracks
+    /// into takes": the first (topmost, then earliest) keeps its place and
+    /// plays; the others' takes are stacked in it, lined up where they
+    /// were. Returns the block they're in.
+    pub fn implode(&mut self, ids: &[BlockId]) -> Option<BlockId> {
+        let mut picked: Vec<Block> = self
+            .blocks
+            .iter()
+            .filter(|b| ids.contains(&b.id))
+            .cloned()
+            .collect();
+        if picked.len() < 2 {
+            return None;
+        }
+        picked.sort_by(|a, b| a.lane.cmp(&b.lane).then(a.start.total_cmp(&b.start)));
+        let first = picked[0].clone();
+        let mut alts = first.alts.clone();
+        let mut end = self.end(&first);
+        for b in &picked[1..] {
+            let at = b.offset + (first.start - b.start) - first.offset;
+            for t in b.takes() {
+                let own = b.alts.iter().find(|a| a.take == t).map_or(0.0, |a| a.shift);
+                if t != first.take && !alts.iter().any(|a| a.take == t) {
+                    alts.push(Alt {
+                        take: t,
+                        shift: at + if t == b.take { 0.0 } else { own },
+                    });
+                }
+            }
+            end = end.max(self.end(b));
+        }
+        self.blocks
+            .retain(|b| !ids.contains(&b.id) || b.id == first.id);
+        let k = self.blocks.iter_mut().find(|b| b.id == first.id)?;
+        k.alts = alts;
+        k.length = Some(end - first.start);
+        Some(first.id)
+    }
+
+    /// Stacks `take` in block `id` and plays it, its start lined up with
+    /// the block's take's start.
+    pub fn stack(&mut self, id: BlockId, take: TakeId) {
+        let Some(b) = self.blocks.iter_mut().find(|b| b.id == id) else {
+            return;
+        };
+        if b.takes().any(|t| t == take) {
+            return;
+        }
+        b.alts.push(Alt { take, shift: 0.0 });
+        self.switch_take(id, take);
+    }
+
+    /// Plays another of a block's takes.
+    pub fn switch_take(&mut self, id: BlockId, take: TakeId) {
+        let Some(b) = self.blocks.iter_mut().find(|b| b.id == id) else {
+            return;
+        };
+        let Some(i) = b.alts.iter().position(|a| a.take == take) else {
+            return;
+        };
+        let now = b.alts.remove(i);
+        let old = b.take;
+        b.offset += now.shift;
+        b.take = now.take;
+        for a in &mut b.alts {
+            a.shift -= now.shift;
+        }
+        b.alts.insert(
+            i,
+            Alt {
+                take: old,
+                shift: -now.shift,
+            },
+        );
+    }
+
+    /// Plays a block's next take, as REAPER's T does.
+    pub fn next_take(&mut self, id: BlockId) {
+        let Some(b) = self.blocks.iter().find(|b| b.id == id) else {
+            return;
+        };
+        let order = b.sorted_takes();
+        if order.len() < 2 {
+            return;
+        }
+        let at = order.iter().position(|&t| t == b.take).unwrap_or(0);
+        self.switch_take(id, order[(at + 1) % order.len()]);
+    }
+
+    /// Puts each stacked take back in a block of its own, on the lanes
+    /// below (made when there aren't enough), as REAPER's "Explode takes".
+    pub fn explode(&mut self, id: BlockId) {
+        let Some(b) = self.blocks.iter().find(|b| b.id == id).cloned() else {
+            return;
+        };
+        for (n, a) in b.alts.iter().enumerate() {
+            let lane = b.lane + n + 1;
+            while self.lanes.len() <= lane {
+                self.add_lane();
+            }
+            let nid = self.next_id();
+            self.blocks.push(Block {
+                id: nid,
+                take: a.take,
+                lane,
+                start: b.start,
+                offset: (b.offset + a.shift).max(0.0),
+                length: b.length,
+                alts: Vec::new(),
+            });
+        }
+        if let Some(k) = self.blocks.iter_mut().find(|x| x.id == id) {
+            k.alts.clear();
+        }
     }
 
     /// Beats in a bar at the arrangement's own time signature.
@@ -323,7 +491,7 @@ pub fn schedule(arr: &Arrangement, mut load: impl FnMut(&TakeInfo) -> Option<Eve
         if lane.mute {
             continue;
         }
-        let Some(info) = arr.take(b.take) else {
+        let Some(info) = arr.take(b.take).filter(|t| !t.audio) else {
             continue;
         };
         let Some(events) = load(info) else {
@@ -509,6 +677,77 @@ mod tests {
         }
     }
 
+    fn info(id: TakeId, audio: bool) -> TakeInfo {
+        TakeInfo {
+            id,
+            name: format!("t{id}"),
+            file: PathBuf::from(format!("t{id}")),
+            beats: 8.0,
+            bpm: 120.0,
+            date: String::new(),
+            notes: 1,
+            channels: vec![0],
+            performance: String::new(),
+            audio,
+            lead: 0.0,
+        }
+    }
+
+    #[test]
+    fn stacked_takes_switch_split_and_go() {
+        let mut a = Arrangement {
+            lanes: vec![Lane::new("Keys")],
+            takes: vec![info(1, false), info(2, true)],
+            next_id: 10,
+            ..Default::default()
+        };
+        let b = a.place(1, 0, 4.0);
+        a.stack(b, 2);
+        let k = a.blocks[0].clone();
+        assert_eq!(
+            (k.take, k.alts.len()),
+            (2, 1),
+            "the audio plays once stacked"
+        );
+        // The audio doesn't go to the MODX; the notes do once switched to.
+        let load = |_: &TakeInfo| Some(vec![(0.0, vec![0x90, 60, 100])]);
+        assert!(schedule(&a, load).is_empty());
+        a.next_take(b);
+        assert_eq!(a.blocks[0].take, 1);
+        assert!(!schedule(&a, load).is_empty());
+        // Cut: both halves keep both takes.
+        let right = a.split(b, 6.0).unwrap();
+        assert!(a.blocks.iter().all(|x| x.takes().count() == 2));
+        a.next_take(right);
+        assert_eq!(a.blocks.iter().find(|x| x.id == right).unwrap().take, 2);
+        // Exploded: a block each, on a lane made below.
+        a.explode(right);
+        assert_eq!(a.lanes.len(), 2);
+        assert_eq!(a.blocks.len(), 3);
+        // Forgetting the audio leaves the notes playing.
+        a.forget(2);
+        assert!(a.blocks.iter().all(|x| x.take == 1 && x.alts.is_empty()));
+        assert_eq!(a.blocks.len(), 2);
+    }
+
+    #[test]
+    fn imploded_blocks_line_up() {
+        let mut a = Arrangement {
+            lanes: vec![Lane::new("A"), Lane::new("B")],
+            takes: vec![info(1, false), info(2, true)],
+            next_id: 10,
+            ..Default::default()
+        };
+        let x = a.place(1, 0, 4.0);
+        // One beat later on the lane below.
+        let y = a.place(2, 1, 5.0);
+        let k = a.implode(&[x, y]).unwrap();
+        assert_eq!(a.blocks.len(), 1);
+        a.switch_take(k, 2);
+        let b = &a.blocks[0];
+        assert_eq!((b.lane, b.start, b.offset), (0, 4.0, -1.0));
+    }
+
     #[test]
     fn writes_and_reads_a_take() {
         let mut r = rec();
@@ -547,6 +786,8 @@ mod tests {
     fn schedules_lanes_with_their_channels() {
         let mut arr = Arrangement::default();
         arr.takes.push(TakeInfo {
+            audio: false,
+            lead: 0.0,
             id: 7,
             name: "a".into(),
             file: "a.mid".into(),
@@ -587,6 +828,8 @@ mod tests {
     fn one_take() -> Arrangement {
         let mut arr = Arrangement::default();
         arr.takes.push(TakeInfo {
+            audio: false,
+            lead: 0.0,
             id: 100,
             name: "t".into(),
             file: PathBuf::from("t.mid"),

@@ -1875,6 +1875,8 @@ impl MidiEditor {
         let id = arr.next_id();
         let beats = rec.events.last().map_or(0.0, |e| e.0).max(self.take.beats);
         arr.takes.push(TakeInfo {
+            audio: false,
+            lead: 0.0,
             id,
             name: name.clone(),
             file: path.clone(),

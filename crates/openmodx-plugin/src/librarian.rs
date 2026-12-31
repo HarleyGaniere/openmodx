@@ -70,6 +70,8 @@ pub struct Librarian {
     picked: Option<PathBuf>,
     note: Option<String>,
     midi: HashMap<PathBuf, Option<MidiInfo>>,
+    /// Audio takes on the lanes, read once.
+    lane_audio: HashMap<PathBuf, Option<crate::render::Take>>,
     /// The project's audio takes, looked for now and then.
     audio: (Option<(PathBuf, Instant)>, Vec<Take>),
     /// Takes being dragged out of the window, so it's started once.
@@ -85,6 +87,7 @@ impl Default for Librarian {
             picked: None,
             note: None,
             midi: HashMap::new(),
+            lane_audio: HashMap::new(),
             audio: (None, Vec::new()),
             dragging_out: false,
         }
@@ -171,7 +174,21 @@ impl Librarian {
         };
         match self.scope {
             Scope::Project => {
-                for t in &arr.takes {
+                for t in arr.takes.iter().filter(|t| t.audio) {
+                    // An audio take on the lanes: listed as the project's.
+                    let a = self
+                        .lane_audio
+                        .entry(t.file.clone())
+                        .or_insert_with(|| crate::render::read_take(&t.file).ok())
+                        .clone();
+                    if let Some(a) = a {
+                        let mut row = audio_row(&a, t.performance.clone());
+                        row.name = t.name.clone();
+                        row.take = Some(t.id);
+                        rows.push(row);
+                    }
+                }
+                for t in arr.takes.iter().filter(|t| !t.audio) {
                     let info = self.midi_info(&t.file);
                     rows.push(Row {
                         kind: Kind::Midi,
@@ -189,7 +206,9 @@ impl Librarian {
                 }
                 let dir = arr.audio_dir(&state.folders);
                 for t in self.project_audio(&dir) {
-                    rows.push(audio_row(&t, String::new()));
+                    if !arr.takes.iter().any(|x| x.file == t.path) {
+                        rows.push(audio_row(&t, String::new()));
+                    }
                 }
             }
             Scope::Library => {

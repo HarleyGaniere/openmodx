@@ -156,6 +156,16 @@ through once building settles:
 - Sampling another synth (the Atelier on its own port, through the A/D
   Input and through another audio input).
 - Round robins and release samples in sfizz.
+- Stacked takes on the lanes, as REAPER's: pick a MIDI block, **Render
+  to a take** (the MODX plays it; the audio is stacked in the same block
+  and plays from the plugin's output, its first MODX-delay ms skipped so
+  it lines up). T or **Next take** switches between the notes and the
+  audio; cutting cuts both; **Explode** takes them apart; Shift+click
+  picks more blocks for **Implode N into takes**. Audio takes can be
+  dragged from the Librarian onto lanes too. Check: the audio lines up
+  with the notes (adjust MODX delay), no clicks while playing or
+  looping, the DAW's own tempo, and Theme → Audio takes in a colour of
+  their own.
 - The MIDI editor (double-click a take on a lane), now like REAPER's:
   drag on empty space to pick a group, Shift/Ctrl+click to add, click a
   key to pick that key's notes; drag notes (Ctrl+drag copies), drag

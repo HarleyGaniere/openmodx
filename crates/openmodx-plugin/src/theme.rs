@@ -51,8 +51,8 @@ pub struct Palette {
 #[serde(default)]
 pub struct Look {
     pub accent: Accent,
-    /// A colour of their own for one kind of take; not offered in
-    /// OpenMODX yet, where the lanes hold MIDI takes only.
+    /// A colour of their own for audio takes on the lanes; none draws
+    /// them in their lane's colour.
     pub own: Option<[u8; 3]>,
     /// Colours chosen in place of the usual ones, by name (a part, a
     /// lane).

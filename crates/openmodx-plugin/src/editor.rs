@@ -509,6 +509,19 @@ impl Editor {
                     self.look.accent = theme::Accent::Color(c);
                 }
             });
+            let mut own = self.look.own.is_some();
+            ui.horizontal(|ui| {
+                if ui
+                    .checkbox(&mut own, "Audio takes in a colour of their own")
+                    .on_hover_text("Off, audio takes on the lanes are in their lane's colour")
+                    .changed()
+                {
+                    self.look.own = own.then_some(theme::OWN_DEFAULT);
+                }
+                if let Some(c) = &mut self.look.own {
+                    egui::color_picker::color_edit_button_srgb(ui, c);
+                }
+            });
             ui.label(
                 RichText::new("Each lane's colour is changed from the square in its header.")
                     .small()

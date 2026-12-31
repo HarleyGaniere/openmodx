@@ -5,7 +5,7 @@
 //! `--page NAME` opens on another page; `--view library` shows every project's takes in the Librarian,
 //! `--search TEXT` searches the Performances, and
 //! `--ask` opens its store question, and `--monitor` the Monitor dialog;
-//! `--song` puts the play position in bar 6; `--notes` opens the MIDI editor on the first take. `--section common|effects|N` and
+//! `--song` puts the play position in bar 6; `--notes` opens the MIDI editor on the first take; `--stacked` stacks an audio take in the first block. `--section common|effects|N` and
 //! `--param-page NAME` open the Performance page on a Part and page.
 //!
 //!     cargo run -p openmodx-plugin --example preview
@@ -286,6 +286,8 @@ fn demo_lanes() -> Arc<Lanes> {
         std::fs::write(&file, rec.to_smf(name)).unwrap();
         let id = arr.next_id();
         arr.takes.push(TakeInfo {
+            audio: false,
+            lead: 0.0,
             id,
             name: name.into(),
             file,
@@ -297,6 +299,25 @@ fn demo_lanes() -> Arc<Lanes> {
             channels: rec.channels(),
         });
         arr.place(id, i, 0.0);
+    }
+    if flag("--stacked") {
+        // What the MODX might have made of the keys: a chord a bar, dying away.
+        let rate = 48_000u32;
+        let secs = 32.0 * 60.0 / 92.0 + 2.0;
+        let bar = 4.0 * 60.0 / 92.0;
+        let frames: Vec<[f32; 2]> = (0..(secs * rate as f64) as usize)
+            .map(|i| {
+                let t = i as f64 / rate as f64;
+                let into = t % bar;
+                let v = (t * 220.0 * std::f64::consts::TAU).sin() * 0.6 * (-into * 1.5).exp();
+                [v as f32, v as f32 * 0.9]
+            })
+            .collect();
+        let file = dir.join("Keys take 1 (MODX audio).wav");
+        openmodx_plugin::render::write_wav(&file, rate, &frames).unwrap();
+        let id = openmodx_plugin::lanes::import_audio(&mut arr, &file, 92.0).unwrap();
+        let first = arr.blocks[0].id;
+        arr.stack(first, id);
     }
     let lanes = Lanes::new(
         Arc::new(RwLock::new(arr)),

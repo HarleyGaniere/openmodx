@@ -51,6 +51,9 @@ pub struct DragTake {
     pub midi: bool,
 }
 
+/// An audio take's loudness to draw, and its length in seconds.
+type Peaks = (Arc<Vec<f32>>, f64);
+
 /// A take's notes in beats, to draw in its blocks: start, length, key.
 type Notes = Arc<Vec<(f64, f64, u8)>>;
 
@@ -70,6 +73,24 @@ pub struct LanesView {
     notes: HashMap<PathBuf, Option<Notes>>,
     /// A take let go over a lane: which, the lane and the beat.
     dropped: Option<(Arc<DragTake>, usize, f64)>,
+    /// Blocks picked as well, with Shift or Ctrl.
+    more: Vec<BlockId>,
+    /// Audio takes' loudness for drawing, and their seconds.
+    peaks: HashMap<PathBuf, Option<Peaks>>,
+    /// A block's notes being rendered, to stack the audio in it.
+    pending: Option<Pending>,
+}
+
+/// A render whose audio goes into a block as another take.
+struct Pending {
+    block: BlockId,
+    dir: PathBuf,
+    name: String,
+    since: std::time::SystemTime,
+    tempo: f64,
+    lead: f64,
+    performance: String,
+    running: bool,
 }
 
 impl LanesView {
@@ -104,6 +125,9 @@ impl LanesView {
             editor: None,
             notes: HashMap::new(),
             dropped: None,
+            more: Vec::new(),
+            peaks: HashMap::new(),
+            pending: None,
         }
     }
 
@@ -142,6 +166,113 @@ impl LanesView {
                 ))
             })
             .clone()
+    }
+
+    fn peaks(&mut self, path: &std::path::Path) -> Option<Peaks> {
+        self.peaks
+            .entry(path.to_path_buf())
+            .or_insert_with(|| {
+                crate::render::read_take(path)
+                    .ok()
+                    .map(|t| (Arc::new(t.peaks), t.seconds))
+            })
+            .clone()
+    }
+
+    /// Renders a block's notes through the MODX, to stack the audio in it
+    /// as another take once it's done.
+    fn render_take(
+        &mut self,
+        arr: &mut Arrangement,
+        id: BlockId,
+        state: &State,
+        tempo: f64,
+        send: &mut dyn FnMut(Command),
+    ) {
+        let Some(b) = arr.blocks.iter().find(|b| b.id == id).cloned() else {
+            return;
+        };
+        let Some(take) = arr.take(b.take).cloned().filter(|t| !t.audio) else {
+            return;
+        };
+        // The whole take from its start, so the audio lines up with it
+        // however the block is trimmed.
+        let mut one = arr.clone();
+        one.blocks = vec![crate::takes::Block {
+            start: 0.0,
+            offset: 0.0,
+            length: None,
+            alts: Vec::new(),
+            ..b.clone()
+        }];
+        for l in &mut one.lanes {
+            l.mute = false;
+        }
+        let name = format!("{} (MODX audio)", take.name);
+        let mut song = lanes::song(&one, tempo);
+        song.name = name.clone();
+        let dir = arr.audio_dir(&state.folders);
+        self.pending = Some(Pending {
+            block: id,
+            dir: dir.clone(),
+            name,
+            since: std::time::SystemTime::now(),
+            tempo,
+            lead: arr.delay_ms.max(0.0) / 1000.0,
+            performance: take.performance.clone(),
+            running: false,
+        });
+        send(Command::Render {
+            song: Arc::new(song),
+            dir: Some(dir),
+        });
+    }
+
+    /// Stacks a finished render in its block.
+    fn finish_render(&mut self, arr: &mut Arrangement, state: &State) {
+        let Some(p) = &mut self.pending else { return };
+        if state.render.done.is_some() {
+            p.running = true;
+            return;
+        }
+        if !p.running {
+            if p.since.elapsed().is_ok_and(|e| e.as_secs() > 15) {
+                self.pending = None;
+            }
+            return;
+        }
+        let found = std::fs::read_dir(&p.dir).ok().and_then(|d| {
+            d.flatten()
+                .filter(|e| e.path().extension().is_some_and(|x| x == "wav"))
+                .filter(|e| {
+                    e.path()
+                        .file_stem()
+                        .is_some_and(|s| s.to_string_lossy().starts_with(&p.name))
+                })
+                .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+                .filter(|(m, _)| *m >= p.since)
+                .max_by_key(|(m, _)| *m)
+                .map(|(_, path)| path)
+        });
+        let p = self.pending.take().unwrap();
+        let Some(path) = found else {
+            // Cancelled, or it failed: the render's own message says why.
+            return;
+        };
+        match lanes::import_audio(arr, &path, p.tempo) {
+            Ok(id) => {
+                if let Some(t) = arr.takes.iter_mut().find(|t| t.id == id) {
+                    t.lead = p.lead;
+                    t.performance = p.performance.clone();
+                }
+                arr.stack(p.block, id);
+                self.lanes.say(Some(format!(
+                    "\"{}\" is stacked in its block and plays now; T switches back to the notes.",
+                    p.name
+                )));
+            }
+            Err(e) => self.lanes.say(Some(e)),
+        }
     }
 
     pub fn ui(&mut self, ui: &mut Ui, state: &State, send: &mut dyn FnMut(Command), pal: &Palette) {
@@ -249,13 +380,15 @@ impl LanesView {
             );
         }
 
-        // A take let go over a lane goes there (MIDI takes; audio can only
-        // go out to the DAW for now).
+        self.finish_render(&mut arr, state);
+        // A take let go over a lane goes there: MIDI takes play on the MODX,
+        // audio takes from the plugin's output.
         if let Some((drag, lane, beat)) = self.dropped.take() {
-            if drag.midi {
+            {
                 let id = match drag.take {
                     Some(id) => Ok(id),
-                    None => crate::lanes::import(&mut arr, &state.folders, &drag.path),
+                    None if drag.midi => crate::lanes::import(&mut arr, &state.folders, &drag.path),
+                    None => crate::lanes::import_audio(&mut arr, &drag.path, st.tempo),
                 };
                 match id {
                     Ok(id) => {
@@ -265,10 +398,6 @@ impl LanesView {
                     }
                     Err(e) => self.lanes.say(Some(e)),
                 }
-            } else {
-                self.lanes.say(Some(
-                    "Audio takes go onto the DAW's tracks: drag them out of the window.".into(),
-                ));
             }
         }
 
@@ -316,6 +445,12 @@ impl LanesView {
                 if let Some(new) = arr.split(id, st.pos) {
                     self.picked = Some(new);
                 }
+            }
+        }
+        // T plays the picked blocks' next take, as REAPER's T.
+        if ui.input(|i| i.key_pressed(egui::Key::T)) && keys {
+            for id in self.picked.iter().chain(self.more.iter()) {
+                arr.next_take(*id);
             }
         }
         // Delete takes the picked block off its lane.
@@ -434,27 +569,6 @@ impl LanesView {
             if rendering && ui.button("Cancel").clicked() {
                 send(Command::CancelRender);
             }
-            if let Some(id) = self.picked {
-                let inside = arr
-                    .blocks
-                    .iter()
-                    .find(|b| b.id == id)
-                    .is_some_and(|b| st.pos > b.start && st.pos < arr.end(b));
-                if ui
-                    .add_enabled(inside, egui::Button::new("Split"))
-                    .on_hover_text("Split the picked take at the playhead (S)")
-                    .on_disabled_hover_text("Put the playhead inside the picked take to split it")
-                    .clicked()
-                {
-                    if let Some(new) = arr.split(id, st.pos) {
-                        self.picked = Some(new);
-                    }
-                }
-                if ui.button("Delete").on_hover_text("Take the picked take off its lane").clicked() {
-                    arr.blocks.retain(|b| b.id != id);
-                    self.picked = None;
-                }
-            }
             ui.label(RichText::new("MODX delay").color(pal.dim))
                 .on_hover_text(
                     "How much later the MODX is heard than the DAW's own audio: the lanes \
@@ -520,6 +634,85 @@ impl LanesView {
                 ui.label(RichText::new(what).color(pal.dim));
             });
         });
+        // What can be done with the picked block, on a row of its own.
+        if self.picked.is_some() {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Picked").color(pal.dim));
+                if let Some(id) = self.picked {
+                    let inside = arr
+                        .blocks
+                        .iter()
+                        .find(|b| b.id == id)
+                        .is_some_and(|b| st.pos > b.start && st.pos < arr.end(b));
+                    if ui
+                        .add_enabled(inside, egui::Button::new("Split"))
+                        .on_hover_text("Split the picked take at the playhead (S)")
+                        .on_disabled_hover_text("Put the playhead inside the picked take to split it")
+                        .clicked()
+                    {
+                        if let Some(new) = arr.split(id, st.pos) {
+                            self.picked = Some(new);
+                        }
+                    }
+                    if ui.button("Delete").on_hover_text("Take the picked take off its lane").clicked() {
+                        arr.blocks.retain(|b| b.id != id);
+                        self.picked = None;
+                    }
+                    let b = arr.blocks.iter().find(|b| b.id == id).cloned();
+                    let midi = b
+                        .as_ref()
+                        .and_then(|b| arr.take(b.take))
+                        .is_some_and(|t| !t.audio);
+                    let can = midi && state.port.is_some() && state.render.done.is_none();
+                    if ui
+                        .add_enabled(can, egui::Button::new("Render to a take"))
+                        .on_hover_text(
+                            "Plays the picked take's notes into the MODX and stacks what it \
+                             sounds like in the same block, as REAPER's \"Apply track FX as new \
+                             take\": T switches between the notes and the audio",
+                        )
+                        .clicked()
+                    {
+                        self.render_take(arr, id, state, st.tempo, send);
+                    }
+                    if let Some(b) = b.filter(|b| !b.alts.is_empty()) {
+                        let order = b.sorted_takes();
+                        let n = order.iter().position(|&t| t == b.take).unwrap_or(0) + 1;
+                        if ui
+                            .button(format!("Next take ({n}/{})", order.len()))
+                            .on_hover_text("Play the block's next take (T)")
+                            .clicked()
+                        {
+                            arr.next_take(id);
+                        }
+                        if ui
+                            .button("Explode")
+                            .on_hover_text("Each take back in a block of its own, on the lanes below")
+                            .clicked()
+                        {
+                            arr.explode(id);
+                        }
+                    }
+                    if !self.more.is_empty() {
+                        let mut ids = vec![id];
+                        ids.extend(self.more.iter().copied().filter(|m| *m != id));
+                        if ui
+                            .button(format!("Implode {} into takes", ids.len()))
+                            .on_hover_text(
+                                "As REAPER's \"Implode items across tracks into takes\": the \
+                                 picked blocks become one, on the topmost lane, with a take for each",
+                            )
+                            .clicked()
+                        {
+                            if let Some(k) = arr.implode(&ids) {
+                                self.picked = Some(k);
+                                self.more.clear();
+                            }
+                        }
+                    }
+                }
+            });
+        }
     }
 
     fn ruler(&self, ui: &Ui, track: Rect, span: f64, bar: f64, arr: &Arrangement, pal: &Palette) {
@@ -708,8 +901,12 @@ impl LanesView {
                     rect.bottom() - 3.0,
                 ),
             );
-            let picked = self.picked == Some(id);
+            let picked = self.picked == Some(id) || self.more.contains(&id);
             let muted = arr.lanes[i].mute;
+            let color = match pal.own {
+                Some(c) if take.audio => c,
+                _ => color,
+            };
             let fill = color.gamma_multiply(if muted { 0.25 } else { 0.55 });
             p.rect_filled(r, 3.0, fill);
             if picked {
@@ -742,23 +939,65 @@ impl LanesView {
                     );
                 }
             }
+            // An audio take's sound.
+            if take.audio {
+                if let Some((peaks, secs)) = self.peaks(&take.file) {
+                    let inner = Rect::from_min_max(
+                        Pos2::new(r.left() + 1.0, r.top() + 15.0),
+                        r.right_bottom() - egui::vec2(1.0, 2.0),
+                    );
+                    let mid = inner.center().y;
+                    let clip = ui.clip_rect();
+                    let mut x = inner.left().max(clip.left());
+                    while x < inner.right().min(clip.right()) {
+                        let sec = (beat_of(x) - b.start + b.offset) * 60.0 / take.bpm.max(1.0)
+                            + take.lead;
+                        let k = (sec / secs.max(1e-6) * peaks.len() as f64) as isize;
+                        if k >= 0 && (k as usize) < peaks.len() {
+                            let h = peaks[k as usize].min(1.0) * inner.height() / 2.0;
+                            p.line_segment(
+                                [Pos2::new(x, mid - h), Pos2::new(x, mid + h)],
+                                Stroke::new(1.0_f32, pal.text.gamma_multiply(0.75)),
+                            );
+                        }
+                        x += 1.5;
+                    }
+                }
+            }
+            let label = if b.alts.is_empty() {
+                take.name.clone()
+            } else {
+                let order = b.sorted_takes();
+                let n = order.iter().position(|&t| t == b.take).unwrap_or(0) + 1;
+                format!("Take {n}/{}: {}", order.len(), take.name)
+            };
             p.text(
                 r.left_top() + egui::vec2(4.0, 2.0),
                 egui::Align2::LEFT_TOP,
-                &take.name,
+                label,
                 egui::FontId::proportional(11.0),
                 pal.text,
             );
             let resp = ui
                 .interact(r, ui.id().with(("block", id)), Sense::click_and_drag())
-                .on_hover_text(format!(
-                    "{}\n{:.1} bars, {} notes, recorded {}\n{}\nDouble-click to edit its notes",
-                    take.name,
-                    arr.len(&b) / arr.bar_beats(),
-                    take.notes,
-                    take.date,
-                    short(&take.file)
-                ));
+                .on_hover_text(if take.audio {
+                    format!(
+                        "{}\n{:.1} bars of audio, made {}\n{}\nPlayed from the plugin's output; T switches takes",
+                        take.name,
+                        arr.len(&b) / arr.bar_beats(),
+                        take.date,
+                        short(&take.file)
+                    )
+                } else {
+                    format!(
+                        "{}\n{:.1} bars, {} notes, recorded {}\n{}\nDouble-click to edit its notes; Shift+click picks more",
+                        take.name,
+                        arr.len(&b) / arr.bar_beats(),
+                        take.notes,
+                        take.date,
+                        short(&take.file)
+                    )
+                });
             // Its edges trim it.
             let edge = |x: f32| {
                 if x - r.left() < EDGE && r.width() > 3.0 * EDGE {
@@ -774,11 +1013,24 @@ impl LanesView {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
                 }
             }
-            if resp.clicked() || resp.drag_started() {
+            let add = ui.input(|i| i.modifiers.shift || i.modifiers.command);
+            if resp.clicked() && add && self.picked.is_some() && self.picked != Some(id) {
+                // Shift or Ctrl+click picks it as well, or lets it go.
+                if let Some(k) = self.more.iter().position(|m| *m == id) {
+                    self.more.remove(k);
+                } else {
+                    self.more.push(id);
+                }
+            } else if resp.clicked() || (resp.drag_started() && !self.more.contains(&id)) {
                 self.picked = Some(id);
+                self.more.clear();
                 self.lane = i;
             }
-            if resp.double_clicked() {
+            if resp.double_clicked() && take.audio {
+                self.lanes.say(Some(
+                    "That's an audio take: its notes are in the block's other take (T).".into(),
+                ));
+            } else if resp.double_clicked() {
                 match crate::midi_editor::MidiEditor::open(id, &take) {
                     Ok(ed) => self.editor = Some(ed),
                     Err(e) => self.lanes.say(Some(e)),

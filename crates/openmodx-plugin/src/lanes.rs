@@ -165,6 +165,119 @@ struct Shared {
     quit: AtomicBool,
     /// The Performance being played, noted with each take.
     performance: Mutex<String>,
+    /// Where the lanes are playing, for the audio thread.
+    play: Clock,
+    /// The audio takes playing on the lanes, for the audio thread.
+    audio: Mutex<Arc<Vec<AudioItem>>>,
+}
+
+/// An audio take placed on a lane, ready for the audio thread.
+pub struct AudioItem {
+    /// Where it starts and how long it plays, in beats.
+    start: f64,
+    len: f64,
+    /// Seconds into its audio at its start.
+    from: f64,
+    frames: Arc<Vec<[f32; 2]>>,
+    rate: f64,
+}
+
+/// Audio takes' frames, by file.
+type Wavs = HashMap<PathBuf, Option<(Arc<Vec<[f32; 2]>>, u32)>>;
+
+/// Plays the lanes' audio takes into the plugin's output, following where
+/// the lanes play: owned by the audio thread.
+#[derive(Default)]
+pub struct AudioOut {
+    /// Where it is, in beats, while playing.
+    pos: Option<f64>,
+}
+
+impl AudioOut {
+    /// Adds the audio takes playing now to `out` (left and right), at
+    /// `rate` frames a second. No allocation; no lock is waited for.
+    pub fn mix(&mut self, lanes: &Lanes, out: &mut [&mut [f32]], rate: f32) {
+        let Some(h) = lanes.shared.play.load().filter(|h| h.playing) else {
+            self.pos = None;
+            return;
+        };
+        let Ok(items) = lanes.shared.audio.try_lock().map(|a| a.clone()) else {
+            return;
+        };
+        let n = out.first().map_or(0, |c| c.len());
+        let per = h.tempo.max(1.0) / 60.0 / rate as f64;
+        // Follow the lanes' clock; small differences are eased out, a jump
+        // (a locate, a loop) is followed at once.
+        let pos = match self.pos {
+            Some(p) if (p - h.pos).abs() < 0.05 * h.tempo / 60.0 => p + (h.pos - p) * 0.02,
+            _ => h.pos,
+        };
+        let end = pos + per * n as f64;
+        let bps = h.tempo.max(1.0) / 60.0;
+        for it in items.iter() {
+            if it.start >= end || it.start + it.len <= pos {
+                continue;
+            }
+            for i in 0..n {
+                let beat = pos + per * i as f64;
+                if beat < it.start || beat >= it.start + it.len {
+                    continue;
+                }
+                let f = ((beat - it.start) / bps + it.from) * it.rate;
+                if f < 0.0 {
+                    continue;
+                }
+                let k = f as usize;
+                let (Some(a), b) = (it.frames.get(k), it.frames.get(k + 1)) else {
+                    continue;
+                };
+                let b = b.unwrap_or(a);
+                let t = (f - k as f64) as f32;
+                for (c, ch) in out.iter_mut().enumerate().take(2) {
+                    ch[i] += a[c] + (b[c] - a[c]) * t;
+                }
+            }
+        }
+        self.pos = Some(end);
+    }
+}
+
+/// The audio takes on unmuted lanes, read from their files (once each).
+fn audio_items(arr: &Arrangement, wavs: &mut Wavs) -> Vec<AudioItem> {
+    let used: Vec<PathBuf> = arr
+        .takes
+        .iter()
+        .filter(|t| t.audio)
+        .map(|t| t.file.clone())
+        .collect();
+    wavs.retain(|k, _| used.contains(k));
+    let mut out = Vec::new();
+    for b in &arr.blocks {
+        if arr.lanes.get(b.lane).is_none_or(|l| l.mute) {
+            continue;
+        }
+        let Some(t) = arr.take(b.take).filter(|t| t.audio) else {
+            continue;
+        };
+        let wav = wavs
+            .entry(t.file.clone())
+            .or_insert_with(|| {
+                crate::render::read_frames(&t.file)
+                    .ok()
+                    .map(|(f, r)| (Arc::new(f), r))
+            })
+            .clone();
+        let Some(wav) = wav else { continue };
+        let frames = wav.0.clone();
+        out.push(AudioItem {
+            start: b.start,
+            len: arr.len(b),
+            from: b.offset * 60.0 / t.bpm.max(1.0) + t.lead,
+            frames,
+            rate: wav.1 as f64,
+        });
+    }
+    out
 }
 
 pub struct Lanes {
@@ -203,6 +316,8 @@ impl Lanes {
                 status: Mutex::new(status),
                 quit: AtomicBool::new(false),
                 performance: Mutex::new(String::new()),
+                play: Clock::default(),
+                audio: Mutex::new(Arc::new(Vec::new())),
             }),
             thread: Mutex::new(None),
         }
@@ -353,6 +468,7 @@ struct Engine {
     schedule: Events,
     /// Takes' events, by file, as last read.
     cache: HashMap<PathBuf, Events>,
+    wavs: Wavs,
     /// The next event of `schedule` to send.
     next: usize,
     last: Option<f64>,
@@ -372,6 +488,7 @@ impl Engine {
             gen: 0,
             schedule: Vec::new(),
             cache: HashMap::new(),
+            wavs: HashMap::new(),
             next: 0,
             last: None,
             sounding: Vec::new(),
@@ -428,6 +545,7 @@ impl Engine {
             }
             cache.get(&t.file).cloned()
         });
+        *self.sh.audio.lock().unwrap() = Arc::new(audio_items(&arr, &mut self.wavs));
         // Carry on from where it is.
         let pos = self.last.unwrap_or(0.0);
         self.next = self.schedule.partition_point(|e| e.0 < pos);
@@ -492,6 +610,7 @@ impl Engine {
 
         self.record(pos, playing, tempo, now);
 
+        self.sh.play.store(tempo, sig, pos, playing);
         let mut s = self.sh.status.lock().unwrap();
         s.pos = pos;
         s.playing = playing;
@@ -607,6 +726,8 @@ pub fn keep(
         std::fs::write(&copy, &bytes).map_err(|e| format!("{}: {e}", copy.display()))?;
         let id: TakeId = a.next_id();
         a.takes.push(TakeInfo {
+            audio: false,
+            lead: 0.0,
             id,
             name: name.clone(),
             file: path,
@@ -633,6 +754,37 @@ pub fn keep(
 
 /// Adds a MIDI file to the project as a take: copied into the project's
 /// folder unless it's there already.
+/// Lists an audio file (a render, say) as one of the arrangement's takes,
+/// its length in beats at `tempo`. The file stays where it is.
+pub fn import_audio(
+    a: &mut Arrangement,
+    file: &std::path::Path,
+    tempo: f64,
+) -> Result<TakeId, String> {
+    if let Some(t) = a.takes.iter().find(|t| t.file == file) {
+        return Ok(t.id);
+    }
+    let take = crate::render::read_take(file)?;
+    let id = a.next_id();
+    a.takes.push(TakeInfo {
+        audio: true,
+        lead: 0.0,
+        id,
+        name: file
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Audio".into()),
+        file: file.to_path_buf(),
+        beats: take.seconds * tempo.max(1.0) / 60.0,
+        bpm: tempo.max(1.0),
+        date: library::now(),
+        notes: 0,
+        channels: Vec::new(),
+        performance: String::new(),
+    });
+    Ok(id)
+}
+
 pub fn import(
     a: &mut Arrangement,
     folders: &Folders,
@@ -664,6 +816,8 @@ pub fn import(
     channels.sort();
     channels.dedup();
     a.takes.push(TakeInfo {
+        audio: false,
+        lead: 0.0,
         id,
         name,
         file: path,
@@ -699,6 +853,45 @@ pub fn song(arr: &Arrangement, tempo: f64) -> Song {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audio_takes_play_into_the_output_where_they_sit() {
+        let dir = std::env::temp_dir().join(format!("openmodx-laneaudio-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("a.wav");
+        // One second at 1000 frames a second: 0.5 throughout.
+        crate::render::write_wav(&wav, 1000, &vec![[0.5, 0.25]; 1000]).unwrap();
+        let mut arr = Arrangement {
+            lanes: vec![takes::Lane::new("A")],
+            ..Default::default()
+        };
+        let id = import_audio(&mut arr, &wav, 120.0).unwrap();
+        assert_eq!(arr.take(id).unwrap().beats, 2.0);
+        arr.place(id, 0, 4.0);
+        let lanes = Lanes::new(
+            Arc::new(RwLock::new(arr.clone())),
+            Arc::new(Clock::default()),
+            Arc::new(Tap::default()),
+        );
+        *lanes.shared.audio.lock().unwrap() = Arc::new(audio_items(&arr, &mut HashMap::new()));
+        let mut out = AudioOut::default();
+        let (mut l, mut r) = (vec![0.0f32; 100], vec![0.0f32; 100]);
+        // Before it: nothing.
+        lanes.shared.play.store(120.0, (4, 4), 3.0, true);
+        out.mix(&lanes, &mut [&mut l, &mut r], 1000.0);
+        assert!(l.iter().all(|x| *x == 0.0));
+        // Inside it: its sound, both channels.
+        lanes.shared.play.store(120.0, (4, 4), 4.5, true);
+        out.mix(&lanes, &mut [&mut l, &mut r], 1000.0);
+        assert!((l[50] - 0.5).abs() < 1e-6 && (r[50] - 0.25).abs() < 1e-6);
+        // Stopped: nothing more.
+        let mut l2 = vec![0.0f32; 100];
+        let mut r2 = vec![0.0f32; 100];
+        lanes.shared.play.store(120.0, (4, 4), 4.5, false);
+        out.mix(&lanes, &mut [&mut l2, &mut r2], 1000.0);
+        assert!(l2.iter().all(|x| *x == 0.0));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn the_clock_moves_on_while_playing() {

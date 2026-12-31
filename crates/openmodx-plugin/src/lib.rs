@@ -49,6 +49,9 @@ pub struct OpenModxPlugin {
     /// Where the DAW is, from the audio thread, for the lanes.
     clock: Arc<lanes::Clock>,
     lanes: Arc<lanes::Lanes>,
+    /// The lanes' audio takes, played into the output.
+    lane_audio: lanes::AudioOut,
+    rate: f32,
     /// MIDI In: the thread sending on to the MODX, and the way to it.
     thru: Option<(thru::Thru, thru::Sender)>,
     /// What MIDI In sees, for its dialog.
@@ -108,6 +111,8 @@ impl Default for OpenModxPlugin {
             audition: Arc::default(),
             clock,
             lanes,
+            lane_audio: Default::default(),
+            rate: 48_000.0,
             thru: None,
             thru_status: Arc::default(),
         }
@@ -175,6 +180,7 @@ impl Plugin for OpenModxPlugin {
         _context: &mut impl InitContext<Self>,
     ) -> bool {
         self.audition.set_rate(config.sample_rate);
+        self.rate = config.sample_rate;
         self.start_modx();
         // The monitor is as last chosen in any project, not as this one was
         // saved.
@@ -246,6 +252,9 @@ impl Plugin for OpenModxPlugin {
         // The audio passes through untouched, with the Editor's audition
         // added.
         self.audition.mix(buffer.as_slice());
+        // And the lanes' audio takes.
+        self.lane_audio
+            .mix(&self.lanes, buffer.as_slice(), self.rate);
         ProcessStatus::Normal
     }
 }
