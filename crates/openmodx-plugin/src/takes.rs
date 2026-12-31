@@ -75,6 +75,9 @@ pub struct Lane {
     /// The channel it plays on and records, 0..15; `None` keeps each
     /// event's own and records every channel.
     pub channel: Option<u8>,
+    /// A colour chosen for it; none takes the next of the usual ones.
+    #[serde(default)]
+    pub color: Option<[u8; 3]>,
 }
 
 impl Lane {
@@ -84,6 +87,7 @@ impl Lane {
             mute: false,
             rec: false,
             channel: None,
+            color: None,
         }
     }
 

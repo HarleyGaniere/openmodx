@@ -156,6 +156,9 @@ through once building settles:
 - Sampling another synth (the Atelier on its own port, through the A/D
   Input and through another audio input).
 - Round robins and release samples in sfizz.
+- Colours: Menu → Theme → Accent colour (the first swatch follows the
+  desktop, e.g. "Accent color from wallpaper"); each lane's colour
+  square in its header. The accent is kept in ~/.config/openmodx/colors.json.
 - The lanes' transport as REAPER's: Go to start (Home), Go to end (End),
   Play, Pause (goes on from where it is), Stop (back to where Play was
   pressed, again to the start; Space), Record, Loop.

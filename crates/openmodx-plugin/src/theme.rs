@@ -41,6 +41,148 @@ pub struct Palette {
     pub hover: Color32,
     pub playhead: Color32,
     pub cursor: Color32,
+    /// A colour of their own for one kind of take (wet takes, audio
+    /// takes), when it's asked for.
+    pub own: Option<Color32>,
+}
+
+/// The accent colour and the takes' own colour; saved with the project.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Look {
+    pub accent: Accent,
+    /// A colour of their own for one kind of take; not offered in
+    /// OpenMODX yet, where the lanes hold MIDI takes only.
+    pub own: Option<[u8; 3]>,
+    /// Colours chosen in place of the usual ones, by name (a part, a
+    /// lane).
+    pub colors: std::collections::BTreeMap<String, [u8; 3]>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Accent {
+    /// The desktop's accent colour, as Plasma keeps it (from the
+    /// wallpaper too).
+    #[default]
+    Desktop,
+    Color([u8; 3]),
+}
+
+/// Plasma's accent colours, as its Colors page offers them.
+pub const ACCENTS: [(&str, [u8; 3]); 10] = [
+    ("Magenta", [0xE9, 0x3A, 0x9A]),
+    ("Red", [0xE9, 0x3D, 0x58]),
+    ("Orange", [0xE9, 0x64, 0x3A]),
+    ("Yellow", [0xE8, 0xCB, 0x2D]),
+    ("Green", [0x3D, 0xD4, 0x25]),
+    ("Teal", [0x00, 0xD3, 0xB8]),
+    ("Blue", [0x3D, 0xAE, 0xE9]),
+    ("Purple", [0xB8, 0x75, 0xDC]),
+    ("Violet", [0x92, 0x6E, 0xE4]),
+    ("Gray", [0x68, 0x6B, 0x6F]),
+];
+
+/// The default for the takes' own colour: Plasma's magenta.
+pub const OWN_DEFAULT: [u8; 3] = [0xE9, 0x3A, 0x9A];
+
+pub fn rgb(c: [u8; 3]) -> Color32 {
+    Color32::from_rgb(c[0], c[1], c[2])
+}
+
+/// The desktop's accent colour from KDE's settings (`kdeglobals`:
+/// `AccentColor`, else the selection colour), looked at every few
+/// seconds so a change on the desktop shows; Breeze blue without one.
+pub fn desktop_accent() -> Color32 {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static SEEN: Mutex<Option<(Instant, Color32)>> = Mutex::new(None);
+    let mut seen = SEEN.lock().unwrap();
+    if let Some((at, c)) = *seen {
+        if at.elapsed() < Duration::from_secs(3) {
+            return c;
+        }
+    }
+    let c = read_kdeglobals().unwrap_or(HIGHLIGHT);
+    *seen = Some((Instant::now(), c));
+    c
+}
+
+fn read_kdeglobals() -> Option<Color32> {
+    let dir = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config"))
+        })?;
+    let text = std::fs::read_to_string(dir.join("kdeglobals")).ok()?;
+    kde_accent(&text)
+}
+
+/// The accent in a `kdeglobals` file's text.
+pub fn kde_accent(text: &str) -> Option<Color32> {
+    let mut group = "";
+    let (mut accent, mut selection) = (None, None);
+    let parse = |v: &str| -> Option<Color32> {
+        let n: Vec<u8> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+        (n.len() >= 3).then(|| Color32::from_rgb(n[0], n[1], n[2]))
+    };
+    for line in text.lines().map(str::trim) {
+        if let Some(g) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            group = g;
+        } else if let Some((k, v)) = line.split_once('=') {
+            match (group, k.trim()) {
+                ("General", "AccentColor") => accent = parse(v),
+                ("Colors:Selection", "BackgroundNormal") => selection = parse(v),
+                _ => {}
+            }
+        }
+    }
+    accent.or(selection)
+}
+
+fn look_file() -> Option<std::path::PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config"))
+        })?;
+    Some(base.join("openmodx").join("colors.json"))
+}
+
+impl Look {
+    /// The colours chosen last, kept for every project.
+    pub fn load() -> Look {
+        look_file()
+            .and_then(|f| std::fs::read(f).ok())
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    /// Keeps the colours for next time: written beside the file, then
+    /// moved over it, so a crash leaves the old one whole.
+    pub fn save(&self) {
+        let Some(f) = look_file() else { return };
+        let Some(dir) = f.parent() else { return };
+        let _ = std::fs::create_dir_all(dir);
+        let tmp = f.with_extension("json.tmp");
+        if let Ok(b) = serde_json::to_vec_pretty(self) {
+            if std::fs::write(&tmp, b).is_ok() {
+                let _ = std::fs::rename(&tmp, &f);
+            }
+        }
+    }
+
+    /// The colour chosen for `name`, or `usual`.
+    pub fn color(&self, name: &str, usual: Color32) -> Color32 {
+        self.colors.get(name).copied().map(rgb).unwrap_or(usual)
+    }
+
+    pub fn accent_color(&self) -> Color32 {
+        match self.accent {
+            Accent::Desktop => desktop_accent(),
+            Accent::Color(c) => rgb(c),
+        }
+    }
 }
 
 const HIGHLIGHT: Color32 = Color32::from_rgb(61, 174, 233);
@@ -81,6 +223,7 @@ impl Theme {
                 hover: Color32::from_rgb(222, 239, 249),
                 playhead: NEUTRAL,
                 cursor: Color32::from_rgb(41, 128, 185),
+                own: None,
             },
             Theme::Dark => Palette {
                 dark: true,
@@ -98,8 +241,33 @@ impl Theme {
                 hover: Color32::from_rgb(30, 52, 66),
                 playhead: NEUTRAL,
                 cursor: Color32::from_rgb(93, 190, 240),
+                own: None,
             },
         }
+    }
+}
+
+impl Theme {
+    /// The palette with `look`'s accent and own colour.
+    pub fn palette_with(self, look: &Look) -> Palette {
+        let mut p = self.palette();
+        let a = look.accent_color();
+        p.accent = a;
+        // Dark text on a light accent (yellow, teal), as Plasma does.
+        let light = 0.299 * a.r() as f32 + 0.587 * a.g() as f32 + 0.114 * a.b() as f32 > 170.0;
+        p.on_accent = if light {
+            Color32::from_rgb(35, 38, 41)
+        } else {
+            Color32::WHITE
+        };
+        p.hover = Palette::mix(p.view, a, if p.dark { 0.2 } else { 0.17 });
+        p.cursor = if p.dark {
+            Palette::mix(a, Color32::WHITE, 0.25)
+        } else {
+            Palette::mix(a, Color32::BLACK, 0.25)
+        };
+        p.own = look.own.map(rgb);
+        p
     }
 }
 
@@ -145,8 +313,7 @@ pub fn get(ctx: &Context) -> Palette {
 }
 
 /// Sets the palette and egui's widget look for this frame.
-pub fn apply(ctx: &Context, theme: Theme) {
-    let pal = theme.palette();
+pub fn apply(ctx: &Context, pal: Palette) {
     if ctx.data(|d| d.get_temp::<Palette>(id())) == Some(pal) {
         return;
     }
@@ -204,6 +371,27 @@ pub fn apply(ctx: &Context, theme: Theme) {
     ctx.set_visuals(v);
 }
 
+/// A round colour swatch, ringed when chosen.
+pub fn swatch(ui: &mut egui::Ui, c: Color32, chosen: bool, tip: &str) -> egui::Response {
+    let (r, resp) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::click());
+    let p = ui.painter();
+    if chosen {
+        p.circle_stroke(
+            r.center(),
+            9.5,
+            Stroke::new(2.0_f32, ui.visuals().text_color()),
+        );
+    } else if resp.hovered() {
+        p.circle_stroke(
+            r.center(),
+            9.5,
+            Stroke::new(1.0_f32, ui.visuals().text_color()),
+        );
+    }
+    p.circle_filled(r.center(), 7.0, c);
+    resp.on_hover_text(tip)
+}
+
 /// Noto Sans (Plasma's font) when one of the usual places has it, and
 /// Plasma-like text sizes. Called once when the window opens.
 pub fn load_fonts(ctx: &Context) {
@@ -238,4 +426,32 @@ pub fn load_fonts(ctx: &Context) {
         s.spacing.button_padding = egui::vec2(8.0, 3.0);
         s.spacing.interact_size.y = 24.0;
     });
+}
+
+#[cfg(test)]
+mod look_tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_accent_from_kdeglobals() {
+        let t = "[Colors:Selection]\nBackgroundNormal=61,174,233\n\n[General]\nAccentColor=233,100,58\n";
+        assert_eq!(kde_accent(t), Some(Color32::from_rgb(233, 100, 58)));
+        let t = "[Colors:Selection]\nBackgroundNormal=61,174,233\n";
+        assert_eq!(kde_accent(t), Some(Color32::from_rgb(61, 174, 233)));
+        assert_eq!(kde_accent("[General]\nName=Breeze\n"), None);
+    }
+
+    #[test]
+    fn a_light_accent_gets_dark_text() {
+        let look = Look {
+            accent: Accent::Color([0xE8, 0xCB, 0x2D]),
+            ..Look::default()
+        };
+        assert_ne!(Theme::Dark.palette_with(&look).on_accent, Color32::WHITE);
+        let look = Look {
+            accent: Accent::Color([0x92, 0x6E, 0xE4]),
+            ..Look::default()
+        };
+        assert_eq!(Theme::Dark.palette_with(&look).on_accent, Color32::WHITE);
+    }
 }

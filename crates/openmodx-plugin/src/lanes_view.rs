@@ -21,15 +21,26 @@ const LANE: f32 = 54.0;
 const RULER: f32 = 22.0;
 const REC: Color32 = Color32::from_rgb(218, 68, 83);
 
-/// Colours for lanes, in Breeze's style.
-const COLORS: [Color32; 6] = [
-    Color32::from_rgb(61, 174, 233),
-    Color32::from_rgb(39, 174, 96),
-    Color32::from_rgb(246, 116, 0),
-    Color32::from_rgb(155, 89, 182),
-    Color32::from_rgb(253, 188, 75),
-    Color32::from_rgb(26, 188, 156),
+/// Colours for lanes: Plasma's accent colours, gray left out.
+const COLORS: [Color32; 9] = [
+    Color32::from_rgb(0x3D, 0xAE, 0xE9),
+    Color32::from_rgb(0x3D, 0xD4, 0x25),
+    Color32::from_rgb(0xE9, 0x64, 0x3A),
+    Color32::from_rgb(0xB8, 0x75, 0xDC),
+    Color32::from_rgb(0xE8, 0xCB, 0x2D),
+    Color32::from_rgb(0x00, 0xD3, 0xB8),
+    Color32::from_rgb(0xE9, 0x3A, 0x9A),
+    Color32::from_rgb(0x92, 0x6E, 0xE4),
+    Color32::from_rgb(0xE9, 0x3D, 0x58),
 ];
+
+/// A lane's colour: the one chosen for it, or the next usual one.
+fn lane_color(lanes: &[crate::takes::Lane], i: usize) -> Color32 {
+    match lanes.get(i).and_then(|l| l.color) {
+        Some(c) => crate::theme::rgb(c),
+        None => COLORS[i % COLORS.len()],
+    }
+}
 
 /// A take being dragged from the Librarian's list.
 #[derive(Clone, Debug, PartialEq)]
@@ -530,7 +541,7 @@ impl LanesView {
         let picked = self.lane == i;
         let fill = if picked { pal.hover } else { pal.window };
         ui.painter().rect_filled(rect, 3.0, fill);
-        let color = COLORS[i % COLORS.len()];
+        let color = lane_color(&arr.lanes, i);
         ui.painter().rect_filled(
             Rect::from_min_size(rect.min, egui::vec2(4.0, rect.height())),
             1.0,
@@ -548,9 +559,17 @@ impl LanesView {
         )));
         let lane = &mut arr.lanes[i];
         child.horizontal(|ui| {
+            let [r, g, b, _] = color.to_array();
+            let mut rgb = [r, g, b];
+            if egui::color_picker::color_edit_button_srgb(ui, &mut rgb)
+                .on_hover_text("The lane's colour")
+                .changed()
+            {
+                lane.color = Some(rgb);
+            }
             ui.add(
                 egui::TextEdit::singleline(&mut lane.name)
-                    .desired_width(112.0)
+                    .desired_width(92.0)
                     .frame(false),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -640,7 +659,7 @@ impl LanesView {
             );
             p.rect_filled(r, 3.0, REC.gamma_multiply(0.35));
         }
-        let color = COLORS[i % COLORS.len()];
+        let color = lane_color(&arr.lanes, i);
         let ids: Vec<BlockId> = arr
             .blocks
             .iter()

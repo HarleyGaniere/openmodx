@@ -49,6 +49,8 @@ impl Page {
 pub struct Editor {
     /// Light, dark, or `None` to follow the desktop; kept with the project.
     theme: Arc<RwLock<Option<Theme>>>,
+    /// The accent colour, kept for every project.
+    look: theme::Look,
     /// The MIDI port picked for the MODX; kept with the project.
     port: Arc<RwLock<Option<String>>>,
     page: Page,
@@ -101,6 +103,7 @@ impl Editor {
             choosing: None,
             menu_open: None,
             theme,
+            look: theme::Look::load(),
             page: Page::Performance,
             librarian: Librarian::default(),
             system: SystemPage::default(),
@@ -153,7 +156,7 @@ impl Editor {
     /// Draws the window for `state`; what its buttons ask for goes to
     /// `send`.
     pub fn ui(&mut self, ctx: &egui::Context, state: &State, send: &mut dyn FnMut(Command)) {
-        theme::apply(ctx, self.theme());
+        theme::apply(ctx, self.theme().palette_with(&self.look));
         let pal = theme::get(ctx);
         // The MIDI thread and the desktop's theme change on their own;
         // look again regularly.
@@ -474,6 +477,45 @@ impl Editor {
                     *self.theme.write().unwrap() = choice;
                     ui.close_menu();
                 }
+            }
+            ui.separator();
+            ui.label("Accent colour");
+            let before = self.look.clone();
+            let desktop = theme::desktop_accent();
+            ui.horizontal_wrapped(|ui| {
+                ui.set_max_width(260.0);
+                if theme::swatch(
+                    ui,
+                    desktop,
+                    self.look.accent == theme::Accent::Desktop,
+                    "The desktop's accent colour (Colours in System Settings, from the wallpaper too)",
+                )
+                .clicked()
+                {
+                    self.look.accent = theme::Accent::Desktop;
+                }
+                for (name, c) in theme::ACCENTS {
+                    let on = self.look.accent == theme::Accent::Color(c);
+                    if theme::swatch(ui, theme::rgb(c), on, name).clicked() {
+                        self.look.accent = theme::Accent::Color(c);
+                    }
+                }
+                let [r, g, b, _] = self.look.accent_color().to_array();
+                let mut c = [r, g, b];
+                if egui::color_picker::color_edit_button_srgb(ui, &mut c)
+                    .on_hover_text("Any colour")
+                    .changed()
+                {
+                    self.look.accent = theme::Accent::Color(c);
+                }
+            });
+            ui.label(
+                RichText::new("Each lane's colour is changed from the square in its header.")
+                    .small()
+                    .color(theme::get(ui.ctx()).dim),
+            );
+            if self.look != before {
+                self.look.save();
             }
         });
     }
