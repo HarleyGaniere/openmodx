@@ -5,7 +5,7 @@
 //! `--page NAME` opens on another page; `--view library` shows every project's takes in the Librarian,
 //! `--search TEXT` searches the Performances, and
 //! `--ask` opens its store question, and `--monitor` the Monitor dialog;
-//! `--song` puts the play position in bar 6. `--section common|effects|N` and
+//! `--song` puts the play position in bar 6; `--notes` opens the MIDI editor on the first take. `--section common|effects|N` and
 //! `--param-page NAME` open the Performance page on a Part and page.
 //!
 //!     cargo run -p openmodx-plugin --example preview
@@ -240,8 +240,13 @@ fn demo_lanes() -> Arc<Lanes> {
     let mut lead = Vec::new();
     for (bar, &r) in roots.iter().enumerate() {
         let t = bar as f64 * 4.0;
-        for k in [r + 12, r + 16, r + 19] {
-            keys.push((t, vec![0x90, k, 90]));
+        // A mod wheel swell over every bar, for the editor's CC lane.
+        for s in 0..16 {
+            let v = (s as f64 / 15.0 * 127.0) as u8;
+            keys.push((t + s as f64 * 0.25, vec![0xB0, 1, v]));
+        }
+        for (n, k) in [r + 12, r + 16, r + 19].into_iter().enumerate() {
+            keys.push((t, vec![0x90, k, 70 + 15 * n as u8]));
             keys.push((t + 3.8, vec![0x80, k, 0]));
         }
         for b in 0..4 {
@@ -491,6 +496,11 @@ fn main() -> eframe::Result {
                 };
                 let page = arg("--param-page").map(|s| &*Box::leak(s.into_boxed_str()));
                 editor.performance().show(section, page);
+            }
+            if flag("--notes") {
+                if let Some(b) = editor.lanes().first_block() {
+                    editor.lanes().edit_notes(b);
+                }
             }
             if flag("--midi-in") {
                 editor.show_midi_in();

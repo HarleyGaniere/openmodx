@@ -73,6 +73,27 @@ pub struct LanesView {
 }
 
 impl LanesView {
+    /// Opens the MIDI editor on a block, as double-clicking it does.
+    pub fn edit_notes(&mut self, block: BlockId) {
+        let arr = self.lanes.arrangement();
+        let take = arr
+            .blocks
+            .iter()
+            .find(|b| b.id == block)
+            .and_then(|b| arr.take(b.take).cloned());
+        if let Some(take) = take {
+            match crate::midi_editor::MidiEditor::open(block, &take) {
+                Ok(ed) => self.editor = Some(ed),
+                Err(e) => self.lanes.say(Some(e)),
+            }
+        }
+    }
+
+    /// The first block on the lanes, if any.
+    pub fn first_block(&self) -> Option<BlockId> {
+        self.lanes.arrangement().blocks.first().map(|b| b.id)
+    }
+
     pub fn new(lanes: Arc<Lanes>) -> Self {
         LanesView {
             lanes,
@@ -253,7 +274,12 @@ impl LanesView {
 
         if let Some(ed) = &mut self.editor {
             use crate::midi_editor::Done;
-            match ed.ui(ui.ctx(), &mut arr, &state.folders, pal) {
+            let head = arr
+                .blocks
+                .iter()
+                .find(|b| b.id == ed.block)
+                .map(|b| st.pos - b.start + b.offset);
+            match ed.ui(ui.ctx(), &mut arr, &state.folders, pal, head, st.playing) {
                 Done::Open => {}
                 Done::Closed => self.editor = None,
                 Done::Saved(m) => self.lanes.say(Some(m)),
@@ -283,7 +309,9 @@ impl LanesView {
             }
         }
         // S splits the picked block at the playhead.
-        if ui.input(|i| i.key_pressed(egui::Key::S)) && !ui.ctx().wants_keyboard_input() {
+        // The MIDI editor has the keys while it's open.
+        let keys = self.editor.is_none() && !ui.ctx().wants_keyboard_input();
+        if ui.input(|i| i.key_pressed(egui::Key::S)) && keys {
             if let Some(id) = self.picked {
                 if let Some(new) = arr.split(id, st.pos) {
                     self.picked = Some(new);
@@ -291,7 +319,7 @@ impl LanesView {
             }
         }
         // Delete takes the picked block off its lane.
-        if ui.input(|i| i.key_pressed(egui::Key::Delete)) && !ui.ctx().wants_keyboard_input() {
+        if ui.input(|i| i.key_pressed(egui::Key::Delete)) && keys {
             if let Some(id) = self.picked.take() {
                 arr.blocks.retain(|b| b.id != id);
             }

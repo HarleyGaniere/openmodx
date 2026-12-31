@@ -156,6 +156,17 @@ through once building settles:
 - Sampling another synth (the Atelier on its own port, through the A/D
   Input and through another audio input).
 - Round robins and release samples in sfizz.
+- The MIDI editor (double-click a take on a lane), now like REAPER's:
+  drag on empty space to pick a group, Shift/Ctrl+click to add, click a
+  key to pick that key's notes; drag notes (Ctrl+drag copies), drag
+  either end; Draw (D) draws by dragging; Alt+click deletes; Shift goes
+  off the grid. Keys: Ctrl+Z/Ctrl+Shift+Z, Ctrl+A/C/X/V/D, Delete, Q,
+  arrows (Shift: octaves), Esc, Ctrl+S. Grid 1/4 to 1/64, straight or
+  triplet; Notes length; colour by velocity, channel or pitch; one
+  channel at a time; Follow the play position. The lane under the notes:
+  velocity, pitch bend, channel pressure and any CC (drag draws,
+  right-drag rubs out). Wheel scrolls keys, Shift+wheel sideways,
+  Ctrl+wheel zooms, Alt+wheel row height, middle-drag pans.
 - Colours: Menu → Theme → Accent colour (the first swatch follows the
   desktop, e.g. "Accent color from wallpaper"); each lane's colour
   square in its header. The accent is kept in ~/.config/openmodx/colors.json.
