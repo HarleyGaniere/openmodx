@@ -9,6 +9,7 @@ use nih_plug_egui::egui::{self, Color32, Pos2, Rect, RichText, Sense, Stroke, Ui
 
 use crate::lanes::{self, Lanes, Status};
 use crate::library::short;
+use crate::midi_editor::CcLane;
 use crate::modx::{Command, State};
 use crate::song::Song;
 use crate::takes::{Arrangement, BlockId, TakeId};
@@ -51,11 +52,44 @@ pub struct DragTake {
     pub midi: bool,
 }
 
+/// The controllers a take moves, the busiest first, each with its moves.
+fn controllers(events: &[(f64, Vec<u8>)]) -> Vec<(CcLane, Vec<(f64, f32)>)> {
+    let mut out: Vec<(CcLane, Vec<(f64, f32)>)> = Vec::new();
+    for (t, e) in events {
+        let lane = match (e.first().map(|s| s & 0xF0), e.len()) {
+            (Some(0xB0), 3) => CcLane::Cc(e[1]),
+            (Some(0xE0), 3) => CcLane::PitchBend,
+            (Some(0xD0), 2) => CcLane::Pressure,
+            _ => continue,
+        };
+        let Some((v, _)) = lane.value(e) else {
+            continue;
+        };
+        let v = v as f32 / lane.max() as f32;
+        match out.iter_mut().find(|(l, _)| *l == lane) {
+            Some((_, m)) => m.push((*t, v)),
+            None => out.push((lane, vec![(*t, v)])),
+        }
+    }
+    // Controllers that never move (a bank select, a volume set once) are
+    // left out; the rest go busiest first.
+    out.retain(|(_, m)| m.len() > 1);
+    out.sort_by_key(|(_, m)| std::cmp::Reverse(m.len()));
+    out
+}
+
 /// An audio take's loudness to draw, and its length in seconds.
 type Peaks = (Arc<Vec<f32>>, f64);
 
 /// A take's notes in beats, to draw in its blocks: start, length, key.
 type Notes = Arc<Vec<(f64, f64, u8)>>;
+
+/// A take's controller moves, to draw in its blocks: which controller, and
+/// its moves in beats with values from 0 to 1. Velocity is never one.
+type Ccs = Arc<Vec<(CcLane, Vec<(f64, f32)>)>>;
+
+/// The controllers drawn on a block, at most.
+const CCS_SHOWN: usize = 3;
 
 pub struct LanesView {
     lanes: Arc<Lanes>,
@@ -71,6 +105,7 @@ pub struct LanesView {
     /// A take's notes being edited.
     editor: Option<crate::midi_editor::MidiEditor>,
     notes: HashMap<PathBuf, Option<Notes>>,
+    ccs: HashMap<PathBuf, Option<Ccs>>,
     /// A take let go over a lane: which, the lane and the beat.
     dropped: Option<(Arc<DragTake>, usize, f64)>,
     /// Blocks picked as well, with Shift or Ctrl.
@@ -124,6 +159,7 @@ impl LanesView {
             trim: None,
             editor: None,
             notes: HashMap::new(),
+            ccs: HashMap::new(),
             dropped: None,
             more: Vec::new(),
             peaks: HashMap::new(),
@@ -149,6 +185,16 @@ impl LanesView {
             a.place(take, lane, at)
         });
         self.picked = Some(id);
+    }
+
+    fn ccs(&mut self, path: &std::path::Path) -> Option<Ccs> {
+        self.ccs
+            .entry(path.to_path_buf())
+            .or_insert_with(|| {
+                let events = crate::takes::events(path).ok()?;
+                Some(Arc::new(controllers(&events)))
+            })
+            .clone()
     }
 
     fn notes(&mut self, path: &std::path::Path) -> Option<Notes> {
@@ -287,6 +333,8 @@ impl LanesView {
         let before = arr.clone();
         // A take written since: read its notes afresh.
         self.notes
+            .retain(|p, n| n.is_some() || !arr.takes.iter().any(|t| &t.file == p));
+        self.ccs
             .retain(|p, n| n.is_some() || !arr.takes.iter().any(|t| &t.file == p));
 
         if let Some(p) = &state.performance {
@@ -939,6 +987,53 @@ impl LanesView {
                     );
                 }
             }
+            // Its controller moves (mod wheel, expression, sustain, bend),
+            // as steps along the bottom.
+            let ccs = if take.audio {
+                None
+            } else {
+                self.ccs(&take.file)
+            };
+            if let Some(ccs) = ccs.as_ref().filter(|c| !c.is_empty()) {
+                let band = Rect::from_min_max(
+                    Pos2::new(r.left() + 1.0, r.bottom() - (r.height() - 16.0) * 0.45),
+                    r.right_bottom() - egui::vec2(1.0, 2.0),
+                );
+                let (from, to) = (b.offset, b.offset + arr.len(&b));
+                for (k, (_, moves)) in ccs.iter().take(CCS_SHOWN).enumerate() {
+                    // Amber, Plasma's yellow: seen on every lane colour.
+                    let c = egui::Color32::from_rgb(0xFD, 0xBC, 0x4B)
+                        .gamma_multiply(1.0 - k as f32 * 0.3);
+                    let y_of = |v: f32| band.bottom() - v * band.height();
+                    let x_at = |t: f64| x_of(b.start + t.clamp(from, to) - from);
+                    // The value the block starts on, then each move inside it.
+                    let mut last = moves
+                        .iter()
+                        .take_while(|(t, _)| *t <= from)
+                        .last()
+                        .map(|m| (x_at(from), y_of(m.1)));
+                    for &(t, v) in moves.iter().filter(|(t, _)| *t > from && *t < to) {
+                        let (x, y) = (x_at(t), y_of(v));
+                        if let Some((lx, ly)) = last {
+                            p.line_segment(
+                                [Pos2::new(lx, ly), Pos2::new(x, ly)],
+                                Stroke::new(1.5_f32, c),
+                            );
+                            p.line_segment(
+                                [Pos2::new(x, ly), Pos2::new(x, y)],
+                                Stroke::new(1.5_f32, c),
+                            );
+                        }
+                        last = Some((x, y));
+                    }
+                    if let Some((lx, ly)) = last {
+                        p.line_segment(
+                            [Pos2::new(lx, ly), Pos2::new(x_at(to), ly)],
+                            Stroke::new(1.5_f32, c),
+                        );
+                    }
+                }
+            }
             // An audio take's sound.
             if take.audio {
                 if let Some((peaks, secs)) = self.peaks(&take.file) {
@@ -990,11 +1085,18 @@ impl LanesView {
                     )
                 } else {
                     format!(
-                        "{}\n{:.1} bars, {} notes, recorded {}\n{}\nDouble-click to edit its notes; Shift+click picks more",
+                        "{}\n{:.1} bars, {} notes, recorded {}{}\n{}\nDouble-click to edit its notes; double-click the lines along the bottom to edit those controllers; Shift+click picks more",
                         take.name,
                         arr.len(&b) / arr.bar_beats(),
                         take.notes,
                         take.date,
+                        match ccs.as_ref().filter(|c| !c.is_empty()) {
+                            Some(c) => format!(
+                                "\nControllers: {}",
+                                c.iter().map(|(l, _)| l.name()).collect::<Vec<_>>().join(", ")
+                            ),
+                            None => String::new(),
+                        },
                         short(&take.file)
                     )
                 });
@@ -1031,7 +1133,21 @@ impl LanesView {
                     "That's an audio take: its notes are in the block's other take (T).".into(),
                 ));
             } else if resp.double_clicked() {
-                match crate::midi_editor::MidiEditor::open(id, &take) {
+                // Low in the block, where the controllers are drawn: the
+                // editor opens on the first of them.
+                let low = resp
+                    .interact_pointer_pos()
+                    .is_some_and(|p| p.y > r.bottom() - (r.height() - 16.0) * 0.45);
+                let lane = ccs
+                    .as_ref()
+                    .and_then(|c| c.first())
+                    .map(|c| c.0)
+                    .filter(|_| low);
+                let open = match lane {
+                    Some(l) => crate::midi_editor::MidiEditor::open_on(id, &take, l),
+                    None => crate::midi_editor::MidiEditor::open(id, &take),
+                };
+                match open {
                     Ok(ed) => self.editor = Some(ed),
                     Err(e) => self.lanes.say(Some(e)),
                 }
@@ -1217,4 +1333,31 @@ fn p_line(ui: &Ui, rect: Rect, x: f32, pal: &Palette) {
         [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
         Stroke::new(2.0_f32, pal.accent),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blocks_show_the_controllers_that_move_busiest_first() {
+        let events = vec![
+            (0.0, vec![0xB0, 7, 100]),
+            (0.0, vec![0x90, 60, 100]),
+            (0.5, vec![0xB0, 1, 0]),
+            (1.0, vec![0xB0, 1, 127]),
+            (1.5, vec![0xB0, 1, 64]),
+            (2.0, vec![0xE0, 0x00, 0x40]),
+            (2.5, vec![0xE0, 0x7F, 0x7F]),
+            (3.0, vec![0x80, 60, 0]),
+        ];
+        let c = controllers(&events);
+        // The volume set once isn't drawn.
+        assert_eq!(
+            c.iter().map(|x| x.0).collect::<Vec<_>>(),
+            vec![CcLane::Cc(1), CcLane::PitchBend]
+        );
+        assert_eq!(c[0].1[1], (1.0, 1.0));
+        assert!((c[1].1[0].1 - 0.5).abs() < 0.01);
+    }
 }

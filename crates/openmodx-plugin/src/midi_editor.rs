@@ -532,6 +532,16 @@ pub enum Done {
 }
 
 impl MidiEditor {
+    /// Opened with the controller lane showing `lane`.
+    pub fn open_on(block: BlockId, take: &TakeInfo, lane: CcLane) -> Result<Self, String> {
+        let mut ed = Self::open(block, take)?;
+        if let CcLane::Cc(n) = lane {
+            ed.other_cc = n;
+        }
+        ed.lane = lane;
+        Ok(ed)
+    }
+
     pub fn open(block: BlockId, take: &TakeInfo) -> Result<Self, String> {
         let events = crate::takes::events(&take.file)?;
         let (notes, others) = split_notes(&events);

@@ -156,6 +156,12 @@ through once building settles:
 - Sampling another synth (the Atelier on its own port, through the A/D
   Input and through another audio input).
 - Round robins and release samples in sfizz.
+- Controller moves on the lanes: a MIDI block draws the controllers
+  its take moves (mod wheel, expression, sustain, pitch bend) as amber
+  steps along its bottom, the busiest three; the hover lists them.
+  Double-clicking those lines opens the MIDI editor on that controller's
+  lane. Check: a real take with expression and sustain draws sensibly,
+  and a trimmed or cut block starts at the value it had there.
 - Stacked takes on the lanes, as REAPER's: pick a MIDI block, **Render
   to a take** (the MODX plays it; the audio is stacked in the same block
   and plays from the plugin's output, its first MODX-delay ms skipped so
