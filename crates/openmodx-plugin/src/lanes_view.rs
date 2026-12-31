@@ -248,6 +248,29 @@ impl LanesView {
                 Done::Saved(m) => self.lanes.say(Some(m)),
             }
         }
+        // Home and End go to the start and the end; Space plays and stops.
+        if !ui.ctx().wants_keyboard_input() {
+            let (home, end, space) = ui.input(|i| {
+                (
+                    i.key_pressed(egui::Key::Home),
+                    i.key_pressed(egui::Key::End),
+                    i.key_pressed(egui::Key::Space),
+                )
+            });
+            if home {
+                self.lanes.locate(0.0);
+            }
+            if end {
+                self.lanes.locate(arr.length());
+            }
+            if space {
+                if st.playing && !st.host {
+                    self.lanes.stop();
+                } else if !st.playing {
+                    self.lanes.play();
+                }
+            }
+        }
         // S splits the picked block at the playhead.
         if ui.input(|i| i.key_pressed(egui::Key::S)) && !ui.ctx().wants_keyboard_input() {
             if let Some(id) = self.picked {
@@ -299,8 +322,17 @@ impl LanesView {
             ui.label(RichText::new(text).color(color));
         }
         ui.horizontal(|ui| {
-            if icon(ui, Icon::Start, false, pal).on_hover_text("Back to the start").clicked() {
+            if icon(ui, Icon::Start, false, pal)
+                .on_hover_text("Go to the start (Home)")
+                .clicked()
+            {
                 self.lanes.locate(0.0);
+            }
+            if icon(ui, Icon::End, false, pal)
+                .on_hover_text("Go to the end of the last block (End)")
+                .clicked()
+            {
+                self.lanes.locate(arr.length());
             }
             if icon(ui, Icon::Play, st.playing, pal)
                 .on_hover_text(if arr.follow_host {
@@ -312,8 +344,14 @@ impl LanesView {
             {
                 self.lanes.play();
             }
+            if icon(ui, Icon::Pause, self.lanes.paused() && !st.playing, pal)
+                .on_hover_text("Pause where it is; Pause or Play again goes on from there")
+                .clicked()
+            {
+                self.lanes.pause();
+            }
             if icon(ui, Icon::Stop, false, pal)
-                .on_hover_text("Stop; again goes back to the start")
+                .on_hover_text("Stop, back to where Play was pressed (Space); again goes to the start")
                 .clicked()
             {
                 self.lanes.stop();
@@ -762,7 +800,9 @@ impl LanesView {
 #[derive(Clone, Copy)]
 enum Icon {
     Start,
+    End,
     Play,
+    Pause,
     Stop,
     Rec,
 }
@@ -797,6 +837,31 @@ fn icon(ui: &mut Ui, which: Icon, on: bool, pal: &Palette) -> egui::Response {
                 color,
                 Stroke::NONE,
             ));
+        }
+        Icon::End => {
+            p.rect_filled(
+                Rect::from_center_size(c + egui::vec2(5.0, 0.0), egui::vec2(2.0, 10.0)),
+                0.0,
+                color,
+            );
+            p.add(egui::Shape::convex_polygon(
+                vec![
+                    c + egui::vec2(-5.0, -5.0),
+                    c + egui::vec2(3.0, 0.0),
+                    c + egui::vec2(-5.0, 5.0),
+                ],
+                color,
+                Stroke::NONE,
+            ));
+        }
+        Icon::Pause => {
+            for dx in [-3.0, 3.0] {
+                p.rect_filled(
+                    Rect::from_center_size(c + egui::vec2(dx, 0.0), egui::vec2(3.5, 11.0)),
+                    1.0,
+                    color,
+                );
+            }
         }
         Icon::Play => {
             p.add(egui::Shape::convex_polygon(

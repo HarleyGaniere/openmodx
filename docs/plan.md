@@ -156,6 +156,9 @@ through once building settles:
 - Sampling another synth (the Atelier on its own port, through the A/D
   Input and through another audio input).
 - Round robins and release samples in sfizz.
+- The lanes' transport as REAPER's: Go to start (Home), Go to end (End),
+  Play, Pause (goes on from where it is), Stop (back to where Play was
+  pressed, again to the start; Space), Record, Loop.
 - The sampler's Input level meter (Listen): too low, OK and too hot
   while playing the synth, the clip warning staying until Reset.
 - Finding the Effect Switch settings (UTILITY) with `openmodx watch

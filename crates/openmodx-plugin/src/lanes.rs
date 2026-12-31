@@ -147,6 +147,10 @@ struct Own {
     /// Where it started, and when.
     from: f64,
     since: Instant,
+    /// Where Play was pressed, where Stop goes back to.
+    started: f64,
+    /// Stopped by Pause, to go on from where it is.
+    paused: bool,
 }
 
 struct Shared {
@@ -192,6 +196,8 @@ impl Lanes {
                     playing: false,
                     from: 0.0,
                     since: Instant::now(),
+                    started: 0.0,
+                    paused: false,
                 }),
                 armed: AtomicBool::new(false),
                 status: Mutex::new(status),
@@ -247,24 +253,53 @@ impl Lanes {
                 playing: true,
                 from,
                 since: Instant::now(),
+                // Going on after a pause keeps where Play was first pressed.
+                started: if own.paused { own.started } else { from },
+                paused: false,
             };
         }
     }
 
-    /// Stops the lanes' own transport; a second stop goes back to the
-    /// start.
+    /// Stops as REAPER does: back to where Play was pressed. Stopped
+    /// already, a second stop goes back to the start.
     pub fn stop(&self) {
         let mut own = self.shared.own.lock().unwrap();
-        if own.playing {
+        let back = if own.playing || own.paused {
+            own.started
+        } else {
+            0.0
+        };
+        *own = Own {
+            playing: false,
+            from: back,
+            since: Instant::now(),
+            started: back,
+            paused: false,
+        };
+        self.shared.status.lock().unwrap().pos = back;
+    }
+
+    /// Pauses where it is, or goes on from there.
+    pub fn pause(&self) {
+        let playing = self.shared.own.lock().unwrap().playing;
+        if playing {
+            let mut own = self.shared.own.lock().unwrap();
             let pos = self.shared.status.lock().unwrap().pos;
             *own = Own {
                 playing: false,
                 from: pos,
                 since: Instant::now(),
+                paused: true,
+                ..*own
             };
         } else {
-            own.from = 0.0;
+            self.play();
         }
+    }
+
+    /// Paused, to go on from where it is.
+    pub fn paused(&self) -> bool {
+        self.shared.own.lock().unwrap().paused
     }
 
     /// Moves the lanes' own transport to `beat`.
@@ -272,6 +307,7 @@ impl Lanes {
         let mut own = self.shared.own.lock().unwrap();
         own.from = beat.max(0.0);
         own.since = Instant::now();
+        own.started = own.from;
         if !own.playing {
             self.shared.status.lock().unwrap().pos = own.from;
         }
@@ -688,6 +724,29 @@ mod tests {
         t.push(&[0xF0, 0x43, 0xF7]);
         t.push(&[0xF8]);
         assert_eq!(t.take().len(), 1);
+    }
+
+    #[test]
+    fn pause_goes_on_and_stop_goes_back_to_where_play_was_pressed() {
+        let arr = Arc::new(RwLock::new(Arrangement::default()));
+        let lanes = Lanes::new(arr, Arc::new(Clock::default()), Arc::new(Tap::default()));
+        // The worker thread isn't running: the position is moved by hand,
+        // as it would move it.
+        let at = |b: f64| lanes.shared.status.lock().unwrap().pos = b;
+        let pos = || lanes.shared.status.lock().unwrap().pos;
+        lanes.locate(4.0);
+        lanes.play();
+        at(6.0);
+        lanes.pause();
+        assert!(lanes.paused());
+        assert_eq!(lanes.shared.own.lock().unwrap().from, 6.0);
+        lanes.pause();
+        assert!(!lanes.paused() && lanes.shared.own.lock().unwrap().playing);
+        at(8.0);
+        lanes.stop();
+        assert_eq!(pos(), 4.0);
+        lanes.stop();
+        assert_eq!(pos(), 0.0);
     }
 
     /// Plays its own transport into a made-up MODX, records what's
